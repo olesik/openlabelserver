@@ -50,7 +50,6 @@ DEFERRED = {
     ("GET", "/auth/api-keys"): "API §4.4 API-key management",
     ("POST", "/auth/api-keys"): "API §4.4 API-key management",
     ("DELETE", "/auth/api-keys/{key_id}"): "API §4.4 API-key management",
-    ("DELETE", "/render-jobs/{job_id}"): "B4 — Jobs owns the job lifecycle",
     ("GET", "/render-jobs/{job_id}/output"): "B4 — Jobs owns rendering",
     ("GET", "/printers"): "Printing owns CUPS/IPP discovery",
     ("POST", "/printers/discover"): "Printing owns CUPS/IPP discovery",
@@ -317,6 +316,9 @@ def test_every_served_operation_answers_as_published() -> None:
     )
     job_id = job.json()["id"]
     call("GET", f"/v1/render-jobs/{job_id}")
+    call("DELETE", f"/v1/render-jobs/{job_id}")
+    # AR-111: a repeated cancellation is not a server error; the contract publishes 409.
+    call("DELETE", f"/v1/render-jobs/{job_id}")
 
     # API §8.9: a print job's `printer_id` names a printer discovery reported, which
     # supplies this service's `printers` table until discovery does.

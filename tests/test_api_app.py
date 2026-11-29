@@ -1487,6 +1487,75 @@ def test_render_jobs_are_listed_newest_first_and_filtered_by_status() -> None:
         _validator("RenderJobList").validate(listing)
 
 
+def test_a_pending_render_job_is_cancelled(client: TestClient) -> None:
+    job = client.post("/v1/render-jobs", json={"template_id": "minimal-valid"}).json()
+
+    response = client.delete(f"/v1/render-jobs/{job['id']}")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    body = response.json()
+    # API §8.7: cancellation answers the job, holding the section's terminal status.
+    assert (body["id"], body["status"]) == (job["id"], "cancelled")
+    assert body["completed_at"].endswith("Z")
+    # The submission is still what the job was accepted with.
+    assert (body["template_id"], body["progress"]) == ("minimal-valid", job["progress"])
+    _validator("RenderJob").validate(body)
+
+    assert client.get(f"/v1/render-jobs/{job['id']}").json() == body
+
+
+def test_a_render_job_is_cancelled_from_every_status_before_a_result() -> None:
+    # §8.7's lifecycle reaches `cancelled` from `queued` and `processing`.
+    app = main.create_app()
+    with TestClient(app) as client:
+        for reached in ((), ("processing",)):
+            job = client.post(
+                "/v1/render-jobs", json={"template_id": "minimal-valid"}
+            ).json()
+            for status in reached:
+                app.state.jobs.transition(job["id"], status)
+
+            response = client.delete(f"/v1/render-jobs/{job['id']}")
+
+            assert response.status_code == 200, reached
+            assert response.json()["status"] == "cancelled", reached
+
+
+def test_cancelling_a_finished_render_job_is_a_conflict() -> None:
+    # AR-111 leaves the answer for an already-cancelled or completed job to the
+    # implementation as long as it is not a `5xx`; OpenAPI publishes the `409`.
+    paths = {
+        "completed": ("processing", "completed"),
+        "failed": ("processing", "failed"),
+        "cancelled": ("cancelled",),
+    }
+    app = main.create_app()
+    with TestClient(app) as client:
+        for finished, reached in paths.items():
+            job = client.post(
+                "/v1/render-jobs", json={"template_id": "minimal-valid"}
+            ).json()
+            for status in reached:
+                app.state.jobs.transition(job["id"], status)
+
+            response = client.delete(f"/v1/render-jobs/{job['id']}")
+
+            assert response.status_code == 409, finished
+            assert response.headers["content-type"] == PROBLEM, finished
+            assert response.json()["type"] == "https://openlabelserver.org/errors/conflict"
+            # The refusal leaves the job in the status it finished in.
+            assert client.get(f"/v1/render-jobs/{job['id']}").json()["status"] == finished
+
+
+def test_cancelling_an_unknown_render_job_is_a_not_found(client: TestClient) -> None:
+    response = client.delete("/v1/render-jobs/rnd_absent")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == PROBLEM
+    assert response.json()["instance"] == "/v1/render-jobs/rnd_absent"
+
+
 # API §4.6: a write needs the `admin` role, so every write operation can answer `403`.
 WRITE_METHODS = ("post", "put", "patch", "delete")
 
