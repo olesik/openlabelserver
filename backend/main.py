@@ -1309,6 +1309,35 @@ def read_print_job(job_id: str, request: Request) -> Any:
     return stored.resource()
 
 
+@router.delete("/print-jobs/{job_id}")
+def cancel_print_job(job_id: str, request: Request) -> Any:
+    """API §8.8: cancel a pending print job, answering the job it cancelled.
+
+    The lifecycle in `backend/storage.py` decides which statuses reach `cancelled`, so
+    this handler cancels a `queued`, `rendering` or `printing` job and no status of its
+    own choosing. A job that already finished is the §5.2 `409`: AR-111 leaves the
+    answer for an already-cancelled or completed job to the implementation as long as
+    it is not a `5xx`, and the conflict is the status OpenAPI publishes for the
+    operation.
+    """
+
+    store = _print_jobs(request)
+    stored = store.get(job_id)
+    if stored is None:
+        return _missing_resource(request, "print job", job_id)
+    try:
+        cancelled = store.transition(job_id, "cancelled")
+    except ValueError:
+        return problems.problem_response(
+            request,
+            409,
+            f'The print job "{job_id}" is {stored.status} and cannot be cancelled.',
+        )
+    if cancelled is None:  # the row was removed between the read and the write
+        return _missing_resource(request, "print job", job_id)
+    return cancelled.resource()
+
+
 @router.post("/print-jobs")
 async def create_print_job(request: Request) -> Any:
     """API §8.8: accept a print job and answer `202` with the `prt_` job.

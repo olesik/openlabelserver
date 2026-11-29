@@ -30,7 +30,9 @@ job id is an opaque `rnd_` string, and a queried job holds one of the section's 
 statuses. `AJ-105`, `AJ-106` and `AJ-108` follow from the print job resource §8.8
 publishes: an ambiguous calibration selection answers `422` with the published context
 body and queues nothing, a `stock_id` no catalog holds is `stock-not-found`, and a job
-the service accepts reports the profile it will print with. `AJ-103` stays open: it
+the service accepts reports the profile it will print with. `AR-111` follows from the
+same resource: `DELETE` on a pending print job cancels it, and repeating the request
+stays out of the `5xx` range. `AJ-103` stays open: it
 asks for a valid StockSpec that translates into an invalid RenderSpec, and the v1.0
 section tables map the two schemas' geometry field for field, so no such fixture
 exists — the code is reached by `tests/test_print_jobs.py` from a stock stored before
@@ -1227,6 +1229,45 @@ def ambiguous_calibration_selection_answers_the_published_context() -> tuple[boo
     )
 
 
+def print_job_cancellation_stops_the_job() -> tuple[bool, str]:
+    """AR-111: `DELETE` cancels a pending print job, and repeating it is not a `5xx`."""
+
+    client = _print_client()
+    job = _json_body(client.post(PRINT_JOB_COLLECTION, json=_print_job_body()))
+    cancelled = client.delete(f"{PRINT_JOB_COLLECTION}/{job.get('id')}")
+    body = _json_body(cancelled)
+    read = _json_body(client.get(f"{PRINT_JOB_COLLECTION}/{job.get('id')}"))
+    listed = _json_body(client.get(f"{PRINT_JOB_COLLECTION}?status=cancelled"))
+    again = client.delete(f"{PRINT_JOB_COLLECTION}/{job.get('id')}")
+    # An executor is what finishes a job and none runs, so the store is driven to
+    # `completed` here rather than through an operation the API does not publish.
+    finished_job = _json_body(client.post(PRINT_JOB_COLLECTION, json=_print_job_body()))
+    for status in ("rendering", "printing", "completed"):
+        client.app.state.print_jobs.transition(finished_job.get("id"), status)
+    finished = client.delete(f"{PRINT_JOB_COLLECTION}/{finished_job.get('id')}")
+    checks = {
+        "a pending job answers 200": cancelled.status_code == 200,
+        "the job is cancelled": body.get("status") == "cancelled",
+        "the read returns the cancelled job": read.get("status") == "cancelled",
+        "the collection counts it as cancelled": [
+            stored.get("id") for stored in listed.get("data") or []
+        ]
+        == [job.get("id")],
+        # AR-111: neither repeat may be a server error. The implementation is free to
+        # choose its `4xx`, and answers the `409` the contract publishes.
+        "repeating the request is not a server error": again.status_code < 500,
+        "cancelling a completed job is not a server error": finished.status_code < 500,
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "a pending job answered 200 as cancelled, the read and the collection reported "
+        f"it, and repeating the request ({again.status_code}) or cancelling a completed "
+        f"job ({finished.status_code}) stayed out of the 5xx range"
+    )
+
+
 CHECKS = {
     "resource_uris_are_versioned": resource_uris_are_versioned,
     "api_version_is_reported": api_version_is_reported,
@@ -1280,4 +1321,5 @@ CHECKS = {
     "ambiguous_calibration_selection_answers_the_published_context": (
         ambiguous_calibration_selection_answers_the_published_context
     ),
+    "print_job_cancellation_stops_the_job": print_job_cancellation_stops_the_job,
 }
