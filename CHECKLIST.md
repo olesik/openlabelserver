@@ -134,7 +134,8 @@ only the finished ones are checked.
 
 - [x] SQLAlchemy models for templates, stocks, calibrations, assets and jobs (`backend/models.py`)
 - [x] SQLite database (the file `OPENLABEL_DATABASE` names, process-local otherwise)
-- [ ] Configuration loading for the database path, storage root and server settings
+- [x] Configuration loading for the database path and the credentials (`backend/config.py`, `tests/test_config.py`): `Settings.from_environment` reads `OPENLABEL_DATABASE` and `OPENLABEL_AUTH` once, when the application is built, and `create_app` takes both from the `Settings` it returns — an unset variable and an empty one both mean the default, and a value that is present but invalid stops the application with a message naming the variable and, for `OPENLABEL_AUTH`, the principal and field at fault — while the bind address, port and log level stay with `scripts/entrypoints/backend.sh` because no backend code reads them
+- [ ] Configuration loading for the storage root: it is not a setting yet, because the asset bytes and the catalog rows are rows of one SQLite database rather than files under a directory, so a location becomes configurable only once the storage root is defined as the boundary the assets live behind
 - [x] SQLite catalog store behind `backend/storage.py`, holding the templates, stocks and calibrations tables the file `OPENLABEL_DATABASE` names (process-local otherwise), with the Section 7.1 timestamps (`AR-101`, `AR-104`)
 
 ## Assets (B3 — Assets)
