@@ -577,6 +577,11 @@
       "check": "render_job_status_uses_the_documented_values"
     },
     {
+      "requirement": "AR-111",
+      "description": "a DELETE on a pending print job cancels it, and repeating the request or cancelling a completed job is not a 5xx",
+      "check": "print_job_cancellation_stops_the_job"
+    },
+    {
       "requirement": "AJ-105",
       "description": "a print job applies calibration before print submission, rejects an ambiguous selection synchronously with 422 ambiguous-calibration-profile without queueing a job, and reports the profile it will print with",
       "check": "print_job_calibration_is_applied_and_ambiguity_rejected"

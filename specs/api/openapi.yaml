@@ -1036,6 +1036,10 @@ paths:
       operationId: cancelPrintJob
       tags: [PrintJobs]
       summary: Cancel pending print job
+      description: |
+        Cancels a job that has not finished and answers it with the `cancelled`
+        status. A job that already reached `completed`, `failed` or `cancelled`
+        cannot be cancelled and answers `409`.
       responses:
         "200":
           description: Job cancelled

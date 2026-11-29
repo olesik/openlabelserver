@@ -287,3 +287,74 @@ def test_reading_an_unknown_print_job_is_a_not_found(client: TestClient) -> None
     assert response.status_code == 404
     assert response.headers["content-type"] == PROBLEM
     assert response.json()["instance"] == f"{PRINT_JOBS}/prt_absent"
+
+
+def _advance(client: TestClient, job_id: str, *statuses: str) -> None:
+    """Drive the store's lifecycle the way the executor will, one status at a time."""
+
+    for status in statuses:
+        client.app.state.print_jobs.transition(job_id, status)
+
+
+def test_a_pending_print_job_is_cancelled(client: TestClient) -> None:
+    job = _submit(client).json()
+
+    response = client.delete(f"{PRINT_JOBS}/{job['id']}")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    body = response.json()
+    # API §8.8: cancellation answers the job, holding the section's terminal status.
+    assert (body["id"], body["status"]) == (job["id"], "cancelled")
+    assert body["completed_at"].endswith("Z")
+    # The submission is still what the job was accepted with.
+    assert (body["printer_id"], body["progress"]) == (PRINTER_ID, job["progress"])
+    _validator("PrintJob").validate(body)
+
+    assert client.get(f"{PRINT_JOBS}/{job['id']}").json() == body
+    listing = client.get(f"{PRINT_JOBS}?status=cancelled").json()
+    assert [stored["id"] for stored in listing["data"]] == [job["id"]]
+    _validator("PrintJobList").validate(listing)
+
+
+def test_a_print_job_is_cancelled_from_every_status_before_a_result(
+    client: TestClient,
+) -> None:
+    # §8.8's lifecycle reaches `cancelled` from `queued`, `rendering` and `printing`.
+    for reached in ((), ("rendering",), ("rendering", "printing")):
+        job = _submit(client).json()
+        _advance(client, job["id"], *reached)
+
+        response = client.delete(f"{PRINT_JOBS}/{job['id']}")
+
+        assert response.status_code == 200, reached
+        assert response.json()["status"] == "cancelled", reached
+
+
+def test_cancelling_a_finished_print_job_is_a_conflict(client: TestClient) -> None:
+    # AR-111 leaves the answer for an already-cancelled or completed job to the
+    # implementation as long as it is not a `5xx`; OpenAPI publishes the `409`.
+    paths = {
+        "completed": ("rendering", "printing", "completed"),
+        "failed": ("rendering", "failed"),
+        "cancelled": ("cancelled",),
+    }
+    for finished, reached in paths.items():
+        job = _submit(client).json()
+        _advance(client, job["id"], *reached)
+
+        response = client.delete(f"{PRINT_JOBS}/{job['id']}")
+
+        assert response.status_code == 409, finished
+        assert response.headers["content-type"] == PROBLEM, finished
+        assert response.json()["type"] == "https://openlabelserver.org/errors/conflict"
+        # The refusal leaves the job in the status it finished in.
+        assert client.get(f"{PRINT_JOBS}/{job['id']}").json()["status"] == finished
+
+
+def test_cancelling_an_unknown_print_job_is_a_not_found(client: TestClient) -> None:
+    response = client.delete(f"{PRINT_JOBS}/prt_absent")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == PROBLEM
+    assert response.json()["instance"] == f"{PRINT_JOBS}/prt_absent"

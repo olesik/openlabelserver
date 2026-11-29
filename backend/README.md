@@ -164,8 +164,13 @@ the v1.0 StockSpec and RenderSpec constraints on the mapped fields are identical
 anything else is the document's own §5.3 `422`. `GET /v1/print-jobs` lists the
 accepted jobs newest first in the §6.2 envelope and filters on §8.8's six `status`
 values (`processing` is a render job's, so it is a `400` here), and `GET
-/v1/print-jobs/{job_id}` answers the job or the §5.2 `404`. Cancellation and
-execution are not implemented yet.
+/v1/print-jobs/{job_id}` answers the job or the §5.2 `404`. `DELETE
+/v1/print-jobs/{job_id}` cancels a job that has not finished and answers it with
+`status: "cancelled"` and the `completed_at` moment it stopped — the store's §8.8
+lifecycle decides which statuses reach `cancelled`, so `queued`, `rendering` and
+`printing` do — while a job that already `completed`, `failed` or `cancelled` is the
+§5.2 `409` AR-111 leaves to the implementation, which is the status OpenAPI publishes
+for the operation. Execution is not implemented yet.
 
 The catalogs are a SQLite database whose tables `backend/models.py` declares as
 SQLAlchemy models (B2 — Storage). `OPENLABEL_DATABASE` names the file, which is

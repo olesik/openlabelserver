@@ -6,9 +6,9 @@ metadata patch and delete — the same six operations for stocks and calibration
 profiles, the assets resource — the paginated collection, upload, metadata, delete
 and content operations — the stateless `POST /v1/templates/{template_id}/validate`,
 the render job resource — the paginated collection, submission and status (API
-§8.7) — and the print job resource's submission, collection and status (API §8.8),
-which selects the calibration profile a job prints with and answers §5.4's code for
-a printer nothing discovered, for a stock that translates into geometry RenderSpec
+§8.7) — and the print job resource's submission, collection, status and cancellation
+(API §8.8), which selects the calibration profile a job prints with and answers §5.4's
+code for a printer nothing discovered, for a stock that translates into geometry RenderSpec
 rejects, and for a profile selection it cannot order. A stored template names the
 uploaded assets it references by the API asset URIs this host serves (API §9.5). The
 three catalogs, the assets, the idempotency records, the jobs and the discovered
@@ -1307,6 +1307,29 @@ def read_print_job(job_id: str, request: Request) -> Any:
     if stored is None:
         return _missing_resource(request, "print job", job_id)
     return stored.resource()
+
+
+@router.delete("/print-jobs/{job_id}")
+def cancel_print_job(job_id: str, request: Request) -> Any:
+    """API §8.8: cancel a pending print job, answering the job it cancelled.
+
+    The lifecycle in `backend/storage.py` decides which statuses reach `cancelled`, so
+    this handler cancels a `queued`, `rendering` or `printing` job and no status of its
+    own choosing. A job that already finished is the §5.2 `409` OpenAPI publishes for
+    the operation, which is the answer AR-111 leaves to the implementation because it
+    only forbids a `5xx`.
+    """
+
+    try:
+        cancelled = _print_jobs(request).transition(job_id, "cancelled")
+    except ValueError:
+        # A terminal status is the one transition the lifecycle refuses.
+        return problems.problem_response(
+            request, 409, f'The print job "{job_id}" has already finished.'
+        )
+    if cancelled is None:
+        return _missing_resource(request, "print job", job_id)
+    return cancelled.resource()
 
 
 @router.post("/print-jobs")
