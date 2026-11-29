@@ -41,7 +41,7 @@ def problem_response(
     detail: str | None = None,
     *,
     title: str | None = None,
-    errors: list[dict[str, str]] | None = None,
+    errors: list[dict[str, Any]] | None = None,
 ) -> JSONResponse:
     """Return a problem document for `request`, with `instance` naming its path.
 

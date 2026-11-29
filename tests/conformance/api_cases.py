@@ -27,7 +27,14 @@ content-type rejection the requirement names are both observable. `AR-107` to
 `AR-110` follow from the render job resource §8.7 publishes: a submission takes exactly
 one of `template_id` and `document`, its `output.format` is `pdf` or `postscript`, the
 job id is an opaque `rnd_` string, and a queried job holds one of the section's five
-statuses.
+statuses. `AJ-105`, `AJ-106` and `AJ-108` follow from the print job resource §8.8
+publishes: an ambiguous calibration selection answers `422` with the published context
+body and queues nothing, a `stock_id` no catalog holds is `stock-not-found`, and a job
+the service accepts reports the profile it will print with. `AJ-103` stays open: it
+asks for a valid StockSpec that translates into an invalid RenderSpec, and the v1.0
+section tables map the two schemas' geometry field for field, so no such fixture
+exists — the code is reached by `tests/test_print_jobs.py` from a stock stored before
+the resource validated its documents.
 `AQ-102` follows
 the same store once uploads honour `Idempotency-Key`: a repeated key replays the stored
 `201` and a changed body under it is a `409`. `AJ-107` follows from the same store once
@@ -64,8 +71,14 @@ STOCK_COLLECTION = "/v1/stocks"
 CALIBRATION_COLLECTION = "/v1/calibrations"
 ASSET_COLLECTION = "/v1/assets"
 JOB_COLLECTION = "/v1/render-jobs"
+PRINT_JOB_COLLECTION = "/v1/print-jobs"
 # API §8.7: the statuses a render job may hold, as the section publishes them.
 JOB_STATUSES = ("queued", "processing", "completed", "failed", "cancelled")
+# The published `ambiguous_calibration_error.json` example names this printer with these
+# two profiles at precedence 3, so the print job cases reproduce it and compare whole.
+PRINT_PRINTER = "warehouse-zebra"
+AMBIGUOUS_PROFILES = ("warehouse-zebra-skew", "warehouse-zebra-offset")
+AMBIGUOUS_EXAMPLE = ROOT / "specs" / "api" / "examples" / "ambiguous_calibration_error.json"
 VALID_STOCKSPEC = (
     ROOT / "tests" / "conformance" / "fixtures" / "stockspec" / "valid" / "generic_3x7.json"
 )
@@ -147,6 +160,40 @@ def _accepted_render_job(client: TestClient) -> dict:
 
     client.post(COLLECTION_PATH, json=_template_document("conformance-job"))
     return _json_body(client.post(JOB_COLLECTION, json={"template_id": "conformance-job"}))
+
+
+def _print_client(printer_id: str = PRINT_PRINTER) -> TestClient:
+    """An application whose `printers` table holds the printer discovery would report."""
+
+    app = create_app()
+    app.state.printers.insert(printer_id, "Zebra ZT410", "idle")
+    return TestClient(app)
+
+
+def _print_profile(profile_id: str) -> dict:
+    """The valid profile as a printer-only one, matching at CalibrationSpec §8 level 3."""
+
+    document = _calibration_document(profile_id)
+    document["printer"]["identifier"] = PRINT_PRINTER
+    document.pop("target", None)
+    return document
+
+
+def _print_job_body(**extra) -> dict:
+    """A print job submission of the published valid document to the discovered printer."""
+
+    return {
+        "document": _template_document("conformance-print"),
+        "printer_id": PRINT_PRINTER,
+        **extra,
+    }
+
+
+def _ambiguous_print_setup(client: TestClient) -> None:
+    """Store the two profiles that match the printer at the same level, unstamped."""
+
+    for profile_id in AMBIGUOUS_PROFILES:
+        client.post(CALIBRATION_COLLECTION, json=_print_profile(profile_id))
 
 
 def resource_uris_are_versioned() -> tuple[bool, str]:
@@ -1075,6 +1122,111 @@ def render_job_status_uses_the_documented_values() -> tuple[bool, str]:
 
 
 
+def print_job_calibration_is_applied_and_ambiguity_rejected() -> tuple[bool, str]:
+    """AJ-105: calibration is applied, and an ambiguous selection fails synchronously."""
+
+    client = _print_client()
+    _ambiguous_print_setup(client)
+    before = _json_body(client.get(PRINT_JOB_COLLECTION)).get("pagination", {}).get(
+        "total_items"
+    )
+    ambiguous = client.post(PRINT_JOB_COLLECTION, json=_print_job_body())
+    after = _json_body(client.get(PRINT_JOB_COLLECTION)).get("pagination", {}).get(
+        "total_items"
+    )
+    named = _json_body(
+        client.post(
+            PRINT_JOB_COLLECTION,
+            json=_print_job_body(calibration_id="warehouse-zebra-skew"),
+        )
+    )
+    checks = {
+        "an ambiguous selection answers 422": ambiguous.status_code == 422,
+        "the rejection carries ambiguous-calibration-profile": (
+            _error_code(ambiguous) == "ambiguous-calibration-profile"
+        ),
+        # The rejection is the submission's answer, so nothing was queued for later.
+        "the rejection created no job": after == before,
+        "the job it accepts reports the profile it will print with": (
+            named.get("calibration_id") == "warehouse-zebra-skew"
+        ),
+        "the accepted job is queued": named.get("status") == "queued",
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "an ambiguous selection answered 422 with ambiguous-calibration-profile and "
+        "created no job, while the job naming one profile was accepted queued with it"
+    )
+
+
+def print_job_stock_must_be_one_the_catalog_holds() -> tuple[bool, str]:
+    """AJ-106: a print job's `stock_id` that names no stored stock is a `422`."""
+
+    client = _print_client()
+    absent = client.post(PRINT_JOB_COLLECTION, json=_print_job_body(stock_id="absent-stock"))
+    entry = (_json_body(absent).get("errors") or [{}])[0]
+    client.post(STOCK_COLLECTION, json=_stock_document("conformance-print-stock"))
+    accepted = _json_body(
+        client.post(
+            PRINT_JOB_COLLECTION,
+            json=_print_job_body(stock_id="conformance-print-stock"),
+        )
+    )
+    checks = {
+        "an unknown stock answers 422": absent.status_code == 422,
+        "the rejection names the stock_id field": entry.get("field") == "stock_id",
+        "the rejection carries stock-not-found": entry.get("code") == "stock-not-found",
+        # The same submission with a stored stock is accepted, so the stock was the rule.
+        "the stored stock is accepted": accepted.get("stock_id") == "conformance-print-stock",
+        "the accepted job has an id": str(accepted.get("id", "")).startswith("prt_"),
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "a print job naming an unstored stock answered 422 with stock-not-found on "
+        "stock_id, and the same submission with a stored stock was accepted"
+    )
+
+
+def ambiguous_calibration_selection_answers_the_published_context() -> tuple[bool, str]:
+    """AJ-108: the tie is answered as the published `ambiguous_calibration_error` body."""
+
+    client = _print_client()
+    _ambiguous_print_setup(client)
+    response = client.post(PRINT_JOB_COLLECTION, json=_print_job_body())
+    body = _json_body(response)
+    example = json.loads(AMBIGUOUS_EXAMPLE.read_text(encoding="utf-8"))
+    entry = (body.get("errors") or [{}])[0]
+    context = entry.get("context") or {}
+    profiles = context.get("profiles") or []
+    checks = {
+        "the selection input is the field named": entry.get("field") == "calibration_id",
+        "the code is ambiguous-calibration-profile": (
+            entry.get("code") == "ambiguous-calibration-profile"
+        ),
+        "the profiles are exactly the tied ids sorted": (
+            profiles == sorted(AMBIGUOUS_PROFILES)
+        ),
+        "the profiles hold at least two distinct ids": (
+            len(profiles) >= 2 and len(set(profiles)) == len(profiles)
+        ),
+        # Both profiles match on the printer alone, which is Section 8's level 3.
+        "the precedence is the level they share": context.get("precedence") == 3,
+        # The published example is the requirement's own verification fixture.
+        "the body is the published example": body == example,
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "the tie answered calibration_id with ambiguous-calibration-profile, the two "
+        "sorted tied ids at precedence 3, and the body equalled the published example"
+    )
+
+
 CHECKS = {
     "resource_uris_are_versioned": resource_uris_are_versioned,
     "api_version_is_reported": api_version_is_reported,
@@ -1118,5 +1270,14 @@ CHECKS = {
     "render_job_ids_are_opaque_and_prefixed": render_job_ids_are_opaque_and_prefixed,
     "render_job_status_uses_the_documented_values": (
         render_job_status_uses_the_documented_values
+    ),
+    "print_job_calibration_is_applied_and_ambiguity_rejected": (
+        print_job_calibration_is_applied_and_ambiguity_rejected
+    ),
+    "print_job_stock_must_be_one_the_catalog_holds": (
+        print_job_stock_must_be_one_the_catalog_holds
+    ),
+    "ambiguous_calibration_selection_answers_the_published_context": (
+        ambiguous_calibration_selection_answers_the_published_context
     ),
 }

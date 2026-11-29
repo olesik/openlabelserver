@@ -16,7 +16,10 @@ claim.
 A domain document's row is only the identity, the document and the two §7.1
 timestamps. `object` is derived, because the catalog is the resource type (API §7.2).
 A render job is neither a document nor a file: `JobStore` keeps the submission API
-§8.7 accepted, the status it has reached and the §5.5 error of a failure.
+§8.7 accepted, the status it has reached and the §5.5 error of a failure. A print job
+is the same record under the §8.8 lifecycle, so one store serves both tables, and
+`PrinterStore` is the `printers` table: the printers the Printing subsystem's
+discovery reported, which is the set a print job's `printer_id` has to name.
 """
 
 from __future__ import annotations
@@ -41,6 +44,8 @@ from backend.models import (
     CalibrationRecord,
     CatalogRecord,
     IdempotencyRecord,
+    PrintJobRecord,
+    PrinterRecord,
     RenderJobRecord,
     StockRecord,
     TemplateRecord,
@@ -62,18 +67,58 @@ _CATALOGS: dict[str, type[CatalogRecord]] = {
     "calibrations": CalibrationRecord,
 }
 
-# API §8.7: a render job starts `queued` and moves forward only — a queued job cannot
-# skip to a result and a terminal status is final. This table is the whole lifecycle
-# the resource publishes, so it is the only place a status can come from.
+# API §8.7 and §8.8: a job starts `queued` and moves forward only — a queued job cannot
+# skip to a result and a terminal status is final. Each table's transitions are the
+# whole lifecycle its resource publishes, so they are the only place a status can come
+# from.
 JOB_QUEUED = "queued"
 JOB_TERMINAL_STATUSES = ("completed", "failed", "cancelled")
-JOB_TRANSITIONS: dict[str, tuple[str, ...]] = {
-    "queued": ("processing", "cancelled"),
-    "processing": ("completed", "failed", "cancelled"),
-    "completed": (),
-    "failed": (),
-    "cancelled": (),
-}
+
+
+@dataclass(frozen=True)
+class JobLifecycle:
+    """One job table's shape: its row, the resource type it publishes and its states.
+
+    Both job tables have the same columns, so they share a store; what differs is the
+    lifecycle a job moves through and the submission fields the resource publishes
+    back, and those are the members here.
+    """
+
+    record: type[RenderJobRecord] | type[PrintJobRecord]
+    kind: str
+    transitions: dict[str, tuple[str, ...]]
+    published: tuple[str, ...]
+
+
+# API §8.7: a render job's lifecycle, which has no `rendering` or `printing` step.
+RENDER_JOB = JobLifecycle(
+    RenderJobRecord,
+    "render_job",
+    {
+        "queued": ("processing", "cancelled"),
+        "processing": ("completed", "failed", "cancelled"),
+        "completed": (),
+        "failed": (),
+        "cancelled": (),
+    },
+    ("template_id", "stock_id", "output"),
+)
+
+# API §8.8: a print job renders and then prints, so its lifecycle has both steps and
+# none of the render job's single `processing` one.
+PRINT_JOB = JobLifecycle(
+    PrintJobRecord,
+    "print_job",
+    {
+        "queued": ("rendering", "cancelled"),
+        "rendering": ("printing", "failed", "cancelled"),
+        "printing": ("completed", "failed", "cancelled"),
+        "completed": (),
+        "failed": (),
+        "cancelled": (),
+    },
+    ("template_id", "stock_id", "printer_id", "calibration_id", "copies"),
+)
 
 
 def _timestamp(moment: datetime) -> str:
@@ -139,8 +184,9 @@ class StoredAsset:
 
 @dataclass(frozen=True)
 class StoredJob:
-    """One render job row: the submission API §8.7 accepted and what it has reached."""
+    """One job row: the submission the API accepted and the status it has reached."""
 
+    kind: str
     id: str
     status: str
     request: dict[str, Any]
@@ -149,23 +195,25 @@ class StoredJob:
     created_at: str
     updated_at: str | None
     completed_at: str | None
+    published: tuple[str, ...] = ()
 
     def resource(self) -> dict[str, Any]:
-        """The body OpenAPI's `RenderJob` schema describes.
+        """The body OpenAPI's `RenderJob` or `PrintJob` schema describes.
 
-        The submission is not echoed: `RenderJob` publishes the template, stock and
-        output options a job was accepted with, not the document it will render. The
-        §5.5 `error` and the completion time appear once the job has one.
+        The submission is echoed only as far as the resource publishes it — a render
+        job names its template, stock and output options, a print job also its printer,
+        calibration and copies — never the document it will render. The §5.5 `error`
+        and the completion time appear once the job has one.
         """
 
         resource: dict[str, Any] = {
             "id": self.id,
-            "object": "render_job",
+            "object": self.kind,
             "created_at": self.created_at,
             "status": self.status,
             "progress": self.progress,
         }
-        for name in ("template_id", "stock_id", "output"):
+        for name in self.published:
             if name in self.request:
                 resource[name] = self.request[name]
         if self.updated_at is not None:
@@ -237,6 +285,16 @@ class Database:
         """The render job catalog the `render_jobs` table holds (API §8.7)."""
 
         return JobStore(self)
+
+    def print_jobs(self) -> JobStore:
+        """The print job catalog the `print_jobs` table holds (API §8.8)."""
+
+        return JobStore(self, PRINT_JOB)
+
+    def printers(self) -> PrinterStore:
+        """The printers the `printers` table holds, as discovery reported them (§8.9)."""
+
+        return PrinterStore(self)
 
     def idempotency(self) -> IdempotencyStore:
         """The record of the response each `Idempotency-Key` already answered (§10)."""
@@ -489,18 +547,21 @@ class IdempotencyStore:
 
 
 class JobStore:
-    """The `render_jobs` table: accepted submissions and the status each has reached.
+    """One job table: accepted submissions and the status each has reached.
 
-    A job is stored when the API accepts it and moves only along the transitions API
-    §8.7 documents, so its status is a fact of the store rather than a value a caller
-    can write over.
+    Both job tables have the same row shape, so one store serves them, parameterized by
+    the lifecycle its rows follow (API §8.7, §8.8). A job is stored when the API accepts
+    it and moves only along that lifecycle's transitions, so its status is a fact of the
+    store rather than a value a caller can write over.
     """
 
-    def __init__(self, database: Database) -> None:
+    def __init__(self, database: Database, lifecycle: JobLifecycle = RENDER_JOB) -> None:
         self._database = database
+        self._lifecycle = lifecycle
 
-    def _job(self, row: RenderJobRecord) -> StoredJob:
+    def _job(self, row: RenderJobRecord | PrintJobRecord) -> StoredJob:
         return StoredJob(
+            self._lifecycle.kind,
             row.id,
             row.status,
             json.loads(row.request),
@@ -509,37 +570,46 @@ class JobStore:
             row.created_at,
             row.updated_at,
             row.completed_at,
+            self._lifecycle.published,
         )
 
     def all(self) -> list[StoredJob]:
         """Every accepted job, in the store's own order: creation, then id."""
 
+        record = self._lifecycle.record
         with self._database.lock, self._database.session() as session:
-            rows = session.scalars(
-                select(RenderJobRecord).order_by(
-                    RenderJobRecord.created_at, RenderJobRecord.id
-                )
-            ).all()
+            rows = session.scalars(select(record).order_by(record.created_at, record.id)).all()
             return [self._job(row) for row in rows]
 
     def get(self, job_id: str) -> StoredJob | None:
         """The job named `job_id`, or `None`."""
 
         with self._database.lock, self._database.session() as session:
-            row = session.get(RenderJobRecord, job_id)
+            row = session.get(self._lifecycle.record, job_id)
             return None if row is None else self._job(row)
 
     def insert(self, job_id: str, request: dict[str, Any]) -> StoredJob:
         """Store an accepted submission as a `queued` job.
 
-        The id is the server's to choose (§8.7), so there is no client-supplied
+        The id is the server's to choose (§8.7, §8.8), so there is no client-supplied
         identity to report as a duplicate and no insert that can lose the race.
         """
 
-        job = StoredJob(job_id, JOB_QUEUED, request, 0, None, _now(), None, None)
+        job = StoredJob(
+            self._lifecycle.kind,
+            job_id,
+            JOB_QUEUED,
+            request,
+            0,
+            None,
+            _now(),
+            None,
+            None,
+            self._lifecycle.published,
+        )
         with self._database.lock, self._database.session() as session:
             session.add(
-                RenderJobRecord(
+                self._lifecycle.record(
                     id=job.id,
                     status=job.status,
                     request=json.dumps(request),
@@ -562,20 +632,21 @@ class JobStore:
         """Move a job to `status`; `None` when no job has that id.
 
         A status the current one cannot reach raises `ValueError` instead of being
-        stored, so `JOB_TRANSITIONS` is the lifecycle rather than a convention. A
+        stored, so the table's lifecycle is the transitions rather than a convention. A
         terminal status also stamps `completed_at`, because that is when the job
         stopped, and only a `failed` job keeps `error` — the §5.5 detail it exposes.
         """
 
         with self._database.lock, self._database.session() as session:
-            row = session.get(RenderJobRecord, job_id)
+            row = session.get(self._lifecycle.record, job_id)
             if row is None:
                 return None
             stored = self._job(row)
-            if status not in JOB_TRANSITIONS[stored.status]:
+            if status not in self._lifecycle.transitions[stored.status]:
                 raise ValueError(f"a {stored.status} job cannot become {status}")
             now = _now()
             job = StoredJob(
+                stored.kind,
                 stored.id,
                 status,
                 stored.request,
@@ -586,6 +657,7 @@ class JobStore:
                 stored.created_at,
                 now,
                 now if status in JOB_TERMINAL_STATUSES else None,
+                stored.published,
             )
             row.status = job.status
             row.progress = job.progress
@@ -594,3 +666,63 @@ class JobStore:
             row.completed_at = job.completed_at
             session.commit()
         return job
+
+
+@dataclass(frozen=True)
+class StoredPrinter:
+    """One `printers` row: a printer a print job's `printer_id` may name (API §8.9)."""
+
+    identifier: str
+    name: str
+    state: str
+    created_at: str
+
+
+class PrinterStore:
+    """The `printers` table: the printers the API treats as discovered (API §8.9).
+
+    Print job submission reads this table to answer §5.4's `printer-not-found`, and the
+    discovery operation that fills it is the Printing subsystem's: it reports CUPS/IPP
+    queues, and `insert` is the write that records one. Until discovery exists the table
+    is empty, so a submission naming any printer is the `422` §5.4 defines rather than
+    a job the server cannot print.
+    """
+
+    def __init__(self, database: Database) -> None:
+        self._database = database
+
+    @staticmethod
+    def _printer(row: PrinterRecord) -> StoredPrinter:
+        return StoredPrinter(row.identifier, row.name, row.state, row.created_at)
+
+    def get(self, identifier: str) -> StoredPrinter | None:
+        """The discovered printer named `identifier`, or `None`."""
+
+        with self._database.lock, self._database.session() as session:
+            row = session.get(PrinterRecord, identifier)
+            return None if row is None else self._printer(row)
+
+    def insert(self, identifier: str, name: str, state: str = "unknown") -> StoredPrinter | None:
+        """Record a discovered printer; `None` when one already has that identifier.
+
+        Re-running discovery over an unchanged queue is the caller's to reconcile, so a
+        known identifier is reported rather than overwritten here.
+        """
+
+        stored = StoredPrinter(identifier, name, state, _now())
+        with self._database.lock, self._database.session() as session:
+            session.add(
+                PrinterRecord(
+                    identifier=stored.identifier,
+                    name=stored.name,
+                    state=stored.state,
+                    created_at=stored.created_at,
+                )
+            )
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                return None
+        return stored
+

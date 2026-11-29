@@ -577,6 +577,21 @@
       "check": "render_job_status_uses_the_documented_values"
     },
     {
+      "requirement": "AJ-105",
+      "description": "a print job applies calibration before print submission, rejects an ambiguous selection synchronously with 422 ambiguous-calibration-profile without queueing a job, and reports the profile it will print with",
+      "check": "print_job_calibration_is_applied_and_ambiguity_rejected"
+    },
+    {
+      "requirement": "AJ-106",
+      "description": "a print job whose stock_id names no stored stock answers 422 with stock-not-found, while a stored stock is accepted",
+      "check": "print_job_stock_must_be_one_the_catalog_holds"
+    },
+    {
+      "requirement": "AJ-108",
+      "description": "an ambiguous calibration selection answers errors[0] on calibration_id with code ambiguous-calibration-profile and context.profiles holding exactly the tied ids sorted and context.precedence the level they share, equal to the published ambiguous_calibration_error example",
+      "check": "ambiguous_calibration_selection_answers_the_published_context"
+    },
+    {
       "requirement": "AQ-101",
       "description": "stateless validation answers 200 for the document's own id and 409 for another, creates nothing, and neither reads nor overwrites a stored template",
       "check": "stateless_validation_persists_nothing"

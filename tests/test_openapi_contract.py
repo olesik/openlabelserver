@@ -52,10 +52,7 @@ DEFERRED = {
     ("DELETE", "/auth/api-keys/{key_id}"): "API §4.4 API-key management",
     ("DELETE", "/render-jobs/{job_id}"): "B4 — Jobs owns the job lifecycle",
     ("GET", "/render-jobs/{job_id}/output"): "B4 — Jobs owns rendering",
-    ("GET", "/print-jobs"): "B4 — Jobs owns print job submission",
-    ("POST", "/print-jobs"): "B4 — Jobs owns print job submission",
-    ("GET", "/print-jobs/{job_id}"): "B4 — Jobs owns print job submission",
-    ("DELETE", "/print-jobs/{job_id}"): "B4 — Jobs owns print job submission",
+    ("DELETE", "/print-jobs/{job_id}"): "B4 — Jobs owns print job cancellation",
     ("GET", "/printers"): "Printing owns CUPS/IPP discovery",
     ("POST", "/printers/discover"): "Printing owns CUPS/IPP discovery",
     ("GET", "/printers/{printer_id}"): "Printing owns CUPS/IPP discovery",
@@ -69,6 +66,7 @@ PNG_BYTES = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"\x00" * 16
 TEMPLATE_ID = "contract_template"
 STOCK_ID = "contract_stock"
 CALIBRATION_ID = "contract_calibration"
+PRINTER_ID = "contract_printer"
 
 
 def _load(path: Path) -> Any:
@@ -321,6 +319,18 @@ def test_every_served_operation_answers_as_published() -> None:
     job_id = job.json()["id"]
     call("GET", f"/v1/render-jobs/{job_id}")
 
+    # API §8.9: a print job's `printer_id` names a printer discovery reported, which
+    # supplies this service's `printers` table until discovery does.
+    client.app.state.printers.insert(PRINTER_ID, "Contract printer", "idle")
+    call("GET", "/v1/print-jobs")
+    print_job = call(
+        "POST",
+        "/v1/print-jobs",
+        json={"template_id": TEMPLATE_ID, "printer_id": PRINTER_ID},
+    )
+    print_job_id = print_job.json()["id"]
+    call("GET", f"/v1/print-jobs/{print_job_id}")
+
     # The documented failures answer with the problem document the contract publishes.
     call("GET", "/v1/templates/contract_missing")
     call("POST", "/v1/templates", json={})
@@ -333,6 +343,9 @@ def test_every_served_operation_answers_as_published() -> None:
     call("POST", "/v1/stocks", content=b"{", headers={"content-type": "application/json"})
     call("GET", "/v1/render-jobs/rnd_missing")
     call("POST", "/v1/render-jobs", json={})
+    call("GET", "/v1/print-jobs?status=bogus")
+    call("GET", "/v1/print-jobs/prt_missing")
+    call("POST", "/v1/print-jobs", json={"template_id": TEMPLATE_ID, "printer_id": "missing"})
 
     call("DELETE", f"/v1/assets/{asset_id}")
     call("DELETE", f"/v1/calibrations/{CALIBRATION_ID}")

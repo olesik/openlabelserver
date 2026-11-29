@@ -142,6 +142,31 @@ rather than the API's: `backend/storage.py` holds the section's lifecycle (`queu
 `processing` → `completed` / `failed`, and `cancelled` from either) and refuses every
 other move, which is what the executor will drive once job execution exists.
 
+Print jobs are accepted the same way (API §8.8). `POST /v1/print-jobs` names the
+printer the job prints on, settles the calibration profile it will print with, and
+answers `202` with the job: an opaque `prt_` id, `object: "print_job"`, `status:
+"queued"`, `progress: 0`, the `printer_id`, the `copies` OpenAPI defaults to `1`, and
+the `calibration_id` it resolved. The printer has to be one discovery reported — the
+`printers` table, which §8.9's CUPS/IPP discovery will fill and which is empty until
+it runs, so a submission naming any printer is the §5.4 `422` `printer-not-found`
+until then. A named `calibration_id` is used exclusively (§9.4), and one no catalog
+holds is a `422` on that field carrying no business code, because §5.4 names none;
+an omitted one lets CalibrationSpec Section 8 select over every stored profile, a tie
+`metadata.updated_at` cannot order is the §5.4 `422` `ambiguous-calibration-profile`
+with the RFC-0004 `context` of `profiles` (the tied ids, ascending) and
+`precedence` — answered here rather than by an execution, because nothing runs jobs
+yet — and a selection that matches nothing is the identity transform, so the job
+records no profile. When an inline `document` or a stored `template_id` gives §9.2.2
+a document to build, the effective document is validated before acceptance: a failure
+of the translated `page` or `stock` is the §5.4 `422` `stock-translation-failed`,
+reachable from a stock stored before this resource validated its documents because
+the v1.0 StockSpec and RenderSpec constraints on the mapped fields are identical, and
+anything else is the document's own §5.3 `422`. `GET /v1/print-jobs` lists the
+accepted jobs newest first in the §6.2 envelope and filters on §8.8's six `status`
+values (`processing` is a render job's, so it is a `400` here), and `GET
+/v1/print-jobs/{job_id}` answers the job or the §5.2 `404`. Cancellation and
+execution are not implemented yet.
+
 The catalogs are a SQLite database whose tables `backend/models.py` declares as
 SQLAlchemy models (B2 — Storage). `OPENLABEL_DATABASE` names the file, which is
 what keeps them across a restart; without it the service uses a process-local
@@ -150,13 +175,17 @@ process. Only the identity, the document and the §7.1 timestamps are stored for
 catalog row — `object` is derived, because the catalog is the resource type — and an
 asset row carries the metadata above with the file beside it. A render job row keeps
 the submission, the status it has reached, its progress and, once it fails, the §5.5
-error.
+error; a print job row keeps the same columns under §8.8's own lifecycle, and a
+`printers` row the identifier, name and state discovery reported.
 
 The conformance suite drives the application in-process: `AP-101` to `AP-106`, and
 `AR-101`, `AR-102`, `AR-103`, `AR-104`, `AR-105` and `AR-106` now that the catalogs
-store documents and assets, and `AR-107` to `AR-110` now that a render job can be
-submitted and queried. `CP-API` itself stays unclaimed until the rest of its
-requirements are observable.
+store documents and assets, `AR-107` to `AR-110` now that a render job can be
+submitted and queried, and `AJ-105`, `AJ-106` and `AJ-108` now that a print job settles
+the calibration profile it prints with. `AJ-103` stays open: it asks for a valid
+StockSpec that translates into an invalid RenderSpec, and the v1.0 mapping preserves
+the constraints the schema checks. `CP-API` itself stays unclaimed until the rest of
+its requirements are observable.
 
 Every operation the service serves is held to the published contract
 (`tests/test_openapi_contract.py`): an answer must be a status, media type and body
