@@ -973,6 +973,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PrintJobList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
     post:
@@ -999,6 +1001,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PrintJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":

@@ -21,9 +21,10 @@ if str(ROOT) not in sys.path:
 from backend import storage  # noqa: E402
 from backend.models import Base  # noqa: E402
 
-# API §7.1 and §8.6 to §8.7: the columns each table carries. A catalog row is the
-# identity, the document and the two timestamps; an asset carries its file; a render
-# job carries the submission and the status it reached.
+# API §7.1 and §8.6 to §8.9: the columns each table carries. A catalog row is the
+# identity, the document and the two timestamps; an asset carries its file; a job —
+# render or print — carries the submission and the status it reached; and a printer
+# carries what discovery reported about it.
 COLUMNS = {
     "templates": ["id", "document", "created_at", "updated_at"],
     "stocks": ["id", "document", "created_at", "updated_at"],
@@ -47,6 +48,17 @@ COLUMNS = {
         "updated_at",
         "completed_at",
     ],
+    "print_jobs": [
+        "id",
+        "status",
+        "request",
+        "progress",
+        "error",
+        "created_at",
+        "updated_at",
+        "completed_at",
+    ],
+    "printers": ["identifier", "name", "state", "created_at"],
     "idempotency": ["key", "fingerprint", "resource_id", "created_at"],
 }
 

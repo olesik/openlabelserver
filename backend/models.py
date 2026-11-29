@@ -106,3 +106,40 @@ class IdempotencyRecord(Base):
     fingerprint: Mapped[str] = mapped_column(String, nullable=False)
     resource_id: Mapped[str] = mapped_column(String, nullable=False)
     created_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class PrintJobRecord(Base):
+    """The `print_jobs` table: an accepted print submission and the status it reached.
+
+    It has the row shape of `render_jobs` — the submission, the progress, the §5.5
+    failure and the timestamps — because a print job is the same kind of record with a
+    different lifecycle (API §8.8) and the two resources publish the same members.
+    """
+
+    __tablename__ = "print_jobs"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    status: Mapped[str] = mapped_column(String, nullable=False)
+    request: Mapped[str] = mapped_column(Text, nullable=False)
+    progress: Mapped[int] = mapped_column(Integer, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+    updated_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    completed_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class PrinterRecord(Base):
+    """The `printers` table: the printers the API treats as discovered (API §8.9).
+
+    Discovery is the Printing subsystem's (CUPS/IPP), so this table is where a
+    discovered printer is recorded. Which printers are in it is what decides §5.4's
+    `printer-not-found`; the rest of the `Printer` resource arrives with the discovery
+    operation that serves it.
+    """
+
+    __tablename__ = "printers"
+
+    identifier: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)

@@ -4,20 +4,18 @@ The service exposes the two system endpoints, `GET /v1/health` and `GET /v1/info
 the templates resource — the paginated collection, create, retrieve, replace,
 metadata patch and delete — the same six operations for stocks and calibration
 profiles, the assets resource — the paginated collection, upload, metadata, delete
-
-The service exposes the two system endpoints, `GET /v1/health` and `GET /v1/info`,
-the templates resource — the paginated collection, create, retrieve, replace,
-metadata patch and delete — the same six operations for stocks and calibration
-profiles, the assets resource — the paginated collection, upload, metadata, delete
-and content operations — the stateless
-`POST /v1/templates/{template_id}/validate`, and the render job resource — the
-paginated collection, submission and status (API §8.7). A stored template names the
+and content operations — the stateless `POST /v1/templates/{template_id}/validate`,
+the render job resource — the paginated collection, submission and status (API
+§8.7) — and the print job resource's submission, collection and status (API §8.8),
+which selects the calibration profile a job prints with and answers §5.4's code for
+a printer nothing discovered, for a stock that translates into geometry RenderSpec
+rejects, and for a profile selection it cannot order. A stored template names the
 uploaded assets it references by the API asset URIs this host serves (API §9.5). The
-three catalogs, the assets, the idempotency records and the render jobs are SQLite
-tables (`backend/storage.py`); there is no job execution yet, so the routes that
-need one are not registered. Authentication is off unless `OPENLABEL_AUTH`
-configures principals (`backend/auth.py`), and then every operation but the system
-endpoints needs a credential whose §4.6 role admits it.
+three catalogs, the assets, the idempotency records, the jobs and the discovered
+printers are SQLite tables (`backend/storage.py`); there is no job execution yet, so
+the routes that need one are not registered. Authentication is off unless
+`OPENLABEL_AUTH` configures principals (`backend/auth.py`), and then every operation
+but the system endpoints needs a credential whose §4.6 role admits it.
 """
 
 from __future__ import annotations
@@ -37,7 +35,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend import auth, config, problems, storage, validation
+from backend import auth, config, jobs, problems, storage, validation
+from printing import calibration
 
 # API Spec §3.1: the URI major version is the compatibility boundary.
 API_VERSION = "1.0"
@@ -877,6 +876,19 @@ JOB_ID_PREFIX = "rnd_"
 # and `printing`, which a render job cannot reach, so neither is accepted here.
 JOB_STATUSES = ("queued", "processing", "completed", "failed", "cancelled")
 
+# API §8.8: print job ids carry their own prefix, and their statuses are the section's
+# six — a print job renders and then prints, where a render job has one `processing`
+# step and neither of these.
+PRINT_JOB_ID_PREFIX = "prt_"
+PRINT_JOB_STATUSES = (
+    "queued",
+    "rendering",
+    "printing",
+    "completed",
+    "failed",
+    "cancelled",
+)
+
 # OpenAPI's `OutputOptions`: the formats a submission may ask for, the dpi bounds the
 # schema publishes, and the defaults it gives when a submission omits them.
 OUTPUT_FORMATS = ("pdf", "postscript")
@@ -897,17 +909,29 @@ def _jobs(request: Request) -> storage.JobStore:
 
 
 def _field_error(
-    request: Request, field: str, message: str, code: str | None = None
+    request: Request,
+    field: str,
+    message: str,
+    code: str | None = None,
+    *,
+    context: dict[str, Any] | None = None,
+    detail: str | None = None,
 ) -> JSONResponse:
-    """The §5.3 `422` for one rejected field of a request body."""
+    """The §5.3 `422` for one rejected field of a request body.
 
-    entry: dict[str, str] = {"field": field, "message": message}
+    `code` is the §5.4 business-rule code the entry carries when a rule other than the
+    schema rejected it, and `context` the code-specific detail RFC-0004 defines.
+    """
+
+    entry: dict[str, Any] = {"field": field, "message": message}
     if code is not None:
         entry["code"] = code
+    if context is not None:
+        entry["context"] = context
     return problems.problem_response(
         request,
         422,
-        f'The "{field}" field is not acceptable.',
+        detail or f'The "{field}" field is not acceptable.',
         title="Validation Error",
         errors=[entry],
     )
@@ -1000,7 +1024,7 @@ def list_render_jobs(request: Request, response: Response) -> dict[str, Any]:
     §5.2 `400` an invalid query parameter earns, the way an unknown `sort` is.
     """
 
-    jobs = _jobs(request).all()
+    stored_jobs = _jobs(request).all()
     status = request.query_params.get("status")
     if status:
         if status not in JOB_STATUSES:
@@ -1012,9 +1036,9 @@ def list_render_jobs(request: Request, response: Response) -> dict[str, Any]:
                     + "."
                 ),
             )
-        jobs = [job for job in jobs if job.status == status]
-    jobs.sort(key=lambda job: (job.created_at, job.id), reverse=True)
-    rows, pagination = _page(request, response, jobs)
+        stored_jobs = [job for job in stored_jobs if job.status == status]
+    stored_jobs.sort(key=lambda job: (job.created_at, job.id), reverse=True)
+    rows, pagination = _page(request, response, stored_jobs)
     return {
         "object": "list",
         "data": [job.resource() for job in rows],
@@ -1052,6 +1076,260 @@ def read_render_job(job_id: str, request: Request) -> Any:
     return stored.resource()
 
 
+# OpenAPI's `PrintJobCreateRequest`: the `printer_id` pattern is CalibrationSpec's
+# `printer.identifier` one as well, so a job can only name a printer a profile could.
+_PRINTER_REFERENCE = re.compile(r"^[a-zA-Z0-9_.:-]+$")
+
+# OpenAPI's `PrintJobCreateRequest.copies`: the default it publishes for a submission
+# that names none.
+DEFAULT_COPIES = 1
+
+
+def _print_jobs(request: Request) -> storage.JobStore:
+    """The print job store this application was built with (API §8.8)."""
+
+    return request.app.state.print_jobs
+
+
+def _printers(request: Request) -> storage.PrinterStore:
+    """The printers discovery reported, which is what `printer_id` has to name (§8.9)."""
+
+    return request.app.state.printers
+
+
+def _print_calibration(
+    request: Request,
+    body: dict[str, Any],
+    printer_id: str,
+    stock_id: str | None,
+    page_format: str | None,
+) -> JSONResponse | dict[str, Any]:
+    """The calibration profile a print job runs with, or the §5.4 rejection (§9.4).
+
+    `calibration_id` is used exclusively when it is given — §9.4 forbids running
+    automatic selection beside it — and an id no catalog holds is the §5.3 `422`; §5.4
+    names no business code for that, so the entry carries none rather than a new one.
+    Otherwise CalibrationSpec Section 8 selects over every stored profile, matching on
+    the printer the submission names and the stock and page format it asked for, and a
+    tie `metadata.updated_at` cannot order is §5.4's `ambiguous-calibration-profile`
+    with the RFC-0004 `context`. A selection that matches nothing is the identity
+    transform, so the job records no profile at all.
+    """
+
+    catalog = _store(request, "calibrations")
+    calibration_id = body.get("calibration_id")
+    if calibration_id is not None:
+        if catalog.get(calibration_id) is None:
+            return _field_error(
+                request, "calibration_id", f'no calibration profile "{calibration_id}" is stored'
+            )
+        return {"calibration_id": calibration_id}
+    profiles = [stored.document for stored in catalog.all()]
+    try:
+        chosen = calibration.select_profile(
+            profiles, printer_id, stock_id=stock_id, page_format=page_format
+        )
+    except calibration.AmbiguousProfileError as error:
+        return _field_error(
+            request,
+            "calibration_id",
+            "Profiles "
+            + " and ".join(error.profiles)
+            + " both match; specify calibration_id explicitly",
+            code="ambiguous-calibration-profile",
+            context={"profiles": list(error.profiles), "precedence": error.precedence},
+            detail=f"Multiple calibration profiles match printer {printer_id} at the "
+            "same precedence level.",
+        )
+    if chosen is None:
+        return {}
+    return {"calibration_id": str(chosen["metadata"]["id"])}
+
+
+def _print_geometry_failure(
+    request: Request, body: dict[str, Any], stock: dict[str, Any] | None
+) -> JSONResponse | None:
+    """Reject an effective document §9.1 does not allow to reach a renderer, or pass it.
+
+    The effective document is the one §9.2.2 builds — the template or inline document
+    with a job's stock geometry and `data` — because §9.1 allows no render or print
+    request that skips its validation. A `template_id` no catalog holds is left to the
+    execution that loads it: §8.8 states no rule for one and §5.4 names no code, so the
+    submission is accepted the way a render job's is.
+
+    A failure of the translated `page` or `stock` is §5.4's `stock-translation-failed`,
+    because a StockSpec the catalogs hold produced geometry RenderSpec rejects — which a
+    document an earlier version stored without validating can still do. Anything else is
+    the document's own §5.3 validation error, reported against the full effective
+    document.
+    """
+
+    document = body.get("document")
+    if document is None and body.get("template_id") is not None:
+        stored = _store(request, "templates").get(body["template_id"])
+        document = None if stored is None else stored.document
+    if document is None:
+        return None
+    effective = document if stock is None else jobs.effective(document, stock)
+    if "data" in body:
+        effective = {**effective, "data": body["data"]}
+    errors = validation.errors_for(effective)
+    if not errors:
+        return None
+    if stock is not None:
+        geometry = [
+            error
+            for error in errors
+            if error["field"].split(".")[0].split("[")[0] in jobs.TRANSLATED_ROOTS
+        ]
+        if geometry:
+            first = geometry[0]
+            return _field_error(
+                request,
+                first["field"],
+                f'stock "{body.get("stock_id")}" translated into {first["message"]}',
+                code="stock-translation-failed",
+            )
+    return _invalid_document(request, effective, "renderspec")
+
+
+def _print_job_submission(
+    request: Request, body: dict[str, Any]
+) -> JSONResponse | dict[str, Any]:
+    """The submission API §8.8 accepts, or the problem document it earns.
+
+    The rules are the section's own and no others: exactly one of `template_id` and
+    `document` (§5.4's `missing-template-or-document`), a `printer_id` a discovered
+    printer answers to (§5.4's `printer-not-found`), a `stock_id` a catalog holds
+    (§5.4's `stock-not-found`), the §9.4 profile selection, and the effective document
+    §9.1 validates. `copies` takes the default OpenAPI publishes, and the job keeps the
+    profile it will print with — the one the submission named or the one Section 8
+    selected — so the accepted resource says what it will do rather than only what it
+    was asked.
+    """
+
+    named = [name for name in ("template_id", "document") if body.get(name) is not None]
+    if len(named) != 1:
+        return _field_error(
+            request,
+            "template_id",
+            'exactly one of "template_id" or "document" must be provided',
+            code="missing-template-or-document",
+        )
+    for name in ("template_id", "stock_id", "calibration_id"):
+        value = body.get(name)
+        if value is None:
+            continue
+        if not isinstance(value, str) or _JOB_REFERENCE.match(value) is None:
+            return _field_error(request, name, "must match ^[a-zA-Z0-9_-]+$")
+    printer_id = body.get("printer_id")
+    if not isinstance(printer_id, str) or _PRINTER_REFERENCE.match(printer_id) is None:
+        return _field_error(request, "printer_id", "must match ^[a-zA-Z0-9_.:-]+$")
+    copies = body.get("copies", DEFAULT_COPIES)
+    if not isinstance(copies, int) or isinstance(copies, bool) or copies < 1:
+        return _field_error(request, "copies", "must be an integer of at least 1")
+    document = body.get("document")
+    if document is not None and not isinstance(document, dict):
+        return _field_error(request, "document", "must be a RenderSpec object")
+    data = body.get("data")
+    if data is not None and not isinstance(data, list):
+        return _field_error(request, "data", "must be an array of objects")
+    if _printers(request).get(printer_id) is None:
+        return _field_error(
+            request,
+            "printer_id",
+            f'no printer "{printer_id}" was discovered',
+            code="printer-not-found",
+        )
+    stock_id = body.get("stock_id")
+    stock = None
+    if stock_id is not None:
+        stored_stock = _store(request, "stocks").get(stock_id)
+        if stored_stock is None:
+            return _field_error(
+                request, "stock_id", f'no stock "{stock_id}" is stored', code="stock-not-found"
+            )
+        stock = stored_stock.document
+    page_format = (stock.get("page") or {}).get("format") if stock is not None else None
+    chosen = _print_calibration(request, body, printer_id, stock_id, page_format)
+    if isinstance(chosen, JSONResponse):
+        return chosen
+    failure = _print_geometry_failure(request, body, stock)
+    if failure is not None:
+        return failure
+    submission = {
+        name: body[name] for name in ("template_id", "document", "data") if name in body
+    }
+    submission["printer_id"] = printer_id
+    submission["copies"] = copies
+    if stock_id is not None:
+        submission["stock_id"] = stock_id
+    if "calibration_id" in chosen:
+        submission["calibration_id"] = chosen["calibration_id"]
+    return submission
+
+
+@router.get("/print-jobs")
+def list_print_jobs(request: Request, response: Response) -> dict[str, Any]:
+    """API §8.8 and §6: the accepted print jobs in the §6.2 envelope, newest first.
+
+    `status` keeps the jobs holding one of §8.8's six statuses; any other value is the
+    §5.2 `400` an invalid query parameter earns, as it is for the render job collection.
+    """
+
+    stored_jobs = _print_jobs(request).all()
+    status = request.query_params.get("status")
+    if status:
+        if status not in PRINT_JOB_STATUSES:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    'The "status" query parameter must name one of: '
+                    + ", ".join(PRINT_JOB_STATUSES)
+                    + "."
+                ),
+            )
+        stored_jobs = [job for job in stored_jobs if job.status == status]
+    stored_jobs.sort(key=lambda job: (job.created_at, job.id), reverse=True)
+    rows, pagination = _page(request, response, stored_jobs)
+    return {
+        "object": "list",
+        "data": [job.resource() for job in rows],
+        "pagination": pagination,
+    }
+
+
+@router.get("/print-jobs/{job_id}")
+def read_print_job(job_id: str, request: Request) -> Any:
+    """API §8.8: the job's status, and on a failed job the §5.5 `error` it carries."""
+
+    stored = _print_jobs(request).get(job_id)
+    if stored is None:
+        return _missing_resource(request, "print job", job_id)
+    return stored.resource()
+
+
+@router.post("/print-jobs")
+async def create_print_job(request: Request) -> Any:
+    """API §8.8: accept a print job and answer `202` with the `prt_` job.
+
+    The submission is accepted only once §9.4's selection has a profile or the identity
+    transform, so an ambiguous selection is a `422` here rather than a failure nothing
+    would report: no execution runs yet. Nothing prints either, so a stored job holds
+    the status the submission left it in.
+    """
+
+    body = await _body_object(request)
+    if isinstance(body, JSONResponse):
+        return body
+    submission = _print_job_submission(request, body)
+    if isinstance(submission, JSONResponse):
+        return submission
+    job_id = PRINT_JOB_ID_PREFIX + secrets.token_urlsafe(16)
+    stored = _print_jobs(request).insert(job_id, submission)
+    return JSONResponse(stored.resource(), status_code=202)
+
+
 def _versioned(response: JSONResponse) -> JSONResponse:
     """Stamp the active API version (AP-102) on a response the middleware never sees."""
 
@@ -1082,6 +1360,8 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     }
     app.state.assets = catalogs.assets()
     app.state.jobs = catalogs.jobs()
+    app.state.print_jobs = catalogs.print_jobs()
+    app.state.printers = catalogs.printers()
     app.state.idempotency = catalogs.idempotency()
     app.include_router(router)
 
