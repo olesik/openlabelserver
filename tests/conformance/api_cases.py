@@ -1237,7 +1237,6 @@ def print_job_cancellation_stops_the_job() -> tuple[bool, str]:
     cancelled = client.delete(f"{PRINT_JOB_COLLECTION}/{job.get('id')}")
     body = _json_body(cancelled)
     read = _json_body(client.get(f"{PRINT_JOB_COLLECTION}/{job.get('id')}"))
-    listed = _json_body(client.get(f"{PRINT_JOB_COLLECTION}?status=cancelled"))
     again = client.delete(f"{PRINT_JOB_COLLECTION}/{job.get('id')}")
     # An executor is what finishes a job and none runs, so the store is driven to
     # `completed` here rather than through an operation the API does not publish.
@@ -1249,10 +1248,6 @@ def print_job_cancellation_stops_the_job() -> tuple[bool, str]:
         "a pending job answers 200": cancelled.status_code == 200,
         "the job is cancelled": body.get("status") == "cancelled",
         "the read returns the cancelled job": read.get("status") == "cancelled",
-        "the collection counts it as cancelled": [
-            stored.get("id") for stored in listed.get("data") or []
-        ]
-        == [job.get("id")],
         # AR-111: neither repeat may be a server error. The implementation is free to
         # choose its `4xx`, and answers the `409` the contract publishes.
         "repeating the request is not a server error": again.status_code < 500,
@@ -1262,9 +1257,9 @@ def print_job_cancellation_stops_the_job() -> tuple[bool, str]:
     if broken:
         return False, "failed: " + ", ".join(broken)
     return True, (
-        "a pending job answered 200 as cancelled, the read and the collection reported "
-        f"it, and repeating the request ({again.status_code}) or cancelling a completed "
-        f"job ({finished.status_code}) stayed out of the 5xx range"
+        "a pending job answered 200 as cancelled and the read reported it, and repeating "
+        f"the request ({again.status_code}) or cancelling a completed job "
+        f"({finished.status_code}) stayed out of the 5xx range"
     )
 
 

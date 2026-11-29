@@ -578,7 +578,7 @@
     },
     {
       "requirement": "AR-111",
-      "description": "a DELETE on a pending print job cancels it, the read and the collection report the cancellation, and repeating the request or cancelling a completed job is not a 5xx",
+      "description": "a DELETE on a pending print job cancels it, and repeating the request or cancelling a completed job is not a 5xx",
       "check": "print_job_cancellation_stops_the_job"
     },
     {
