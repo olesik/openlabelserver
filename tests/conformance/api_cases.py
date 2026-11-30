@@ -1275,6 +1275,54 @@ def job_cancellation_stops_the_job() -> tuple[bool, str]:
     )
 
 
+def render_job_output_is_served_once_the_job_completes() -> tuple[bool, str]:
+    """AR-115: a completed job's file downloads; one without a file answers none."""
+
+    client = TestClient(create_app())
+    job = _accepted_render_job(client)
+    url = f"{JOB_COLLECTION}/{job.get('id')}/output"
+    pending = client.get(url)
+    # Nothing in this service executes a job, so the executor's write is the store's
+    # transition, as the cancellation case drives the lifecycle for the same reason.
+    pdf = b"%PDF-1.4\n% the renderer's bytes\n"
+    client.app.state.jobs.transition(job.get("id"), "processing")
+    client.app.state.jobs.transition(job.get("id"), "completed", output=pdf)
+    served = client.get(url)
+    postscript_job = _json_body(
+        client.post(
+            JOB_COLLECTION,
+            json={"template_id": "conformance-job", "output": {"format": "postscript"}},
+        )
+    )
+    client.app.state.jobs.transition(postscript_job.get("id"), "processing")
+    client.app.state.jobs.transition(postscript_job.get("id"), "completed", output=b"%!PS\n")
+    postscript = client.get(f"{JOB_COLLECTION}/{postscript_job.get('id')}/output")
+    checks = {
+        # The requirement only forbids a file here, so the implementation's `4xx` is its
+        # own; the contract publishes the `409`.
+        "a job with no file answers no file": pending.status_code != 200,
+        "the refusal is not a server error": pending.status_code < 500,
+        "the completed job answers 200": served.status_code == 200,
+        "the pdf is served as a pdf": (
+            served.headers.get("content-type", "").split(";")[0] == "application/pdf"
+        ),
+        "the bytes are the file the job holds": served.content == pdf,
+        "a postscript job is served as postscript": (
+            postscript.status_code == 200
+            and postscript.headers.get("content-type", "").split(";")[0]
+            == "application/postscript"
+        ),
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "a job with no rendered file answered "
+        f"{pending.status_code} rather than a file, and completed pdf and postscript "
+        "jobs answered their bytes under application/pdf and application/postscript"
+    )
+
+
 CHECKS = {
     "resource_uris_are_versioned": resource_uris_are_versioned,
     "api_version_is_reported": api_version_is_reported,
@@ -1329,4 +1377,7 @@ CHECKS = {
         ambiguous_calibration_selection_answers_the_published_context
     ),
     "job_cancellation_stops_the_job": job_cancellation_stops_the_job,
+    "render_job_output_is_served_once_the_job_completes": (
+        render_job_output_is_served_once_the_job_completes
+    ),
 }

@@ -1556,6 +1556,71 @@ def test_cancelling_an_unknown_render_job_is_a_not_found(client: TestClient) -> 
     assert response.json()["instance"] == "/v1/render-jobs/rnd_absent"
 
 
+def test_a_completed_render_job_serves_the_file_it_rendered() -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        job = client.post("/v1/render-jobs", json={"template_id": "minimal-valid"}).json()
+        # Nothing renders a job yet, so the executor's write is the store's transition.
+        rendered = b"%PDF-1.4\n% the renderer's bytes\n"
+        app.state.jobs.transition(job["id"], "processing")
+        app.state.jobs.transition(job["id"], "completed", output=rendered)
+
+        response = client.get(f"/v1/render-jobs/{job['id']}/output")
+
+        # API §8.7: the `pdf` format is served as the PDF media type, byte for byte.
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/pdf"
+        assert response.content == rendered
+
+
+def test_a_postscript_render_job_is_served_as_postscript() -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        job = client.post(
+            "/v1/render-jobs",
+            json={"template_id": "minimal-valid", "output": {"format": "postscript"}},
+        ).json()
+        rendered = b"%!PS-Adobe-3.0\n%%EOF\n"
+        app.state.jobs.transition(job["id"], "processing")
+        app.state.jobs.transition(job["id"], "completed", output=rendered)
+
+        response = client.get(f"/v1/render-jobs/{job['id']}/output")
+
+        # The media type follows the format the job was accepted with.
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/postscript"
+        assert response.content == rendered
+
+
+def test_a_job_without_a_rendered_file_has_nothing_to_download() -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        job = client.post("/v1/render-jobs", json={"template_id": "minimal-valid"}).json()
+        url = f"/v1/render-jobs/{job['id']}/output"
+
+        queued = client.get(url)
+        app.state.jobs.transition(job["id"], "processing")
+        app.state.jobs.transition(job["id"], "completed")
+        unrendered = client.get(url)
+
+        # OpenAPI publishes the `409` for a job with no file, which is a job that has
+        # not completed and also one that completed without storing its output.
+        for status, response in (("queued", queued), ("completed", unrendered)):
+            assert response.status_code == 409, status
+            assert response.headers["content-type"] == PROBLEM, status
+            assert response.json()["instance"] == url, status
+
+
+def test_downloading_an_unknown_render_jobs_output_is_a_not_found(
+    client: TestClient,
+) -> None:
+    response = client.get("/v1/render-jobs/rnd_absent/output")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == PROBLEM
+    assert response.json()["instance"] == "/v1/render-jobs/rnd_absent/output"
+
+
 # API §4.6: a write needs the `admin` role, so every write operation can answer `403`.
 WRITE_METHODS = ("post", "put", "patch", "delete")
 

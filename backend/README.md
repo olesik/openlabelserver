@@ -144,6 +144,12 @@ operation publishes, and an id no job has is its `404`. The transitions are the 
 rather than the API's: `backend/storage.py` holds the section's lifecycle (`queued` →
 `processing` → `completed` / `failed`, and `cancelled` from either) and refuses every
 other move, which is what the executor will drive once job execution exists.
+`GET /v1/render-jobs/{job_id}/output` serves the file a completed job holds, under the
+media type of the `output.format` it was accepted with — `application/pdf` or
+`application/postscript` — and byte for byte, so a download is the render's own output
+rather than a second render. A job that has not completed has no file to serve and
+answers the `409` the operation publishes, and an id no job has is its `404`; the file
+is stored by the execution that renders the job, through the same store.
 
 Print jobs are accepted the same way (API §8.8). `POST /v1/print-jobs` names the
 printer the job prints on, settles the calibration profile it will print with, and

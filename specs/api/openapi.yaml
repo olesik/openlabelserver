@@ -935,6 +935,10 @@ paths:
       operationId: downloadRenderOutput
       tags: [RenderJobs]
       summary: Download rendered output
+      description: |
+        The rendered file of a job that has completed, served as the media type of
+        the `output.format` it was accepted with. A job that has not completed has no
+        file to serve and answers `409`, and an id no job has is the `404`.
       responses:
         "200":
           description: Rendered file

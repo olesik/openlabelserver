@@ -78,7 +78,9 @@ class RenderJobRecord(Base):
     """The `render_jobs` table: an accepted submission and the status it reached.
 
     §5.5's `error` is JSON text of the failure detail, present only once a job fails,
-    and `completed_at` is the moment a terminal status was stored.
+    and `completed_at` is the moment a terminal status was stored. The rendered file
+    is not a member of this row: `JobOutputRecord` holds it, so reading a job never
+    reads a file.
     """
 
     __tablename__ = "render_jobs"
@@ -126,6 +128,22 @@ class PrintJobRecord(Base):
     created_at: Mapped[str] = mapped_column(String, nullable=False)
     updated_at: Mapped[str | None] = mapped_column(String, nullable=True)
     completed_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class JobOutputRecord(Base):
+    """The `job_outputs` table: the rendered file a completed job serves (API §8.7).
+
+    The file is its own row rather than a column of the job, so a database an earlier
+    version wrote gains the table without a migration and a job list, which never
+    serves a file, does not read one. A job has at most one output, because only a
+    `completed` job keeps one and a terminal status is final.
+    """
+
+    __tablename__ = "job_outputs"
+
+    job_id: Mapped[str] = mapped_column(String, primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
 
 
 class PrinterRecord(Base):

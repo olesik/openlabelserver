@@ -23,8 +23,8 @@ from backend.models import Base  # noqa: E402
 
 # API §7.1 and §8.6 to §8.9: the columns each table carries. A catalog row is the
 # identity, the document and the two timestamps; an asset carries its file; a job —
-# render or print — carries the submission and the status it reached; and a printer
-# carries what discovery reported about it.
+# render or print — carries the submission and the status it reached; a completed
+# job's file is the `job_outputs` row; and a printer carries what discovery reported.
 COLUMNS = {
     "templates": ["id", "document", "created_at", "updated_at"],
     "stocks": ["id", "document", "created_at", "updated_at"],
@@ -58,6 +58,7 @@ COLUMNS = {
         "updated_at",
         "completed_at",
     ],
+    "job_outputs": ["job_id", "content", "created_at"],
     "printers": ["identifier", "name", "state", "created_at"],
     "idempotency": ["key", "fingerprint", "resource_id", "created_at"],
 }
