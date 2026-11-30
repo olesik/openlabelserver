@@ -607,6 +607,21 @@
       "check": "ambiguous_calibration_selection_answers_the_published_context"
     },
     {
+      "requirement": "AJ-101",
+      "description": "a render job naming a stock renders the stock's page with the job's own data, in the 9.2.2 order",
+      "check": "stock_translation_builds_the_effective_document_before_rendering"
+    },
+    {
+      "requirement": "AJ-102",
+      "description": "a named stock_id replaces the template's inline stock geometry rather than merging with it",
+      "check": "stock_id_discards_the_inline_stock_geometry"
+    },
+    {
+      "requirement": "AJ-104",
+      "description": "an effective RenderSpec the schema rejects is refused before either the render or the print pipeline executes it",
+      "check": "effective_documents_are_validated_before_execution"
+    },
+    {
       "requirement": "AQ-101",
       "description": "stateless validation answers 200 for the document's own id and 409 for another, creates nothing, and neither reads nor overwrites a stored template",
       "check": "stateless_validation_persists_nothing"
