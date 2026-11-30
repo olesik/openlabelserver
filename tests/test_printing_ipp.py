@@ -97,6 +97,17 @@ def test_operation_attributes_round_trip_through_the_message() -> None:
     assert group.all("requested-attributes") == ("printer-name", "printer-info")
 
 
+def test_a_further_value_of_an_attribute_carries_no_name() -> None:
+    payload = ipp.encode_request(
+        1, [ipp.Attribute("requested-attributes", ipp.VALUE_KEYWORD, ("a", "b"))]
+    )
+
+    # RFC 8010 3.1.5: a `1setOf` is further values with a zero-length name, which
+    # is what makes a server read both; two attributes called the same thing are
+    # two attributes, and `requested-attributes` then answers only the first.
+    assert payload.endswith(b"\x44\x00\x00\x00\x01b\x03")
+
+
 def test_a_response_decodes_its_status_and_every_attribute_group() -> None:
     message = ipp.decode_message(_response())
 

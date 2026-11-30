@@ -210,11 +210,19 @@ def decode_message(payload: bytes) -> Message:
 
 
 def _encode_attribute(attribute: Attribute) -> bytes:
+    """Encode one attribute: its name once, then a further value without one.
+
+    RFC 8010 3.1.5 encodes a `1setOf` as further values with a zero-length name.
+    Repeating the name instead describes several attributes that happen to share
+    it, and a server reading `requested-attributes` then honours only the first.
+    """
+
     name = attribute.name.encode("utf-8")
     chunks = []
-    for value in attribute.values:
+    for index, value in enumerate(attribute.values):
         encoded = _encode_value(attribute.tag, value)
-        chunks.append(bytes([attribute.tag]) + _u16(len(name)) + name)
+        head = bytes([attribute.tag])
+        chunks.append(head + _u16(len(name)) + name if index == 0 else head + _u16(0))
         chunks.append(_u16(len(encoded)) + encoded)
     return b"".join(chunks)
 
