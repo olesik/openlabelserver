@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend import auth, config, main, storage  # noqa: E402
+from backend import auth, config, logging as request_logging, main, storage  # noqa: E402
 
 # API §4.2 and §4.6: one principal with a Bearer token and an API key, so the loaded
 # credentials can be asked for both.
@@ -39,6 +39,30 @@ def test_an_empty_environment_is_the_process_local_default() -> None:
 
     assert settings.database == storage.DEFAULT_DATABASE
     assert settings.credentials is None
+    assert settings.log_level == request_logging.DEFAULT_LOG_LEVEL
+
+
+def test_the_configured_log_level_is_read_and_normalized() -> None:
+    settings = config.Settings.from_environment(
+        environ={request_logging.LOG_LEVEL_ENV: " WARNING "}
+    )
+
+    assert settings.log_level == "warning"
+
+
+def test_a_malformed_log_level_names_the_variable() -> None:
+    with pytest.raises(ValueError, match=request_logging.LOG_LEVEL_ENV):
+        config.Settings.from_environment(
+            environ={request_logging.LOG_LEVEL_ENV: "verbose"}
+        )
+
+
+def test_an_empty_log_level_is_the_default() -> None:
+    settings = config.Settings.from_environment(
+        environ={request_logging.LOG_LEVEL_ENV: ""}
+    )
+
+    assert settings.log_level == request_logging.DEFAULT_LOG_LEVEL
 
 
 def test_the_configured_database_is_read() -> None:

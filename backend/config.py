@@ -2,15 +2,18 @@
 
 Every setting the service reads from its environment is loaded here, once, when the
 application is built, so there is one answer to "how is this deployment configured"
-rather than an `environ.get` at each use. Two variables configure the backend: the
-database path (B2's SQLite file) and the credential configuration API §4.1 describes.
+rather than an `environ.get` at each use. Three variables configure the backend: the
+database path (B2's SQLite file), the credential configuration API §4.1 describes, and
+the request log's threshold.
 
 The rest of the process configuration belongs to the entrypoint rather than the
 application. `scripts/entrypoints/backend.sh` takes `OLS_PORT` for the port uvicorn
-binds and `OLS_MODE` for stub or application, and the Compose files pass `OLS_ENV` and
-`OLS_LOG_LEVEL` to the services that consume them. No backend code reads those, so
-they are not restated here: a setting with no consumer is configuration nobody can
-check.
+binds and `OLS_MODE` for stub or application, and the Compose files pass `OLS_ENV` to
+the services that consume them. No backend code reads those, so they are not restated
+here: a setting with no consumer is configuration nobody can check. `OLS_LOG_LEVEL`
+is read here because the request log is the application's: it sets the threshold of
+the `openlabelserver.http` logger, and an invalid value stops the application, naming
+the variable like the other settings do.
 
 An unset variable and one set to the empty string mean the same thing — the default —
 because that is how Compose passes a variable a deployment leaves out. A variable that
@@ -26,7 +29,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from backend import auth, storage
+from backend import auth, logging as request_logging, storage
 
 
 @dataclass(frozen=True)
@@ -38,10 +41,12 @@ class Settings:
     deployment, which is a configuration default and not a durability claim.
     `credentials` is `None` when `OPENLABEL_AUTH` is absent, which is API §4.1's
     authentication-off development mode rather than an empty credential set.
+    `log_level` is the request log's threshold, lower-cased from `OLS_LOG_LEVEL`.
     """
 
     database: str | Path = storage.DEFAULT_DATABASE
     credentials: auth.Credentials | None = None
+    log_level: str = request_logging.DEFAULT_LOG_LEVEL
 
     @classmethod
     def from_environment(
@@ -63,4 +68,5 @@ class Settings:
         credentials = (
             None if configured_auth is None else auth.Credentials.from_json(configured_auth)
         )
-        return cls(database=chosen, credentials=credentials)
+        level = request_logging.resolve_level(values.get(request_logging.LOG_LEVEL_ENV))
+        return cls(database=chosen, credentials=credentials, log_level=level)
