@@ -1556,39 +1556,31 @@ def test_cancelling_an_unknown_render_job_is_a_not_found(client: TestClient) -> 
     assert response.json()["instance"] == "/v1/render-jobs/rnd_absent"
 
 
-def test_a_completed_render_job_serves_the_file_it_rendered() -> None:
-    app = main.create_app()
-    with TestClient(app) as client:
-        job = client.post("/v1/render-jobs", json={"template_id": "minimal-valid"}).json()
-        # Nothing renders a job yet, so the executor's write is the store's transition.
-        rendered = b"%PDF-1.4\n% the renderer's bytes\n"
-        app.state.jobs.transition(job["id"], "processing")
-        app.state.jobs.transition(job["id"], "completed", output=rendered)
-
-        response = client.get(f"/v1/render-jobs/{job['id']}/output")
-
-        # API §8.7: the `pdf` format is served as the PDF media type, byte for byte.
-        assert response.status_code == 200
-        assert response.headers["content-type"] == "application/pdf"
-        assert response.content == rendered
-
-
-def test_a_postscript_render_job_is_served_as_postscript() -> None:
+@pytest.mark.parametrize(
+    ("output_format", "media_type", "rendered"),
+    [
+        ("pdf", "application/pdf", b"%PDF-1.4\n% the renderer's bytes\n"),
+        ("postscript", "application/postscript", b"%!PS-Adobe-3.0\n%%EOF\n"),
+    ],
+)
+def test_a_completed_render_job_serves_the_file_it_rendered(
+    output_format: str, media_type: str, rendered: bytes
+) -> None:
     app = main.create_app()
     with TestClient(app) as client:
         job = client.post(
             "/v1/render-jobs",
-            json={"template_id": "minimal-valid", "output": {"format": "postscript"}},
+            json={"template_id": "minimal-valid", "output": {"format": output_format}},
         ).json()
-        rendered = b"%!PS-Adobe-3.0\n%%EOF\n"
+        # Nothing renders a job yet, so the executor's write is the store's transition.
         app.state.jobs.transition(job["id"], "processing")
         app.state.jobs.transition(job["id"], "completed", output=rendered)
 
         response = client.get(f"/v1/render-jobs/{job['id']}/output")
 
-        # The media type follows the format the job was accepted with.
+        # API §8.7: the download is the job's own file, as its format's media type.
         assert response.status_code == 200
-        assert response.headers["content-type"] == "application/postscript"
+        assert response.headers["content-type"] == media_type
         assert response.content == rendered
 
 

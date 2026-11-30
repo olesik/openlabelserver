@@ -671,11 +671,10 @@ class JobStore:
             row.updated_at = job.updated_at
             row.completed_at = job.completed_at
             if output is not None and status == "completed":
-                # `merge`, because a completed job is terminal yet the executor's write
-                # is what names its file: a second write replaces it rather than fails.
-                session.merge(
-                    JobOutputRecord(job_id=job_id, content=output, created_at=now)
-                )
+                # Beside the job in the transaction that made it `completed`, so a file
+                # exists exactly for a job whose status says it is served. The moment is
+                # the row's `completed_at`, which is the same write.
+                session.add(JobOutputRecord(job_id=job_id, content=output))
             session.commit()
         return job
 

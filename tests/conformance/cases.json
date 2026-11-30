@@ -583,7 +583,7 @@
     },
     {
       "requirement": "AR-115",
-      "description": "a completed render job's output downloads as the media type of the format it was accepted with, and a job that has not completed answers no file",
+      "description": "a completed render job's output downloads as the media type of the format it was accepted with, and a job whose output has not been produced answers no file",
       "check": "render_job_output_is_served_once_the_job_completes"
     },
     {

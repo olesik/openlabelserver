@@ -143,7 +143,6 @@ class JobOutputRecord(Base):
 
     job_id: Mapped[str] = mapped_column(String, primary_key=True)
     content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    created_at: Mapped[str] = mapped_column(String, nullable=False)
 
 
 class PrinterRecord(Base):

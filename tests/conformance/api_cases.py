@@ -32,7 +32,9 @@ publishes: an ambiguous calibration selection answers `422` with the published c
 body and queues nothing, a `stock_id` no catalog holds is `stock-not-found`, and a job
 the service accepts reports the profile it will print with. `AR-111` follows from the
 same resource: `DELETE` on a pending print job cancels it, and repeating the request
-stays out of the `5xx` range. `AJ-103` stays open: it
+stays out of the `5xx` range. `AR-115` follows once a job holds a rendered file: a
+completed job's download is the bytes it holds, under its format's media type, and a job
+without one is served no file. `AJ-103` stays open: it
 asks for a valid StockSpec that translates into an invalid RenderSpec, and the v1.0
 section tables map the two schemas' geometry field for field, so no such fixture
 exists — the code is reached by `tests/test_print_jobs.py` from a stock stored before
@@ -1279,47 +1281,39 @@ def render_job_output_is_served_once_the_job_completes() -> tuple[bool, str]:
     """AR-115: a completed job's file downloads; one without a file answers none."""
 
     client = TestClient(create_app())
-    job = _accepted_render_job(client)
-    url = f"{JOB_COLLECTION}/{job.get('id')}/output"
-    pending = client.get(url)
-    # Nothing in this service executes a job, so the executor's write is the store's
-    # transition, as the cancellation case drives the lifecycle for the same reason.
-    pdf = b"%PDF-1.4\n% the renderer's bytes\n"
-    client.app.state.jobs.transition(job.get("id"), "processing")
-    client.app.state.jobs.transition(job.get("id"), "completed", output=pdf)
-    served = client.get(url)
-    postscript_job = _json_body(
-        client.post(
-            JOB_COLLECTION,
-            json={"template_id": "conformance-job", "output": {"format": "postscript"}},
-        )
-    )
-    client.app.state.jobs.transition(postscript_job.get("id"), "processing")
-    client.app.state.jobs.transition(postscript_job.get("id"), "completed", output=b"%!PS\n")
-    postscript = client.get(f"{JOB_COLLECTION}/{postscript_job.get('id')}/output")
+    accepted = _accepted_render_job(client)
+    pending = client.get(f"{JOB_COLLECTION}/{accepted.get('id')}/output")
     checks = {
-        # The requirement only forbids a file here, so the implementation's `4xx` is its
-        # own; the contract publishes the `409`.
-        "a job with no file answers no file": pending.status_code != 200,
-        "the refusal is not a server error": pending.status_code < 500,
-        "the completed job answers 200": served.status_code == 200,
-        "the pdf is served as a pdf": (
-            served.headers.get("content-type", "").split(";")[0] == "application/pdf"
-        ),
-        "the bytes are the file the job holds": served.content == pdf,
-        "a postscript job is served as postscript": (
-            postscript.status_code == 200
-            and postscript.headers.get("content-type", "").split(";")[0]
-            == "application/postscript"
-        ),
+        # AR-115 forbids a file here, and the contract publishes the `409` for it.
+        "a job with no rendered file answers no file": pending.status_code == 409,
     }
+    for output_format, media_type, content in (
+        ("pdf", "application/pdf", b"%PDF-1.4\n% the renderer's bytes\n"),
+        ("postscript", "application/postscript", b"%!PS-Adobe-3.0\n%%EOF\n"),
+    ):
+        job = _json_body(
+            client.post(
+                JOB_COLLECTION,
+                json={"template_id": "conformance-job", "output": {"format": output_format}},
+            )
+        )
+        # Nothing in this service executes a job, so the executor's write is the store's
+        # transition, as the cancellation case drives the lifecycle for the same reason.
+        client.app.state.jobs.transition(job.get("id"), "processing")
+        client.app.state.jobs.transition(job.get("id"), "completed", output=content)
+        served = client.get(f"{JOB_COLLECTION}/{job.get('id')}/output")
+        checks[f"the {output_format} job is its own bytes as {media_type}"] = (
+            served.status_code == 200
+            and served.headers.get("content-type", "") == media_type
+            and served.content == content
+        )
     broken = [name for name, passed in checks.items() if not passed]
     if broken:
         return False, "failed: " + ", ".join(broken)
     return True, (
-        "a job with no rendered file answered "
-        f"{pending.status_code} rather than a file, and completed pdf and postscript "
-        "jobs answered their bytes under application/pdf and application/postscript"
+        f"a job with no rendered file answered {pending.status_code} rather than a file, "
+        "and completed pdf and postscript jobs answered the bytes they hold under "
+        "application/pdf and application/postscript"
     )
 
 

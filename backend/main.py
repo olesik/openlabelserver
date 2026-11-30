@@ -1108,8 +1108,8 @@ def download_render_output(job_id: str, request: Request) -> Any:
     """API §8.7: serve a completed job's rendered file under its format's media type.
 
     The file is the one the store holds for the job, so a download is the render's own
-    output rather than a second render. A job that has not completed has no file to
-    serve, which is the `409` the operation publishes; an id no job has is its `404`.
+    output rather than a second render. A job that holds no file has nothing to serve,
+    which is the `409` the operation publishes; an id no job has is its `404`.
     """
 
     jobs = _jobs(request)
@@ -1119,12 +1119,10 @@ def download_render_output(job_id: str, request: Request) -> Any:
     output = jobs.output(job_id)
     if output is None:
         return problems.problem_response(
-            request, 409, f'The render job "{job_id}" has not produced its output yet.'
+            request, 409, f'The render job "{job_id}" holds no rendered output.'
         )
-    return Response(
-        content=output,
-        media_type=OUTPUT_MEDIA_TYPES[stored.request["output"]["format"]],
-    )
+    accepted_format = stored.request["output"]["format"]
+    return Response(content=output, media_type=OUTPUT_MEDIA_TYPES[accepted_format])
 
 
 # OpenAPI's `PrintJobCreateRequest`: the `printer_id` pattern is CalibrationSpec's

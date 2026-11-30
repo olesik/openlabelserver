@@ -58,7 +58,7 @@ COLUMNS = {
         "updated_at",
         "completed_at",
     ],
-    "job_outputs": ["job_id", "content", "created_at"],
+    "job_outputs": ["job_id", "content"],
     "printers": ["identifier", "name", "state", "created_at"],
     "idempotency": ["key", "fingerprint", "resource_id", "created_at"],
 }
