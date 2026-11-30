@@ -358,3 +358,22 @@ def test_cancelling_an_unknown_print_job_is_a_not_found(client: TestClient) -> N
     assert response.status_code == 404
     assert response.headers["content-type"] == PROBLEM
     assert response.json()["instance"] == f"{PRINT_JOBS}/prt_absent"
+
+
+def test_a_repeated_print_job_submission_answers_the_job_it_accepted(
+    client: TestClient,
+) -> None:
+    headers = {"Idempotency-Key": "print-replay"}
+    body = {"document": _document(), "printer_id": PRINTER_ID}
+    first = client.post(PRINT_JOBS, json=body, headers=headers)
+    repeated = client.post(PRINT_JOBS, json=body, headers=headers)
+    changed = client.post(PRINT_JOBS, json={**body, "copies": 2}, headers=headers)
+    listing = client.get(PRINT_JOBS).json()
+
+    # API §10: the same key answers the same `prt_` job, and a changed body is a 409.
+    assert first.status_code == 202
+    assert repeated.status_code == 202
+    assert repeated.json() == first.json()
+    assert changed.status_code == 409
+    assert changed.headers["content-type"] == PROBLEM
+    assert listing["pagination"]["total_items"] == 1

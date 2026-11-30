@@ -149,7 +149,7 @@ only the finished ones are checked.
 - [x] Render job submission with `202 Accepted` and the documented status transitions (Section 8.7), with the `AR-107` one-of rule, the `AR-108` output formats, the `AR-109` opaque identifiers and the `AR-110` status values; `GET /v1/render-jobs` and `GET /v1/render-jobs/{job_id}` read the jobs, `DELETE /v1/render-jobs/{job_id}` cancels a pending one (`AR-111`), and `GET /v1/render-jobs/{job_id}/output` serves a completed job's rendered file under its format's media type (`AR-115`)
 - [x] Print job submission, applying calibration after layout and before print submission (Section 9.4): `POST /v1/print-jobs` answers `202` with the `prt_` job, validates the effective document §9.2.2 builds (`backend/jobs.py` is the §9.2.1 translation), and answers `printer-not-found` and `stock-translation-failed`; `GET /v1/print-jobs` and `GET /v1/print-jobs/{job_id}` read the jobs, `DELETE /v1/print-jobs/{job_id}` cancels a pending one (`AR-111`), and execution waits for the queue item
 - [x] Calibration selection through the engine, including the `AJ-108` context and the `calibration_id` override (`AJ-105`, `AJ-106`, `AJ-108`; an unknown `calibration_id` is a `422` with no business code, because §5.4 names none)
-- [ ] Idempotent replay for render and print job submissions (`AQ-103`)
+- [x] Idempotent replay for render and print job submissions (`AQ-103`, and the `AQ-104` negative control): a repeated `Idempotency-Key` answers the `202` the submission already earned, with the same `rnd_`/`prt_` id and no second job, another body under that key is the §10 `409`, and the same body without a key stores a second job
 - [ ] Queue execution with job failure details exposed on the job resource (Section 5.5)
 
 ## Operations

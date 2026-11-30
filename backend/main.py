@@ -1050,13 +1050,86 @@ def list_render_jobs(request: Request, response: Response) -> dict[str, Any]:
     }
 
 
+def _job_fingerprint(submission: dict[str, Any]) -> str:
+    """What API §10 compares two job submissions by: the submission the job accepted.
+
+    The digest is over the accepted submission rather than the request bytes, so two
+    bodies that ask for the same job — one naming the output options the other leaves
+    to the defaults — replay each other, as `_upload_fingerprint` compares what an
+    upload stores.
+    """
+
+    return hashlib.sha256(json.dumps(submission, sort_keys=True).encode()).hexdigest()
+
+
+def _replay_job(
+    request: Request,
+    recorded: storage.IdempotentRequest,
+    fingerprint: str,
+    jobs: storage.JobStore,
+) -> JSONResponse | None:
+    """API §10: the `202` a repeated key already answered, or the `409` for a new body.
+
+    `None` means the job that key names is gone — the key is released then, so the
+    submission is accepted again rather than replaying a job nothing holds.
+    """
+
+    if recorded.fingerprint != fingerprint:
+        return problems.problem_response(
+            request,
+            409,
+            "The Idempotency-Key header was already used with a different request body.",
+        )
+    stored = jobs.get(recorded.resource_id)
+    if stored is None:
+        _idempotency(request).forget(recorded.key)
+        return None
+    return JSONResponse(stored.resource(), status_code=202)
+
+
+def _accepted_job(
+    request: Request,
+    submission: dict[str, Any],
+    jobs: storage.JobStore,
+    prefix: str,
+) -> JSONResponse:
+    """Store an accepted job and answer its `202`, replaying a repeated §10 key.
+
+    The key is claimed only once the job is stored, so a request that already holds it
+    answers the job it named; when another request claimed it first, this one's job is
+    dropped and the answer is the job the key already named. Either way one key names
+    one job.
+    """
+
+    fingerprint = _job_fingerprint(submission)
+    key = (request.headers.get("Idempotency-Key") or "").strip()
+    if key:
+        recorded = _idempotency(request).find(key)
+        if recorded is not None:
+            replayed = _replay_job(request, recorded, fingerprint, jobs)
+            if replayed is not None:
+                return replayed
+    job_id = prefix + secrets.token_urlsafe(16)
+    stored = jobs.insert(job_id, submission)
+    if key:
+        claimed = _idempotency(request).record(key, fingerprint, job_id)
+        if claimed is not None:
+            replayed = _replay_job(request, claimed, fingerprint, jobs)
+            if replayed is not None:
+                jobs.discard(job_id)
+                return replayed
+    return JSONResponse(stored.resource(), status_code=202)
+
+
 @router.post("/render-jobs")
 async def create_render_job(request: Request) -> Any:
-    """API §8.7: accept a render job and answer `202` with the `rnd_` job.
+    """API §8.7 and §10: accept a render job and answer `202` with the `rnd_` job.
 
     The job is stored as `queued` with the options it was accepted under, and the
-    section's opaque id is generated here. Nothing executes it yet, so a status read
-    reports the status the submission left.
+    section's opaque id is generated here. A repeated `Idempotency-Key` answers the job
+    it already accepted instead of a second one, or the §5.2 `409` when the body under
+    that key has changed. Nothing executes it yet, so a status read reports the status
+    the submission left.
     """
 
     body = await _body_object(request)
@@ -1065,9 +1138,7 @@ async def create_render_job(request: Request) -> Any:
     submission = _job_submission(request, body)
     if isinstance(submission, JSONResponse):
         return submission
-    job_id = JOB_ID_PREFIX + secrets.token_urlsafe(16)
-    stored = _jobs(request).insert(job_id, submission)
-    return JSONResponse(stored.resource(), status_code=202)
+    return _accepted_job(request, submission, _jobs(request), JOB_ID_PREFIX)
 
 
 @router.get("/render-jobs/{job_id}")
@@ -1383,12 +1454,13 @@ def cancel_print_job(job_id: str, request: Request) -> Any:
 
 @router.post("/print-jobs")
 async def create_print_job(request: Request) -> Any:
-    """API §8.8: accept a print job and answer `202` with the `prt_` job.
+    """API §8.8 and §10: accept a print job and answer `202` with the `prt_` job.
 
     The submission is accepted only once §9.4's selection has a profile or the identity
     transform, so an ambiguous selection is a `422` here rather than a failure nothing
     would report: no execution runs yet. Nothing prints either, so a stored job holds
-    the status the submission left it in.
+    the status the submission left it in. A repeated `Idempotency-Key` answers the job
+    it already accepted, as it does for a render job.
     """
 
     body = await _body_object(request)
@@ -1397,9 +1469,7 @@ async def create_print_job(request: Request) -> Any:
     submission = _print_job_submission(request, body)
     if isinstance(submission, JSONResponse):
         return submission
-    job_id = PRINT_JOB_ID_PREFIX + secrets.token_urlsafe(16)
-    stored = _print_jobs(request).insert(job_id, submission)
-    return JSONResponse(stored.resource(), status_code=202)
+    return _accepted_job(request, submission, _print_jobs(request), PRINT_JOB_ID_PREFIX)
 
 
 def _versioned(response: JSONResponse) -> JSONResponse:
