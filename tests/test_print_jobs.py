@@ -225,6 +225,20 @@ def test_a_stock_that_translates_into_invalid_geometry_reports_the_code(
     assert entry["message"], entry
 
 
+def test_an_effective_document_the_schema_rejects_is_refused_before_a_job_is_stored(
+    client: TestClient,
+) -> None:
+    response = client.post(PRINT_JOBS, json={"document": {"renderspec": "1.0"}, "printer_id": PRINTER_ID})
+
+    # AJ-104: the print pipeline validates the effective document at submission, so
+    # the rejection is the answer and no job is queued for a later step to find.
+    assert response.status_code == 422
+    assert response.headers["content-type"] == PROBLEM
+    entries = response.json()["errors"]
+    assert entries and all(entry["field"] and entry["message"] for entry in entries)
+    assert client.get(PRINT_JOBS).json()["pagination"]["total_items"] == 0
+
+
 def test_a_print_job_takes_exactly_one_input_and_a_stored_stock(client: TestClient) -> None:
     neither = client.post(PRINT_JOBS, json={"printer_id": PRINTER_ID})
     both = client.post(

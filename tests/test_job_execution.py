@@ -9,8 +9,10 @@ what they assert does not depend on when the thread happened to run.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +32,9 @@ RENDER_DOCUMENT = (
 POSTSCRIPT_DOCUMENT = ROOT / "specs" / "renderspec" / "examples" / "simple_label.json"
 TEMPLATE = "execution-template"
 POSTSCRIPT_TEMPLATE = "execution-postscript"
+STOCK = (
+    ROOT / "tests" / "conformance" / "fixtures" / "stockspec" / "valid" / "generic_3x7.json"
+)
 JOB_COLLECTION = "/v1/render-jobs"
 TERMINAL = ("completed", "failed", "cancelled")
 
@@ -42,6 +47,33 @@ def _document(
     document = json.loads(path.read_text(encoding="utf-8"))
     document["id"] = template_id
     return document
+
+
+def _stock(stock_id: str = "execution-stock") -> dict[str, Any]:
+    """The published valid StockSpec under the identity these tests store."""
+
+    document = json.loads(STOCK.read_text(encoding="utf-8"))
+    document["metadata"]["id"] = stock_id
+    return document
+
+
+def _media_box_mm(pdf: bytes) -> tuple[float, float]:
+    """The page size a rendered PDF declares, in millimetres."""
+
+    match = re.search(rb"/MediaBox \[0 0 ([0-9.]+) ([0-9.]+)\]", pdf)
+    assert match is not None
+    return float(match.group(1)) * 25.4 / 72.0, float(match.group(2)) * 25.4 / 72.0
+
+
+def _painted_text(pdf: bytes) -> int:
+    """How many text objects the first content stream of a rendered PDF paints."""
+
+    start = pdf.index(b"stream\n") + len(b"stream\n")
+    end = pdf.index(b"\nendstream", start)
+    body = pdf[start:end]
+    if b"/FlateDecode" in pdf[:start]:
+        body = zlib.decompress(body)
+    return body.count(b" Tj")
 
 
 def test_the_queue_renders_a_queued_job_into_the_file_it_serves() -> None:
@@ -151,6 +183,70 @@ def test_a_job_naming_a_template_nothing_stored_fails_as_not_found() -> None:
         assert failed["status"] == "failed"
         assert failed["error"]["type"] == "https://openlabelserver.org/errors/not-found"
         assert "absent-template" in failed["error"]["message"]
+
+
+def test_a_stock_page_replaces_the_template_page_before_rendering() -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        template, stock = _document(), _stock()
+        assert template["page"] != stock["page"]
+        assert client.post("/v1/templates", json=template).status_code == 201
+        assert client.post("/v1/stocks", json=stock).status_code == 201
+        # AJ-101: the template's page differs from the stock's, so the artifact says
+        # which one the effective document carried, and the job's data is what paints.
+        job = client.post(
+            JOB_COLLECTION,
+            json={"template_id": TEMPLATE, "stock_id": "execution-stock", "data": [{}, {}]},
+        ).json()
+
+        assert app.state.render_queue.run_once() is True
+
+        assert client.get(f"{JOB_COLLECTION}/{job['id']}").json()["status"] == "completed"
+        pdf = client.get(f"{JOB_COLLECTION}/{job['id']}/output").content
+        width, height = _media_box_mm(pdf)
+        assert abs(width - stock["page"]["width"]) <= 0.01
+        assert abs(height - stock["page"]["height"]) <= 0.01
+        assert _painted_text(pdf) == 2
+
+
+def test_a_named_stock_discards_the_templates_inline_stock() -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        template, stock = _document(), _stock()
+        # AJ-102: a 2 x 2 inline grid cannot hold five records on one page, so the
+        # artifact reports whether the inline stock or the named one was translated.
+        template["stock"] = {
+            "width": 20.0,
+            "height": 10.0,
+            "rows": 2,
+            "columns": 2,
+            "margin_left": 5.0,
+            "margin_top": 5.0,
+            "horizontal_pitch": 20.0,
+            "vertical_pitch": 12.0,
+        }
+        assert client.post("/v1/templates", json=template).status_code == 201
+        assert client.post("/v1/stocks", json=stock).status_code == 201
+        job = client.post(
+            JOB_COLLECTION,
+            json={
+                "template_id": TEMPLATE,
+                "stock_id": "execution-stock",
+                "data": [{}, {}, {}, {}, {}],
+            },
+        ).json()
+
+        assert app.state.render_queue.run_once() is True
+
+        assert client.get(f"{JOB_COLLECTION}/{job['id']}").json()["status"] == "completed"
+        pdf = client.get(f"{JOB_COLLECTION}/{job['id']}/output").content
+        width, height = _media_box_mm(pdf)
+        assert abs(width - stock["page"]["width"]) <= 0.01
+        assert abs(height - stock["page"]["height"]) <= 0.01
+        assert re.search(rb"/Count 1\b", pdf)
+        assert _painted_text(pdf) == 5
 
 
 def test_the_started_queue_renders_an_accepted_job() -> None:
