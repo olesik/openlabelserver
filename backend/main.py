@@ -5,8 +5,9 @@ the templates resource — the paginated collection, create, retrieve, replace,
 metadata patch and delete — the same six operations for stocks and calibration
 profiles, the assets resource — the paginated collection, upload, metadata, delete
 and content operations — the stateless `POST /v1/templates/{template_id}/validate`,
-the render job resource — the paginated collection, submission, status and
-cancellation (API §8.7) — and the print job resource's submission, collection, status
+the render job resource — the paginated collection, submission, status, output
+download and cancellation (API §8.7) — and the print job resource's submission,
+collection, status
 and cancellation
 (API §8.8), which selects the calibration profile a job prints with and answers §5.4's
 code for a printer nothing discovered, for a stock that translates into geometry RenderSpec
@@ -893,6 +894,8 @@ PRINT_JOB_STATUSES = (
 # OpenAPI's `OutputOptions`: the formats a submission may ask for, the dpi bounds the
 # schema publishes, and the defaults it gives when a submission omits them.
 OUTPUT_FORMATS = ("pdf", "postscript")
+# OpenAPI's `downloadRenderOutput`: the media type each accepted format is served as.
+OUTPUT_MEDIA_TYPES = {"pdf": "application/pdf", "postscript": "application/postscript"}
 MIN_OUTPUT_DPI = 72
 MAX_OUTPUT_DPI = 2400
 DEFAULT_OUTPUT_FORMAT = "pdf"
@@ -1098,6 +1101,28 @@ def cancel_render_job(job_id: str, request: Request) -> Any:
     if cancelled is None:
         return _missing_resource(request, "render job", job_id)
     return cancelled.resource()
+
+
+@router.get("/render-jobs/{job_id}/output")
+def download_render_output(job_id: str, request: Request) -> Any:
+    """API §8.7: serve a completed job's rendered file under its format's media type.
+
+    The file is the one the store holds for the job, so a download is the render's own
+    output rather than a second render. A job that holds no file has nothing to serve,
+    which is the `409` the operation publishes; an id no job has is its `404`.
+    """
+
+    jobs = _jobs(request)
+    stored = jobs.get(job_id)
+    if stored is None:
+        return _missing_resource(request, "render job", job_id)
+    output = jobs.output(job_id)
+    if output is None:
+        return problems.problem_response(
+            request, 409, f'The render job "{job_id}" holds no rendered output.'
+        )
+    accepted_format = stored.request["output"]["format"]
+    return Response(content=output, media_type=OUTPUT_MEDIA_TYPES[accepted_format])
 
 
 # OpenAPI's `PrintJobCreateRequest`: the `printer_id` pattern is CalibrationSpec's

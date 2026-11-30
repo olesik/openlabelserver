@@ -32,7 +32,9 @@ publishes: an ambiguous calibration selection answers `422` with the published c
 body and queues nothing, a `stock_id` no catalog holds is `stock-not-found`, and a job
 the service accepts reports the profile it will print with. `AR-111` follows from the
 same resource: `DELETE` on a pending print job cancels it, and repeating the request
-stays out of the `5xx` range. `AJ-103` stays open: it
+stays out of the `5xx` range. `AR-115` follows once a job holds a rendered file: a
+completed job's download is the bytes it holds, under its format's media type, and a job
+without one is served no file. `AJ-103` stays open: it
 asks for a valid StockSpec that translates into an invalid RenderSpec, and the v1.0
 section tables map the two schemas' geometry field for field, so no such fixture
 exists — the code is reached by `tests/test_print_jobs.py` from a stock stored before
@@ -1275,6 +1277,46 @@ def job_cancellation_stops_the_job() -> tuple[bool, str]:
     )
 
 
+def render_job_output_is_served_once_the_job_completes() -> tuple[bool, str]:
+    """AR-115: a completed job's file downloads; one without a file answers none."""
+
+    client = TestClient(create_app())
+    accepted = _accepted_render_job(client)
+    pending = client.get(f"{JOB_COLLECTION}/{accepted.get('id')}/output")
+    checks = {
+        # AR-115 forbids a file here, and the contract publishes the `409` for it.
+        "a job with no rendered file answers no file": pending.status_code == 409,
+    }
+    for output_format, media_type, content in (
+        ("pdf", "application/pdf", b"%PDF-1.4\n% the renderer's bytes\n"),
+        ("postscript", "application/postscript", b"%!PS-Adobe-3.0\n%%EOF\n"),
+    ):
+        job = _json_body(
+            client.post(
+                JOB_COLLECTION,
+                json={"template_id": "conformance-job", "output": {"format": output_format}},
+            )
+        )
+        # Nothing in this service executes a job, so the executor's write is the store's
+        # transition, as the cancellation case drives the lifecycle for the same reason.
+        client.app.state.jobs.transition(job.get("id"), "processing")
+        client.app.state.jobs.transition(job.get("id"), "completed", output=content)
+        served = client.get(f"{JOB_COLLECTION}/{job.get('id')}/output")
+        checks[f"the {output_format} job is its own bytes as {media_type}"] = (
+            served.status_code == 200
+            and served.headers.get("content-type", "") == media_type
+            and served.content == content
+        )
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        f"a job with no rendered file answered {pending.status_code} rather than a file, "
+        "and completed pdf and postscript jobs answered the bytes they hold under "
+        "application/pdf and application/postscript"
+    )
+
+
 CHECKS = {
     "resource_uris_are_versioned": resource_uris_are_versioned,
     "api_version_is_reported": api_version_is_reported,
@@ -1329,4 +1371,7 @@ CHECKS = {
         ambiguous_calibration_selection_answers_the_published_context
     ),
     "job_cancellation_stops_the_job": job_cancellation_stops_the_job,
+    "render_job_output_is_served_once_the_job_completes": (
+        render_job_output_is_served_once_the_job_completes
+    ),
 }

@@ -50,7 +50,6 @@ DEFERRED = {
     ("GET", "/auth/api-keys"): "API §4.4 API-key management",
     ("POST", "/auth/api-keys"): "API §4.4 API-key management",
     ("DELETE", "/auth/api-keys/{key_id}"): "API §4.4 API-key management",
-    ("GET", "/render-jobs/{job_id}/output"): "B4 — Jobs owns rendering",
     ("GET", "/printers"): "Printing owns CUPS/IPP discovery",
     ("POST", "/printers/discover"): "Printing owns CUPS/IPP discovery",
     ("GET", "/printers/{printer_id}"): "Printing owns CUPS/IPP discovery",
@@ -319,6 +318,18 @@ def test_every_served_operation_answers_as_published() -> None:
     call("DELETE", f"/v1/render-jobs/{job_id}")
     # AR-111: a repeated cancellation is not a server error; the contract publishes 409.
     call("DELETE", f"/v1/render-jobs/{job_id}")
+    # API §8.7: a job with no rendered file answers the 409 the output operation
+    # publishes, and one that completed serves its file under the format's media type.
+    call("GET", f"/v1/render-jobs/{job_id}/output")
+    rendered = call(
+        "POST",
+        "/v1/render-jobs",
+        json={"template_id": TEMPLATE_ID, "output": {"format": "postscript"}},
+    )
+    rendered_id = rendered.json()["id"]
+    client.app.state.jobs.transition(rendered_id, "processing")
+    client.app.state.jobs.transition(rendered_id, "completed", output=b"%!PS-Adobe-3.0\n")
+    call("GET", f"/v1/render-jobs/{rendered_id}/output")
 
     # API §8.9: a print job's `printer_id` names a printer discovery reported, which
     # supplies this service's `printers` table until discovery does.
@@ -346,6 +357,7 @@ def test_every_served_operation_answers_as_published() -> None:
     call("GET", "/v1/render-jobs?status=bogus")
     call("POST", "/v1/stocks", content=b"{", headers={"content-type": "application/json"})
     call("GET", "/v1/render-jobs/rnd_missing")
+    call("GET", "/v1/render-jobs/rnd_missing/output")
     call("POST", "/v1/render-jobs", json={})
     call("GET", "/v1/print-jobs?status=bogus")
     call("GET", "/v1/print-jobs/prt_missing")

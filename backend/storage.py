@@ -16,9 +16,11 @@ claim.
 A domain document's row is only the identity, the document and the two §7.1
 timestamps. `object` is derived, because the catalog is the resource type (API §7.2).
 A render job is neither a document nor a file: `JobStore` keeps the submission API
-§8.7 accepted, the status it has reached and the §5.5 error of a failure. A print job
-is the same record under the §8.8 lifecycle, so one store serves both tables, and
-`PrinterStore` is the `printers` table: the printers the Printing subsystem's
+§8.7 accepted, the status it has reached and the §5.5 error of a failure. The file a
+completed job serves is the `job_outputs` table's row, beside the job rather than in
+it, so reading a job never reads a file. A print job is the same record under the
+§8.8 lifecycle, so one store serves both tables, and `PrinterStore` is the `printers`
+table: the printers the Printing subsystem's
 discovery reported, which is the set a print job's `printer_id` has to name.
 """
 
@@ -44,6 +46,7 @@ from backend.models import (
     CalibrationRecord,
     CatalogRecord,
     IdempotencyRecord,
+    JobOutputRecord,
     PrintJobRecord,
     PrinterRecord,
     RenderJobRecord,
@@ -628,13 +631,16 @@ class JobStore:
         *,
         progress: int | None = None,
         error: dict[str, Any] | None = None,
+        output: bytes | None = None,
     ) -> StoredJob | None:
         """Move a job to `status`; `None` when no job has that id.
 
         A status the current one cannot reach raises `ValueError` instead of being
         stored, so the table's lifecycle is the transitions rather than a convention. A
         terminal status also stamps `completed_at`, because that is when the job
-        stopped, and only a `failed` job keeps `error` — the §5.5 detail it exposes.
+        stopped, only a `failed` job keeps `error` — the §5.5 detail it exposes — and
+        only a `completed` one keeps `output`, the file §8.7's download serves, stored
+        in `job_outputs` beside the job rather than in its row.
         """
 
         with self._database.lock, self._database.session() as session:
@@ -664,8 +670,24 @@ class JobStore:
             row.error = None if job.error is None else json.dumps(job.error)
             row.updated_at = job.updated_at
             row.completed_at = job.completed_at
+            if output is not None and status == "completed":
+                # Beside the job in the transaction that made it `completed`, so a file
+                # exists exactly for a job whose status says it is served. The moment is
+                # the row's `completed_at`, which is the same write.
+                session.add(JobOutputRecord(job_id=job_id, content=output))
             session.commit()
         return job
+
+    def output(self, job_id: str) -> bytes | None:
+        """The rendered file a completed job holds, or `None` when it holds none.
+
+        A job that has not completed never has one, because `transition` stores a file
+        only with the status that serves it.
+        """
+
+        with self._database.lock, self._database.session() as session:
+            row = session.get(JobOutputRecord, job_id)
+            return None if row is None else row.content
 
 
 @dataclass(frozen=True)

@@ -582,6 +582,11 @@
       "check": "job_cancellation_stops_the_job"
     },
     {
+      "requirement": "AR-115",
+      "description": "a completed render job's output downloads as the media type of the format it was accepted with, and a job whose output has not been produced answers no file",
+      "check": "render_job_output_is_served_once_the_job_completes"
+    },
+    {
       "requirement": "AJ-105",
       "description": "a print job applies calibration before print submission, rejects an ambiguous selection synchronously with 422 ambiguous-calibration-profile without queueing a job, and reports the profile it will print with",
       "check": "print_job_calibration_is_applied_and_ambiguity_rejected"

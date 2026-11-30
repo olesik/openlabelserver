@@ -404,6 +404,7 @@ Convention check, taken from CalibrationSpec §7: with origin `(0, 0)`, unit sca
 | `AR-112` | Printers MUST be listed, discoverable, retrievable with capabilities, and a printer `id` MUST equal the calibration `printer.identifier` when both exist. | Discovery fixture; identifier equality asserted. |
 | `AR-113` | A print job with an unknown `printer_id` MUST return `422` with `printer-not-found`. | Unknown printer fixture. |
 | `AR-114` | When `calibration_id` is supplied, the server MUST use that profile and MUST NOT run automatic selection. | Ambiguous profiles plus explicit `calibration_id` succeeds. |
+| `AR-115` | A completed render job's output MUST be downloadable from `GET /v1/render-jobs/{job_id}/output` as the media type of the `output.format` it was accepted with; a job whose output has not been produced MUST NOT answer a file. | A completed job's bytes compared with the file it holds, under its format's media type; a job without one asserted not to be a file. |
 
 ### 10.3 Cross-specification behavior
 
