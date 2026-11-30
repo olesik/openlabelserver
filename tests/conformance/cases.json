@@ -578,8 +578,8 @@
     },
     {
       "requirement": "AR-111",
-      "description": "a DELETE on a pending print job cancels it, and repeating the request or cancelling a completed job is not a 5xx",
-      "check": "print_job_cancellation_stops_the_job"
+      "description": "a DELETE on a pending render or print job cancels it, and repeating the request or cancelling a finished job is not a 5xx",
+      "check": "job_cancellation_stops_the_job"
     },
     {
       "requirement": "AJ-105",

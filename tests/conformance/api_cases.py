@@ -1229,8 +1229,8 @@ def ambiguous_calibration_selection_answers_the_published_context() -> tuple[boo
     )
 
 
-def print_job_cancellation_stops_the_job() -> tuple[bool, str]:
-    """AR-111: `DELETE` cancels a pending print job, and repeating it is not a `5xx`."""
+def job_cancellation_stops_the_job() -> tuple[bool, str]:
+    """AR-111: `DELETE` cancels a pending job, and repeating it is not a `5xx`."""
 
     client = _print_client()
     job = _json_body(client.post(PRINT_JOB_COLLECTION, json=_print_job_body()))
@@ -1244,21 +1244,33 @@ def print_job_cancellation_stops_the_job() -> tuple[bool, str]:
     for status in ("rendering", "printing", "completed"):
         client.app.state.print_jobs.transition(finished_job.get("id"), status)
     finished = client.delete(f"{PRINT_JOB_COLLECTION}/{finished_job.get('id')}")
+    # AR-111 names a job rather than one kind of it, so §8.7's render job is asked the
+    # same way: a pending one cancels and a repeated request is not a `5xx`.
+    render_job = _accepted_render_job(client)
+    render_cancelled = client.delete(f"{JOB_COLLECTION}/{render_job.get('id')}")
+    render_body = _json_body(render_cancelled)
+    render_again = client.delete(f"{JOB_COLLECTION}/{render_job.get('id')}")
     checks = {
         "a pending job answers 200": cancelled.status_code == 200,
         "the job is cancelled": body.get("status") == "cancelled",
         "the read returns the cancelled job": read.get("status") == "cancelled",
+        "a pending render job answers 200 as cancelled": (
+            render_cancelled.status_code == 200 and render_body.get("status") == "cancelled"
+        ),
         # AR-111: neither repeat may be a server error. The implementation is free to
         # choose its `4xx`, and answers the `409` the contract publishes.
-        "repeating the request is not a server error": again.status_code < 500,
+        "repeating the request is not a server error": (
+            again.status_code < 500 and render_again.status_code < 500
+        ),
         "cancelling a completed job is not a server error": finished.status_code < 500,
     }
     broken = [name for name, passed in checks.items() if not passed]
     if broken:
         return False, "failed: " + ", ".join(broken)
     return True, (
-        "a pending job answered 200 as cancelled and the read reported it, and repeating "
-        f"the request ({again.status_code}) or cancelling a completed job "
+        "a pending print job and a pending render job answered 200 as cancelled, the read "
+        f"reported the print job, and repeating the requests ({again.status_code}, "
+        f"{render_again.status_code}) or cancelling a completed job "
         f"({finished.status_code}) stayed out of the 5xx range"
     )
 
@@ -1316,5 +1328,5 @@ CHECKS = {
     "ambiguous_calibration_selection_answers_the_published_context": (
         ambiguous_calibration_selection_answers_the_published_context
     ),
-    "print_job_cancellation_stops_the_job": print_job_cancellation_stops_the_job,
+    "job_cancellation_stops_the_job": job_cancellation_stops_the_job,
 }

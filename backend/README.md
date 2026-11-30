@@ -137,7 +137,10 @@ no code for it — so both become facts of a job when one runs. `GET
 /v1/render-jobs/{job_id}` answers the job or the §5.2 `404`, carrying the §5.5 `error`
 of a failed job and the `completed_at` moment it stopped; `GET /v1/render-jobs` lists
 the accepted jobs newest first in the §6.2 envelope, filters on the section's five
-`status` values, and answers `400` for anything else. The transitions are the store's
+`status` values, and answers `400` for anything else. `DELETE /v1/render-jobs/{job_id}`
+cancels a job the lifecycle still lets reach `cancelled` — a `queued` or `processing`
+one — and answers the job it cancelled; a job that already finished is the `409` the
+operation publishes, and an id no job has is its `404`. The transitions are the store's
 rather than the API's: `backend/storage.py` holds the section's lifecycle (`queued` →
 `processing` → `completed` / `failed`, and `cancelled` from either) and refuses every
 other move, which is what the executor will drive once job execution exists.
