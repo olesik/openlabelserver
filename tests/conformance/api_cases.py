@@ -30,7 +30,11 @@ job id is an opaque `rnd_` string, and a queried job holds one of the section's 
 statuses. `AJ-105`, `AJ-106` and `AJ-108` follow from the print job resource §8.8
 publishes: an ambiguous calibration selection answers `422` with the published context
 body and queues nothing, a `stock_id` no catalog holds is `stock-not-found`, and a job
-the service accepts reports the profile it will print with. `AR-111` follows from the
+the service accepts reports the profile it will print with. `AJ-101`, `AJ-102` and
+`AJ-104` follow from the queue that executes a render job: a job naming a stock renders
+the stock's page with the job's `data`, which is §9.2.2's order observed at the
+artifact, a template's inline `stock` is replaced rather than merged, and an effective
+document the schema rejects is refused before either pipeline executes it. `AR-111` follows from the
 same resource: `DELETE` on a pending print job cancels it, and repeating the request
 stays out of the `5xx` range. `AR-115` follows once a job holds a rendered file: a
 completed job's download is the bytes it holds, under its format's media type, and a job
@@ -55,6 +59,7 @@ import json
 import os
 import re
 import sys
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -939,8 +944,8 @@ def asset_references_in_stored_templates_use_the_published_forms() -> tuple[bool
     return True, (
         "a template stored with an upload named on another host kept the API asset URI "
         "the upload published and that URI served the uploaded bytes, while an external "
-        "URL and a data URI were stored as sent; AJ-107's render half awaits the job "
-        "pipeline"
+        "URL and a data URI were stored as sent; AJ-107's render half is not asserted "
+        "by this case"
     )
 
 
@@ -1412,6 +1417,207 @@ def render_jobs_are_executed_and_failures_are_reported() -> tuple[bool, str]:
     )
 
 
+def _pdf_content_stream(pdf: bytes) -> bytes:
+    """The first content stream of a rendered PDF, decompressed when it is deflated."""
+
+    start = pdf.index(b"stream\n") + len(b"stream\n")
+    end = pdf.index(b"\nendstream", start)
+    body = pdf[start:end]
+    return zlib.decompress(body) if b"/FlateDecode" in pdf[:start] else body
+
+
+def _pdf_media_box(pdf: bytes) -> tuple[float, float] | None:
+    """The page size a rendered PDF declares, in millimetres, from its `/MediaBox`."""
+
+    match = re.search(rb"/MediaBox \[0 0 ([0-9.]+) ([0-9.]+)\]", pdf)
+    if match is None:
+        return None
+    return float(match.group(1)) * 25.4 / 72.0, float(match.group(2)) * 25.4 / 72.0
+
+
+def _pdf_page_count(pdf: bytes) -> int | None:
+    """The page count a rendered PDF declares, or `None` when it carries none."""
+
+    match = re.search(rb"/Count (\d+)", pdf)
+    return None if match is None else int(match.group(1))
+
+
+def _painted_text(pdf: bytes) -> int:
+    """How many text objects the first page's content stream paints."""
+
+    return _pdf_content_stream(pdf).count(b" Tj")
+
+
+def stock_translation_builds_the_effective_document_before_rendering() -> tuple[bool, str]:
+    """AJ-101: §9.2.2's order, observed at the artifact a render job produces.
+
+    The fixture's template page differs from the stock page, so the artifact's page says
+    which of the two the effective document carried, and the job's own `data` is what
+    the painted records came from.
+    """
+
+    client = TestClient(create_app())
+    template = _template_document("conformance-stock-page")
+    stock = _stock_document("conformance-stock-page-stock")
+    stored_template = client.post(COLLECTION_PATH, json=template)
+    stored_stock = client.post(STOCK_COLLECTION, json=stock)
+    data = [{}, {}, {}]
+    accepted = client.post(
+        JOB_COLLECTION,
+        json={
+            "template_id": template["id"],
+            "stock_id": stock["metadata"]["id"],
+            "data": data,
+        },
+    )
+    job_id = str(_json_body(accepted).get("id", "rnd_absent"))
+    # No route starts a job — §8.7 publishes none — so the queue is driven one job at a
+    # time, as the execution case does.
+    client.app.state.render_queue.run_once()
+    stored = _json_body(client.get(f"{JOB_COLLECTION}/{job_id}"))
+    download = client.get(f"{JOB_COLLECTION}/{job_id}/output")
+    media = _pdf_media_box(download.content)
+    template_page = (template["page"]["width"], template["page"]["height"])
+    stock_page = (stock["page"]["width"], stock["page"]["height"])
+    checks = {
+        # Without a difference there is nothing for the artifact's page to report.
+        "the template page differs from the stock page": template_page != stock_page,
+        "the template and the stock are stored": (
+            stored_template.status_code == 201 and stored_stock.status_code == 201
+        ),
+        "the job is accepted": accepted.status_code == 202,
+        "the job renders": stored.get("status") == "completed",
+        "the download is a PDF": (
+            download.status_code == 200 and download.content.startswith(b"%PDF-")
+        ),
+        "the artifact page is the stock's page": (
+            media is not None
+            and abs(media[0] - stock_page[0]) <= 0.01
+            and abs(media[1] - stock_page[1]) <= 0.01
+        ),
+        "the records painted are the job's data": _painted_text(download.content) == len(data),
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        f"a {template_page[0]} x {template_page[1]} mm template rendered as the "
+        f"{stock_page[0]} x {stock_page[1]} mm stock page with {len(data)} job records "
+        "painted"
+    )
+
+
+def stock_id_discards_the_inline_stock_geometry() -> tuple[bool, str]:
+    """AJ-102: a named stock replaces a template's inline `stock` rather than merging.
+
+    The template carries a 2 x 2 inline grid on a 50 x 30 mm page, so five records would
+    need two pages with it. The named stock is the 3 x 7 sheet: if it wins, all five
+    records paint on one 210 x 297 mm page, and neither the inline page nor the inline
+    grid survives the merge.
+    """
+
+    client = TestClient(create_app())
+    template = _template_document("conformance-inline-stock")
+    template["stock"] = {
+        "width": 20.0,
+        "height": 10.0,
+        "rows": 2,
+        "columns": 2,
+        "margin_left": 5.0,
+        "margin_top": 5.0,
+        "horizontal_pitch": 20.0,
+        "vertical_pitch": 12.0,
+    }
+    stock = _stock_document("conformance-inline-stock-stock")
+    stored_template = client.post(COLLECTION_PATH, json=template)
+    stored_stock = client.post(STOCK_COLLECTION, json=stock)
+    data = [{}, {}, {}, {}, {}]
+    accepted = client.post(
+        JOB_COLLECTION,
+        json={
+            "template_id": template["id"],
+            "stock_id": stock["metadata"]["id"],
+            "data": data,
+        },
+    )
+    job_id = str(_json_body(accepted).get("id", "rnd_absent"))
+    client.app.state.render_queue.run_once()
+    stored = _json_body(client.get(f"{JOB_COLLECTION}/{job_id}"))
+    download = client.get(f"{JOB_COLLECTION}/{job_id}/output")
+    media = _pdf_media_box(download.content)
+    stock_page = (stock["page"]["width"], stock["page"]["height"])
+    inline_frames = template["stock"]["rows"] * template["stock"]["columns"]
+    checks = {
+        "the template stores an inline stock": (
+            stored_template.status_code == 201 and inline_frames == 4
+        ),
+        "the named stock is stored": stored_stock.status_code == 201,
+        "more records than the inline grid holds": len(data) > inline_frames,
+        "the job is accepted": accepted.status_code == 202,
+        "the job renders": stored.get("status") == "completed",
+        "the artifact page is the named stock's": (
+            media is not None
+            and abs(media[0] - stock_page[0]) <= 0.01
+            and abs(media[1] - stock_page[1]) <= 0.01
+        ),
+        # The inline 2 x 2 grid could not have put five records on one page.
+        "one page holds every record": _pdf_page_count(download.content) == 1,
+        "the named stock's frames paint the records": (
+            _painted_text(download.content) == len(data)
+        ),
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "a template with a 2 x 2 inline grid and a 50 x 30 mm page rendered the named "
+        f"{stock_page[0]} x {stock_page[1]} mm stock's sheet, all {len(data)} records on "
+        "one page"
+    )
+
+
+def effective_documents_are_validated_before_execution() -> tuple[bool, str]:
+    """AJ-104: both pipelines refuse an effective RenderSpec the schema rejects.
+
+    The print pipeline validates the effective document at submission, so nothing is
+    queued; the render pipeline validates it in the renderer, so the job ends `failed`
+    with no artifact rather than reaching the page.
+    """
+
+    invalid = {"renderspec": "1.0"}
+    client = _print_client()
+    refused = client.post(PRINT_JOB_COLLECTION, json=_print_job_body(document=invalid))
+    entries = _json_body(refused).get("errors") or []
+    print_jobs = _json_body(client.get(PRINT_JOB_COLLECTION)).get("pagination", {}).get(
+        "total_items"
+    )
+    accepted = client.post(JOB_COLLECTION, json={"document": invalid})
+    job_id = str(_json_body(accepted).get("id", "rnd_absent"))
+    client.app.state.render_queue.run_once()
+    failed = _json_body(client.get(f"{JOB_COLLECTION}/{job_id}"))
+    error = failed.get("error") or {}
+    download = client.get(f"{JOB_COLLECTION}/{job_id}/output")
+    checks = {
+        "the print pipeline answers 422": refused.status_code == 422,
+        "the print rejection names a field and a message": bool(entries)
+        and all(entry.get("field") and entry.get("message") for entry in entries),
+        "the print pipeline stored no job": print_jobs == 0,
+        "the render job is accepted": accepted.status_code == 202,
+        "the render pipeline refuses the document": failed.get("status") == "failed",
+        "the refusal is a validation error": (
+            error.get("type") == ERROR_TYPE_PREFIX + "validation-error"
+        ),
+        "the failed render holds no file": download.status_code == 409,
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "a schema-invalid effective document answered 422 and queued no print job, and "
+        "the render job holding it ended failed with the validation-error type and no file"
+    )
+
+
 CHECKS = {
     "resource_uris_are_versioned": resource_uris_are_versioned,
     "api_version_is_reported": api_version_is_reported,
@@ -1472,5 +1678,12 @@ CHECKS = {
     ),
     "render_jobs_are_executed_and_failures_are_reported": (
         render_jobs_are_executed_and_failures_are_reported
+    ),
+    "stock_translation_builds_the_effective_document_before_rendering": (
+        stock_translation_builds_the_effective_document_before_rendering
+    ),
+    "stock_id_discards_the_inline_stock_geometry": stock_id_discards_the_inline_stock_geometry,
+    "effective_documents_are_validated_before_execution": (
+        effective_documents_are_validated_before_execution
     ),
 }

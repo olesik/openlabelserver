@@ -231,8 +231,12 @@ error; a print job row keeps the same columns under §8.8's own lifecycle, and a
 The conformance suite drives the application in-process: `AP-101` to `AP-106`, and
 `AR-101`, `AR-102`, `AR-103`, `AR-104`, `AR-105` and `AR-106` now that the catalogs
 store documents and assets, `AR-107` to `AR-110` now that a render job can be
-submitted and queried, and `AJ-105`, `AJ-106` and `AJ-108` now that a print job settles
-the calibration profile it prints with. `AJ-103` stays open: it asks for a valid
+submitted and queried, `AJ-105`, `AJ-106` and `AJ-108` now that a print job settles
+the calibration profile it prints with, and `AJ-101`, `AJ-102` and `AJ-104` now that
+the queue renders a stock-translated job: the artifact's page and painted records are
+the named stock's, an inline `stock` is replaced rather than merged, and both pipelines
+refuse an effective document the schema rejects before anything is executed.
+`AJ-103` stays open: it asks for a valid
 StockSpec that translates into an invalid RenderSpec, and the v1.0 mapping preserves
 the constraints the schema checks. `CP-API` itself stays unclaimed until the rest of
 its requirements are observable.
@@ -266,6 +270,7 @@ configure the service:
 |---|---|---|
 | `OPENLABEL_DATABASE` | process-local (`:memory:`) | the SQLite file the catalogs, assets and jobs live in |
 | `OPENLABEL_AUTH` | unset, so authentication is off (API §4.1) | the JSON principals `backend/auth.py` reads; a principal's `password` is what §4.3's password grant checks |
+| `OLS_LOG_LEVEL` | `info` | the request log's threshold: `debug`, `info`, `warning`, `error` or `critical` |
 
 An unset variable and one set to an empty string mean the same thing — the default —
 because that is how Compose passes a variable a deployment leaves out. A variable
@@ -275,10 +280,21 @@ fault.
 
 The rest of the process configuration belongs to the entrypoint rather than the
 application: `scripts/entrypoints/backend.sh` takes `OLS_PORT` for the port uvicorn
-binds and `OLS_MODE` for stub or application, while `OLS_ENV` and `OLS_LOG_LEVEL` are
-the other services' to consume. The backend reads none of them, so it does not
-restate them and a setting with no consumer cannot drift into one that looks
-configured but is ignored.
+binds and `OLS_MODE` for stub or application, while `OLS_ENV` is the other services'
+to consume. The backend reads none of those, so it does not restate them and a setting
+with no consumer cannot drift into one that looks configured but is ignored.
+
+## Structured logging
+
+Every HTTP request writes one JSON object to stderr (`backend/logging.py`): the §8
+operation the request named — its published `operationId` and `summary`, declared on
+the route — with `method`, `path`, `status` and `duration_ms`, under `time`, `level`,
+`logger` and `message`. The status class selects the severity — `info` for a `2xx` or
+`3xx`, `warning` for a `4xx` and `error` for a `5xx` — and `OLS_LOG_LEVEL` sets the
+threshold the `openlabelserver.http` logger applies. A request the router never
+matched carries no operation, because §8 publishes none for it, though its path and
+outcome are still logged. The entrypoint runs uvicorn with `--no-access-log`, so the
+structured line is the only request record.
 
 ## Running locally
 

@@ -38,7 +38,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend import auth, config, execution, jobs, problems, storage, validation
+from backend import (
+    auth,
+    config,
+    execution,
+    jobs,
+    logging as request_logging,
+    problems,
+    storage,
+    validation,
+)
 from printing import calibration
 
 # API Spec §3.1: the URI major version is the compatibility boundary.
@@ -47,7 +56,7 @@ API_VERSION = "1.0"
 router = APIRouter(prefix="/v1")
 
 
-@router.get("/health")
+@router.get("/health", operation_id="getHealth", summary="Liveness probe")
 def read_health() -> dict[str, str]:
     """API §8.1: liveness probe. It needs no credentials and checks no dependency."""
 
@@ -132,7 +141,7 @@ def _api_key_administrator(request: Request) -> auth.Principal | JSONResponse:
     return principal
 
 
-@router.post("/auth/token")
+@router.post("/auth/token", operation_id="createToken", summary="Obtain access token")
 async def create_token(request: Request) -> Any:
     """API §4.3: exchange one of the published grants for a short-lived access token.
 
@@ -195,7 +204,7 @@ async def create_token(request: Request) -> Any:
     return _token_response(_tokens(request).issue(principal.id))
 
 
-@router.get("/auth/me")
+@router.get("/auth/me", operation_id="getCurrentUser", summary="Current authenticated principal")
 def read_current_user(request: Request) -> Any:
     """API §4.5: the principal this request authenticated as."""
 
@@ -205,7 +214,7 @@ def read_current_user(request: Request) -> Any:
     return principal.resource()
 
 
-@router.get("/auth/api-keys")
+@router.get("/auth/api-keys", operation_id="listApiKeys", summary="List API keys")
 def list_api_keys(request: Request, response: Response) -> Any:
     """API §4.4 and §6: the issued keys in the §6.2 envelope, never their secrets."""
 
@@ -220,7 +229,7 @@ def list_api_keys(request: Request, response: Response) -> Any:
     }
 
 
-@router.post("/auth/api-keys")
+@router.post("/auth/api-keys", operation_id="createApiKey", summary="Create API key")
 async def create_api_key(request: Request) -> Any:
     """API §4.4: issue a key and answer it with the secret, which is returned once."""
 
@@ -237,7 +246,7 @@ async def create_api_key(request: Request) -> Any:
     return JSONResponse({**key.resource(), "secret": secret}, status_code=201)
 
 
-@router.delete("/auth/api-keys/{key_id}")
+@router.delete("/auth/api-keys/{key_id}", operation_id="revokeApiKey", summary="Revoke API key")
 def revoke_api_key(key_id: str, request: Request) -> Any:
     """API §4.4: revoke a key, after which nothing authenticates with it."""
 
@@ -249,7 +258,7 @@ def revoke_api_key(key_id: str, request: Request) -> Any:
     return Response(status_code=204)
 
 
-@router.get("/info")
+@router.get("/info", operation_id="getInfo", summary="Server information")
 def read_info(request: Request) -> dict[str, Any]:
     """API §8.1: server identity, API version, supported specification versions and capabilities."""
 
@@ -536,7 +545,7 @@ def _collection(
     }
 
 
-@router.get("/templates")
+@router.get("/templates", operation_id="listTemplates", summary="List templates")
 def list_templates(request: Request, response: Response) -> dict[str, Any]:
     """API §8.3 and §6: the stored templates in the §6.2 pagination envelope.
 
@@ -555,7 +564,7 @@ def list_templates(request: Request, response: Response) -> dict[str, Any]:
     return _collection(request, response, catalog, SORT_FIELDS["templates"])
 
 
-@router.post("/templates")
+@router.post("/templates", operation_id="createTemplate", summary="Create template")
 async def create_template(request: Request) -> Any:
     """API §8.3: create a template from a RenderSpec body, validated first (AR-106).
 
@@ -576,7 +585,7 @@ async def create_template(request: Request) -> Any:
     return JSONResponse(stored.resource(), status_code=201)
 
 
-@router.get("/templates/{template_id}")
+@router.get("/templates/{template_id}", operation_id="getTemplate", summary="Retrieve template")
 def read_template(template_id: str, request: Request) -> Any:
     """API §8.3: retrieve a stored template, or the §5.2 `404`."""
 
@@ -586,7 +595,11 @@ def read_template(template_id: str, request: Request) -> Any:
     return stored.resource()
 
 
-@router.put("/templates/{template_id}")
+@router.put(
+    "/templates/{template_id}",
+    operation_id="replaceTemplate",
+    summary="Replace template document",
+)
 async def replace_template(template_id: str, request: Request) -> Any:
     """API §8.3 and §9.3: replace the stored document, keeping its identity.
 
@@ -612,14 +625,18 @@ async def replace_template(template_id: str, request: Request) -> Any:
     return stored.resource()
 
 
-@router.patch("/templates/{template_id}")
+@router.patch(
+    "/templates/{template_id}",
+    operation_id="patchTemplate",
+    summary="Partial template update",
+)
 async def patch_template(template_id: str, request: Request) -> Any:
     """API §8.3: update the RenderSpec fields OpenAPI's `TemplatePatch` publishes."""
 
     return await _patch(request, "templates", "template", "renderspec", template_id)
 
 
-@router.delete("/templates/{template_id}")
+@router.delete("/templates/{template_id}", operation_id="deleteTemplate", summary="Delete template")
 def delete_template(template_id: str, request: Request) -> Any:
     """API §8.3: delete a stored template, answering `204` or the §5.2 `404`."""
 
@@ -628,7 +645,11 @@ def delete_template(template_id: str, request: Request) -> Any:
     return Response(status_code=204)
 
 
-@router.post("/templates/{template_id}/validate")
+@router.post(
+    "/templates/{template_id}/validate",
+    operation_id="validateTemplate",
+    summary="Validate RenderSpec without persisting",
+)
 async def validate_template(template_id: str, request: Request) -> JSONResponse:
     """API §8.3 and RFC-0001: validate a submitted RenderSpec without storing anything.
 
@@ -654,7 +675,7 @@ async def validate_template(template_id: str, request: Request) -> JSONResponse:
     return JSONResponse({"valid": True})
 
 
-@router.get("/stocks")
+@router.get("/stocks", operation_id="listStocks", summary="List stocks")
 def list_stocks(request: Request, response: Response) -> dict[str, Any]:
     """API §8.4 and §6: the stored StockSpec documents in the §6.2 envelope.
 
@@ -674,7 +695,7 @@ def list_stocks(request: Request, response: Response) -> dict[str, Any]:
     return _collection(request, response, catalog, SORT_FIELDS["stocks"])
 
 
-@router.post("/stocks")
+@router.post("/stocks", operation_id="createStock", summary="Create stock")
 async def create_stock(request: Request) -> Any:
     """API §8.4, §9.3 and §7.1: create a stock from a StockSpec body.
 
@@ -694,7 +715,7 @@ async def create_stock(request: Request) -> Any:
     return JSONResponse(stored.resource(), status_code=201)
 
 
-@router.get("/stocks/{stock_id}")
+@router.get("/stocks/{stock_id}", operation_id="getStock", summary="Retrieve stock")
 def read_stock(stock_id: str, request: Request) -> Any:
     """API §8.4: retrieve a stored stock, or the §5.2 `404`."""
 
@@ -704,7 +725,7 @@ def read_stock(stock_id: str, request: Request) -> Any:
     return stored.resource()
 
 
-@router.put("/stocks/{stock_id}")
+@router.put("/stocks/{stock_id}", operation_id="replaceStock", summary="Replace stock document")
 async def replace_stock(stock_id: str, request: Request) -> Any:
     """API §8.4 and §9.3: replace the stored StockSpec, keeping its identity.
 
@@ -727,14 +748,14 @@ async def replace_stock(stock_id: str, request: Request) -> Any:
     return stored.resource()
 
 
-@router.patch("/stocks/{stock_id}")
+@router.patch("/stocks/{stock_id}", operation_id="patchStock", summary="Partial stock update")
 async def patch_stock(stock_id: str, request: Request) -> Any:
     """API §8.4: update the StockSpec metadata OpenAPI's `StockPatch` publishes."""
 
     return await _patch(request, "stocks", "stock", "stockspec", stock_id)
 
 
-@router.delete("/stocks/{stock_id}")
+@router.delete("/stocks/{stock_id}", operation_id="deleteStock", summary="Delete stock")
 def delete_stock(stock_id: str, request: Request) -> Any:
     """API §8.4: delete a stored stock, answering `204` or the §5.2 `404`."""
 
@@ -743,7 +764,7 @@ def delete_stock(stock_id: str, request: Request) -> Any:
     return Response(status_code=204)
 
 
-@router.get("/calibrations")
+@router.get("/calibrations", operation_id="listCalibrations", summary="List calibration profiles")
 def list_calibrations(request: Request, response: Response) -> dict[str, Any]:
     """API §8.5 and §6: the stored CalibrationSpec profiles in the §6.2 envelope.
 
@@ -762,7 +783,11 @@ def list_calibrations(request: Request, response: Response) -> dict[str, Any]:
     return _collection(request, response, catalog, SORT_FIELDS["calibrations"])
 
 
-@router.post("/calibrations")
+@router.post(
+    "/calibrations",
+    operation_id="createCalibration",
+    summary="Create calibration profile",
+)
 async def create_calibration(request: Request) -> Any:
     """API §8.5, §9.3 and §7.1: create a profile from a CalibrationSpec body.
 
@@ -782,7 +807,11 @@ async def create_calibration(request: Request) -> Any:
     return JSONResponse(stored.resource(), status_code=201)
 
 
-@router.get("/calibrations/{calibration_id}")
+@router.get(
+    "/calibrations/{calibration_id}",
+    operation_id="getCalibration",
+    summary="Retrieve calibration profile",
+)
 def read_calibration(calibration_id: str, request: Request) -> Any:
     """API §8.5: retrieve a stored profile, or the §5.2 `404`."""
 
@@ -792,7 +821,11 @@ def read_calibration(calibration_id: str, request: Request) -> Any:
     return stored.resource()
 
 
-@router.put("/calibrations/{calibration_id}")
+@router.put(
+    "/calibrations/{calibration_id}",
+    operation_id="replaceCalibration",
+    summary="Replace calibration profile",
+)
 async def replace_calibration(calibration_id: str, request: Request) -> Any:
     """API §8.5 and §9.3: replace the stored profile, keeping its identity.
 
@@ -815,7 +848,11 @@ async def replace_calibration(calibration_id: str, request: Request) -> Any:
     return stored.resource()
 
 
-@router.patch("/calibrations/{calibration_id}")
+@router.patch(
+    "/calibrations/{calibration_id}",
+    operation_id="patchCalibration",
+    summary="Partial calibration update",
+)
 async def patch_calibration(calibration_id: str, request: Request) -> Any:
     """API §8.5: update the fields OpenAPI's `CalibrationPatch` publishes."""
 
@@ -824,7 +861,11 @@ async def patch_calibration(calibration_id: str, request: Request) -> Any:
     )
 
 
-@router.delete("/calibrations/{calibration_id}")
+@router.delete(
+    "/calibrations/{calibration_id}",
+    operation_id="deleteCalibration",
+    summary="Delete calibration profile",
+)
 def delete_calibration(calibration_id: str, request: Request) -> Any:
     """API §8.5: delete a stored profile, answering `204` or the §5.2 `404`."""
 
@@ -958,7 +999,7 @@ def _replay(
     return JSONResponse(stored.resource(_asset_url(request, stored.id)), status_code=201)
 
 
-@router.get("/assets")
+@router.get("/assets", operation_id="listAssets", summary="List assets")
 def list_assets(request: Request, response: Response) -> dict[str, Any]:
     """API §8.6 and §6: the stored assets in the §6.2 envelope, newest first.
 
@@ -980,7 +1021,7 @@ def list_assets(request: Request, response: Response) -> dict[str, Any]:
     }
 
 
-@router.post("/assets")
+@router.post("/assets", operation_id="uploadAsset", summary="Upload asset")
 async def upload_asset(
     request: Request,
     file: UploadFile = File(...),
@@ -1037,7 +1078,7 @@ async def upload_asset(
     return JSONResponse(stored.resource(_asset_url(request, asset_id)), status_code=201)
 
 
-@router.get("/assets/{asset_id}")
+@router.get("/assets/{asset_id}", operation_id="getAsset", summary="Retrieve asset metadata")
 def read_asset(asset_id: str, request: Request) -> Any:
     """API §8.6: retrieve an asset's metadata, or the §5.2 `404`."""
 
@@ -1047,7 +1088,7 @@ def read_asset(asset_id: str, request: Request) -> Any:
     return stored.resource(_asset_url(request, asset_id))
 
 
-@router.delete("/assets/{asset_id}")
+@router.delete("/assets/{asset_id}", operation_id="deleteAsset", summary="Delete asset")
 def delete_asset(asset_id: str, request: Request) -> Any:
     """API §8.6: delete a stored asset, answering `204` or the §5.2 `404`."""
 
@@ -1056,7 +1097,11 @@ def delete_asset(asset_id: str, request: Request) -> Any:
     return Response(status_code=204)
 
 
-@router.get("/assets/{asset_id}/content")
+@router.get(
+    "/assets/{asset_id}/content",
+    operation_id="downloadAsset",
+    summary="Download asset binary content",
+)
 def download_asset(asset_id: str, request: Request) -> Any:
     """API §8.6: serve the stored bytes, unchanged and under their own media type."""
 
@@ -1216,7 +1261,7 @@ def _job_submission(request: Request, body: dict[str, Any]) -> JSONResponse | di
     return submission
 
 
-@router.get("/render-jobs")
+@router.get("/render-jobs", operation_id="listRenderJobs", summary="List render jobs")
 def list_render_jobs(request: Request, response: Response) -> dict[str, Any]:
     """API §8.7 and §6: the accepted jobs in the §6.2 envelope, newest submission first.
 
@@ -1318,7 +1363,7 @@ def _accepted_job(
     return JSONResponse(stored.resource(), status_code=202)
 
 
-@router.post("/render-jobs")
+@router.post("/render-jobs", operation_id="createRenderJob", summary="Submit render job")
 async def create_render_job(request: Request) -> Any:
     """API §8.7 and §10: accept a render job and answer `202` with the `rnd_` job.
 
@@ -1338,7 +1383,11 @@ async def create_render_job(request: Request) -> Any:
     return _accepted_job(request, submission, _jobs(request), JOB_ID_PREFIX)
 
 
-@router.get("/render-jobs/{job_id}")
+@router.get(
+    "/render-jobs/{job_id}",
+    operation_id="getRenderJob",
+    summary="Retrieve render job status",
+)
 def read_render_job(job_id: str, request: Request) -> Any:
     """API §8.7: the job's status, and on a failed job the §5.5 `error` it carries."""
 
@@ -1348,7 +1397,11 @@ def read_render_job(job_id: str, request: Request) -> Any:
     return stored.resource()
 
 
-@router.delete("/render-jobs/{job_id}")
+@router.delete(
+    "/render-jobs/{job_id}",
+    operation_id="cancelRenderJob",
+    summary="Cancel pending render job",
+)
 def cancel_render_job(job_id: str, request: Request) -> Any:
     """API §8.7: cancel a pending render job, answering the job it cancelled.
 
@@ -1371,7 +1424,11 @@ def cancel_render_job(job_id: str, request: Request) -> Any:
     return cancelled.resource()
 
 
-@router.get("/render-jobs/{job_id}/output")
+@router.get(
+    "/render-jobs/{job_id}/output",
+    operation_id="downloadRenderOutput",
+    summary="Download rendered output",
+)
 def download_render_output(job_id: str, request: Request) -> Any:
     """API §8.7: serve a completed job's rendered file under its format's media type.
 
@@ -1586,7 +1643,7 @@ def _print_job_submission(
     return submission
 
 
-@router.get("/print-jobs")
+@router.get("/print-jobs", operation_id="listPrintJobs", summary="List print jobs")
 def list_print_jobs(request: Request, response: Response) -> dict[str, Any]:
     """API §8.8 and §6: the accepted print jobs in the §6.2 envelope, newest first.
 
@@ -1616,7 +1673,7 @@ def list_print_jobs(request: Request, response: Response) -> dict[str, Any]:
     }
 
 
-@router.get("/print-jobs/{job_id}")
+@router.get("/print-jobs/{job_id}", operation_id="getPrintJob", summary="Retrieve print job status")
 def read_print_job(job_id: str, request: Request) -> Any:
     """API §8.8: the job's status, and on a failed job the §5.5 `error` it carries."""
 
@@ -1626,7 +1683,11 @@ def read_print_job(job_id: str, request: Request) -> Any:
     return stored.resource()
 
 
-@router.delete("/print-jobs/{job_id}")
+@router.delete(
+    "/print-jobs/{job_id}",
+    operation_id="cancelPrintJob",
+    summary="Cancel pending print job",
+)
 def cancel_print_job(job_id: str, request: Request) -> Any:
     """API §8.8: cancel a pending print job, answering the job it cancelled.
 
@@ -1649,7 +1710,7 @@ def cancel_print_job(job_id: str, request: Request) -> Any:
     return cancelled.resource()
 
 
-@router.post("/print-jobs")
+@router.post("/print-jobs", operation_id="createPrintJob", summary="Submit print job")
 async def create_print_job(request: Request) -> Any:
     """API §8.8 and §10: accept a print job and answer `202` with the `prt_` job.
 
@@ -1689,6 +1750,7 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     """
 
     settings = config.Settings.from_environment(database)
+    logger = request_logging.configure(settings.log_level)
     catalogs = storage.Database(settings.database)
     stores = {
         "templates": catalogs.store("templates", "template"),
@@ -1754,6 +1816,11 @@ def create_app(database: str | Path | None = None) -> FastAPI:
         response = await call_next(request)
         response.headers["X-API-Version"] = API_VERSION
         return response
+
+    # Operations: the request line is written outside every other middleware, so the
+    # `401` and `403` the credential layer answers before a route runs are logged too.
+    # The operation identity is the one the matched route declares from §8.
+    app.add_middleware(request_logging.RequestLogMiddleware, logger=logger)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:

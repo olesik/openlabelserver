@@ -214,6 +214,33 @@ def test_every_operation_the_service_serves_is_published() -> None:
     )
 
 
+def test_every_served_operation_declares_its_published_identity() -> None:
+    """API §8: each route carries the contract's `operationId` and `summary`.
+
+    The request log reports the operation a route declares, so a route whose identity
+    drifted from the contract would log an operation the contract does not publish.
+    """
+
+    mismatched = []
+    for route in main.router.routes:
+        if not route.path.startswith(PREFIX):
+            continue
+        for method in route.methods:
+            if method.lower() not in METHODS:
+                continue
+            operation = _operation(method.upper(), route.path[len(PREFIX) :])
+            if (route.operation_id, route.summary) != (
+                operation["operationId"],
+                operation["summary"],
+            ):
+                mismatched.append(
+                    f"{method} {route.path} declares "
+                    f"{(route.operation_id, route.summary)!r}"
+                )
+
+    assert not mismatched, "routes without their published identity: " + "; ".join(mismatched)
+
+
 def test_every_published_operation_is_served_or_declared_deferred() -> None:
     unaccounted = _published() - (_served() | set(DEFERRED))
 
