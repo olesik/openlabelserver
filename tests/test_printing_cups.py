@@ -25,7 +25,8 @@ from printing import cups, ipp
 REQUIRED_VARIABLE = "OPENLABEL_CUPS_REQUIRED"
 # The queue the specification-test job creates.
 QUEUE = "ols-test"
-# What `lpadmin -m everywhere` copies from the peer printer's make and model.
+# The peer printer's make and model; `lpadmin -m everywhere` builds a driverless
+# queue from it and CUPS appends the driver it picked, so the queue reports more.
 MAKE_AND_MODEL = "OLS Test Printer"
 
 
@@ -149,7 +150,9 @@ def test_the_peer_queue_maps_onto_the_published_fields(client: cups.CupsClient) 
     assert printer.connection == "cups"
     assert printer.state in {"idle", "processing", "stopped", "unknown"}
     assert printer.is_accepting_jobs is True
-    assert printer.make_and_model == MAKE_AND_MODEL
+    assert printer.make_and_model is not None
+    # CUPS reports one combined string and owns what follows the peer's name.
+    assert printer.make_and_model.startswith(MAKE_AND_MODEL), printer.make_and_model
 
 
 def test_listing_is_ordered_and_agrees_with_asking_for_one_queue(
