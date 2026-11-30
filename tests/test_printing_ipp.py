@@ -15,7 +15,9 @@ import pytest
 from printing import ipp
 
 # Get-Printer-Attributes: the standard operation a single-printer request names.
-GET_PRINTER_ATTRIBUTES = 0x0009
+# Its number is pinned, because 0x0009 is Get-Job-Attributes and a server answers
+# that with "printer-uri but no job-id" instead of failing to route the operation.
+GET_PRINTER_ATTRIBUTES = 0x000B
 
 
 def _u16(value: int) -> bytes:
@@ -61,10 +63,11 @@ def test_a_request_starts_with_its_version_operation_and_request_id() -> None:
 
     # IPP/1.1, Get-Printer-Attributes, request id 7 (RFC 8010 3.1).
     assert payload[:2] == b"\x01\x01"
-    assert payload[2:4] == b"\x00\x09"
+    assert payload[2:4] == b"\x00\x0b"
     assert payload[4:8] == b"\x00\x00\x00\x07"
     assert payload[8] == ipp.GROUP_OPERATION
     assert payload[-1] == ipp.END_OF_ATTRIBUTES
+    assert ipp.OPERATION_GET_PRINTER_ATTRIBUTES == GET_PRINTER_ATTRIBUTES
 
 
 def test_operation_attributes_round_trip_through_the_message() -> None:
