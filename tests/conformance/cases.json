@@ -587,6 +587,11 @@
       "check": "render_job_output_is_served_once_the_job_completes"
     },
     {
+      "requirement": "AR-116",
+      "description": "an accepted render job is executed, so it completes with the artifact its download serves, while a job that cannot be rendered ends failed with the error object the job resource carries",
+      "check": "render_jobs_are_executed_and_failures_are_reported"
+    },
+    {
       "requirement": "AJ-105",
       "description": "a print job applies calibration before print submission, rejects an ambiguous selection synchronously with 422 ambiguous-calibration-profile without queueing a job, and reports the profile it will print with",
       "check": "print_job_calibration_is_applied_and_ambiguity_rejected"

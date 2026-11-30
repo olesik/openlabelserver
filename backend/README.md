@@ -158,6 +158,22 @@ The key is claimed once the job is stored, so two requests racing for one key le
 that key naming one job, and a body without a key is a second job (the `AQ-104`
 negative control).
 
+A render job is executed by the queue the application starts on startup
+(`backend/execution.py`): one `queued` job is claimed as `processing`, its effective
+document is built in the §9.2.2 order — the stored template or the submitted document,
+the §9.2.1 stock translation, the job's `data` — and rendered with
+`renderer.output.artifact` in the `output.format` the submission was accepted with. The
+renderer validates the document before it draws (§9.1), and an `assets` or `fonts`
+reference this API serves (§9.5) is resolved in process to the stored bytes, so a job
+never depends on the network. The artifact is the file the output download serves, and
+a job that cannot be rendered ends `failed` with the §5.5 `error` on its resource: a
+type drawn from the §5.2 table, a message, and the renderer's own reason when it was the
+renderer that refused. A job cancelled while it renders keeps `cancelled`. There is no
+operation that starts a job — §8.7 publishes none — and no job is executed when the
+application is built but not served, which is why the tests drive `run_once` directly.
+Print jobs are accepted and stay `queued`: §8.8's `printing` step is the Printing
+subsystem's transport, which does not exist yet.
+
 Print jobs are accepted the same way (API §8.8). `POST /v1/print-jobs` names the
 printer the job prints on, settles the calibration profile it will print with, and
 answers `202` with the job: an opaque `prt_` id, `object: "print_job"`, `status:

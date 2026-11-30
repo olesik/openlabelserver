@@ -1371,6 +1371,47 @@ def render_job_output_is_served_once_the_job_completes() -> tuple[bool, str]:
     )
 
 
+def render_jobs_are_executed_and_failures_are_reported() -> tuple[bool, str]:
+    """AR-116: the queue renders an accepted job, and a job it cannot render carries §5.5's error."""
+
+    client = TestClient(create_app())
+    client.post(COLLECTION_PATH, json=_template_document("conformance-execution"))
+    job = _json_body(
+        client.post(JOB_COLLECTION, json={"template_id": "conformance-execution"})
+    )
+    broken = _json_body(client.post(JOB_COLLECTION, json={"document": {"renderspec": "1.0"}}))
+    # No route starts a job — §8.7 publishes none — so the application's queue is driven
+    # here one job at a time rather than left to the thread it starts when it is served.
+    for _ in range(2):
+        client.app.state.render_queue.run_once()
+    completed = _json_body(client.get(f"{JOB_COLLECTION}/{job.get('id')}"))
+    failed = _json_body(client.get(f"{JOB_COLLECTION}/{broken.get('id')}"))
+    error = failed.get("error") or {}
+    download = client.get(f"{JOB_COLLECTION}/{job.get('id')}/output")
+    refused = client.get(f"{JOB_COLLECTION}/{broken.get('id')}/output")
+    checks = {
+        "the queued job was rendered": completed.get("status") == "completed",
+        "the completed job holds 100 percent": completed.get("progress") == 100,
+        "its download is the rendered file": (
+            download.status_code == 200 and download.content.startswith(b"%PDF-")
+        ),
+        "a job that cannot be rendered fails": failed.get("status") == "failed",
+        # §5.5: the error is a member of the resource, with the `JobError` fields OpenAPI
+        # requires, so a client reads a failure where it reads the status.
+        "the failure carries a type": bool(error.get("type")),
+        "the failure carries a message": bool(error.get("message")),
+        "the failed job holds no file": refused.status_code == 409,
+    }
+    broken_checks = [name for name, passed in checks.items() if not passed]
+    if broken_checks:
+        return False, "failed: " + ", ".join(broken_checks)
+    return True, (
+        "a queued job was rendered and its download began with the PDF header, while a "
+        "job whose document fails validation ended failed with a type and message on its "
+        "resource and no file to serve"
+    )
+
+
 CHECKS = {
     "resource_uris_are_versioned": resource_uris_are_versioned,
     "api_version_is_reported": api_version_is_reported,
@@ -1428,5 +1469,8 @@ CHECKS = {
     "job_cancellation_stops_the_job": job_cancellation_stops_the_job,
     "render_job_output_is_served_once_the_job_completes": (
         render_job_output_is_served_once_the_job_completes
+    ),
+    "render_jobs_are_executed_and_failures_are_reported": (
+        render_jobs_are_executed_and_failures_are_reported
     ),
 }

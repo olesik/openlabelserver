@@ -27,7 +27,8 @@ import hashlib
 import json
 import re
 import secrets
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -37,7 +38,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend import auth, config, jobs, problems, storage, validation
+from backend import auth, config, execution, jobs, problems, storage, validation
 from printing import calibration
 
 # API Spec §3.1: the URI major version is the compatibility boundary.
@@ -1111,6 +1112,7 @@ def _accepted_job(
                 return replayed
     job_id = prefix + secrets.token_urlsafe(16)
     stored = jobs.insert(job_id, submission)
+    request.app.state.render_queue.wake()
     if key:
         claimed = _idempotency(request).record(key, fingerprint, job_id)
         if claimed is not None:
@@ -1492,19 +1494,37 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     """
 
     settings = config.Settings.from_environment(database)
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.credentials = settings.credentials
     catalogs = storage.Database(settings.database)
-    app.state.catalogs = {
+    stores = {
         "templates": catalogs.store("templates", "template"),
         "stocks": catalogs.store("stocks", "stock"),
         "calibrations": catalogs.store("calibrations", "calibration"),
     }
-    app.state.assets = catalogs.assets()
-    app.state.jobs = catalogs.jobs()
+    asset_store = catalogs.assets()
+    job_store = catalogs.jobs()
+    # API §8.7: what the queue accepts is rendered by the deployment that accepted it,
+    # from startup to shutdown rather than by a route, because the section publishes none.
+    queue = execution.RenderQueue(
+        job_store, stores["templates"], stores["stocks"], asset_store
+    )
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        queue.start()
+        try:
+            yield
+        finally:
+            queue.stop()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.credentials = settings.credentials
+    app.state.catalogs = stores
+    app.state.assets = asset_store
+    app.state.jobs = job_store
     app.state.print_jobs = catalogs.print_jobs()
     app.state.printers = catalogs.printers()
     app.state.idempotency = catalogs.idempotency()
+    app.state.render_queue = queue
     app.include_router(router)
 
     # API §4.1 and §4.7: configured credentials gate every operation but §8.1's system

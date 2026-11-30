@@ -68,6 +68,9 @@ DOMAIN_SCHEMAS = {
 @pytest.fixture()
 def client() -> Iterator[TestClient]:
     with TestClient(main.create_app()) as test_client:
+        # The queue renders jobs in its own thread; a test that asserts the status a
+        # submission left drives the store itself, so the queue is stopped here.
+        test_client.app.state.render_queue.stop()
         yield test_client
 
 
@@ -1445,6 +1448,8 @@ def test_a_repeated_render_job_submission_answers_the_job_it_accepted(
 def test_a_render_job_moves_only_along_the_statuses_the_section_publishes() -> None:
     app = main.create_app()
     with TestClient(app) as client:
+        # This test drives the lifecycle itself, so the queue does not render the job.
+        app.state.render_queue.stop()
         job = client.post("/v1/render-jobs", json={"template_id": "minimal-valid"}).json()
         jobs = app.state.jobs
 
@@ -1474,6 +1479,8 @@ def test_a_render_job_moves_only_along_the_statuses_the_section_publishes() -> N
 def test_a_failed_render_job_exposes_the_error_the_resource_carries() -> None:
     app = main.create_app()
     with TestClient(app) as client:
+        # This test drives the lifecycle itself, so the queue does not render the job.
+        app.state.render_queue.stop()
         job = client.post("/v1/render-jobs", json={"template_id": "minimal-valid"}).json()
         # A `JobError` is the executor's report; nothing in this service writes one yet.
         failure = {
@@ -1496,6 +1503,8 @@ def test_a_failed_render_job_exposes_the_error_the_resource_carries() -> None:
 def test_render_jobs_are_listed_newest_first_and_filtered_by_status() -> None:
     app = main.create_app()
     with TestClient(app) as client:
+        # This test drives the lifecycle itself, so the queue does not render the job.
+        app.state.render_queue.stop()
         first = client.post("/v1/render-jobs", json={"template_id": "minimal-valid"}).json()
         second = client.post("/v1/render-jobs", json={"document": _document()}).json()
         app.state.jobs.transition(first["id"], "cancelled")
@@ -1534,6 +1543,8 @@ def test_a_render_job_is_cancelled_from_every_status_before_a_result() -> None:
     # §8.7's lifecycle reaches `cancelled` from `queued` and `processing`.
     app = main.create_app()
     with TestClient(app) as client:
+        # This test drives the lifecycle itself, so the queue does not render the job.
+        app.state.render_queue.stop()
         for reached in ((), ("processing",)):
             job = client.post(
                 "/v1/render-jobs", json={"template_id": "minimal-valid"}
@@ -1557,6 +1568,8 @@ def test_cancelling_a_finished_render_job_is_a_conflict() -> None:
     }
     app = main.create_app()
     with TestClient(app) as client:
+        # This test drives the lifecycle itself, so the queue does not render the job.
+        app.state.render_queue.stop()
         for finished, reached in paths.items():
             job = client.post(
                 "/v1/render-jobs", json={"template_id": "minimal-valid"}
@@ -1593,6 +1606,8 @@ def test_a_completed_render_job_serves_the_file_it_rendered(
 ) -> None:
     app = main.create_app()
     with TestClient(app) as client:
+        # This test drives the lifecycle itself, so the queue does not render the job.
+        app.state.render_queue.stop()
         job = client.post(
             "/v1/render-jobs",
             json={"template_id": "minimal-valid", "output": {"format": output_format}},
@@ -1612,6 +1627,8 @@ def test_a_completed_render_job_serves_the_file_it_rendered(
 def test_a_job_without_a_rendered_file_has_nothing_to_download() -> None:
     app = main.create_app()
     with TestClient(app) as client:
+        # This test drives the lifecycle itself, so the queue does not render the job.
+        app.state.render_queue.stop()
         job = client.post("/v1/render-jobs", json={"template_id": "minimal-valid"}).json()
         url = f"/v1/render-jobs/{job['id']}/output"
 
