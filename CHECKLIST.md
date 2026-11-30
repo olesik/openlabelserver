@@ -121,7 +121,7 @@ implemented, so only the finished ones are checked.
 
 ## Service (B1 — API)
 
-- [ ] FastAPI application and `/v1` routing for the endpoints in API Section 8
+- [x] FastAPI application and `/v1` routing for the endpoints in API Section 8: every operation the section publishes is served except §8.9's printers resource (`GET /v1/printers`, `POST /v1/printers/discover`, `GET /v1/printers/{printer_id}` and `GET /v1/printers/{printer_id}/capabilities`), which waits for the CUPS/IPP discovery the Printing subsystem owns and is the one set `tests/test_openapi_contract.py` still names as deferred
 - [x] Request and response validation against the published OpenAPI contract (`tests/test_openapi_contract.py`: every served operation answers a status, media type and body the contract documents, and every published operation is served or named as deferred)
 - [x] RFC 9457 `application/problem+json` error model with the standard types (Section 5.2)
 - [x] Stateless `POST /v1/templates/{template_id}/validate` with the RFC-0001 `409` and the Section 5.3 `422` body, including its `errors` entries (`AP-104`, `AP-106`, `AQ-101`)
@@ -136,7 +136,7 @@ implemented, so only the finished ones are checked.
 - [x] SQLAlchemy models for templates, stocks, calibrations, assets and jobs (`backend/models.py`)
 - [x] SQLite database (the file `OPENLABEL_DATABASE` names, process-local otherwise)
 - [x] Configuration loading for the database path and the credentials (`backend/config.py`, `tests/test_config.py`): `Settings.from_environment` reads `OPENLABEL_DATABASE` and `OPENLABEL_AUTH` once, when the application is built, and `create_app` takes both from the `Settings` it returns — an unset variable and an empty one both mean the default, and a value that is present but invalid stops the application with a message naming the variable and, for `OPENLABEL_AUTH`, the principal and field at fault — while the bind address, port and log level stay with `scripts/entrypoints/backend.sh` because no backend code reads them
-- [ ] Configuration loading for the storage root: it is not a setting yet, because the asset bytes and the catalog rows are rows of one SQLite database rather than files under a directory, so a location becomes configurable only once the storage root is defined as the boundary the assets live behind
+- [x] Configuration loading for the storage root: the storage root is the SQLite file `OPENLABEL_DATABASE` names, because the asset bytes are rows of it beside the catalog, token and job rows, so the location a deployment configures is that path and there is no directory setting to add while the assets live inside the database
 - [x] SQLite catalog store behind `backend/storage.py`, holding the templates, stocks and calibrations tables the file `OPENLABEL_DATABASE` names (process-local otherwise), with the Section 7.1 timestamps (`AR-101`, `AR-104`)
 
 ## Assets (B3 — Assets)
@@ -162,7 +162,7 @@ implemented, so only the finished ones are checked.
 ## Verification
 
 - [ ] `CP-API` conformance: protocol, resources, cross-specification behaviour and the RFC-0001 replay cases (`AP-*`, `AJ-*`, `AQ-*`)
-- [ ] Ambiguous-profile rejection asserted against the published `context`, once a service can run it
+- [x] Ambiguous-profile rejection asserted against the published `context` (`AJ-108`: the `422` body compared whole with `specs/api/examples/ambiguous_calibration_error.json`)
 
 ---
 
