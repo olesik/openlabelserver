@@ -1417,6 +1417,31 @@ def test_reading_an_unknown_render_job_is_a_not_found(client: TestClient) -> Non
     assert response.json()["instance"] == "/v1/render-jobs/rnd_absent"
 
 
+def test_a_repeated_render_job_submission_answers_the_job_it_accepted(
+    client: TestClient,
+) -> None:
+    headers = {"Idempotency-Key": "render-replay"}
+    body = {"template_id": "minimal-valid"}
+    first = client.post("/v1/render-jobs", json=body, headers=headers)
+    repeated = client.post("/v1/render-jobs", json=body, headers=headers)
+    changed = client.post(
+        "/v1/render-jobs", json={"template_id": "another-template"}, headers=headers
+    )
+    unkeyed = client.post("/v1/render-jobs", json=body)
+    listing = client.get("/v1/render-jobs").json()
+
+    # API §10: the key answers the job it already accepted, and a changed body is 409.
+    assert first.status_code == 202
+    assert repeated.status_code == 202
+    assert repeated.json() == first.json()
+    assert changed.status_code == 409
+    assert changed.headers["content-type"] == PROBLEM
+    # AQ-104: without the key the same body is a second job, so replay is key-driven.
+    assert unkeyed.status_code == 202
+    assert unkeyed.json()["id"] != first.json()["id"]
+    assert listing["pagination"]["total_items"] == 2
+
+
 def test_a_render_job_moves_only_along_the_statuses_the_section_publishes() -> None:
     app = main.create_app()
     with TestClient(app) as client:

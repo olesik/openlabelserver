@@ -612,6 +612,11 @@
       "check": "idempotency_key_replays_the_original_upload"
     },
     {
+      "requirement": "AQ-103",
+      "description": "a repeated Idempotency-Key replays the stored 202 and the job it accepted for both a render and a print submission, stores no second job, answers 409 for a different body under that key, and the same body without a key stores a second job",
+      "check": "idempotency_key_replays_the_accepted_job"
+    },
+    {
       "requirement": "AP-110",
       "description": "127 stored templates page as the envelope's arithmetic says: page=3&page_size=50 is 27 items on page 3 of 3 with no next page, the defaults are 20 items over 7 pages, and walking the pages repeats no id",
       "check": "pagination_arithmetic_over_a_seeded_catalog"

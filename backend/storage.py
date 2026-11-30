@@ -624,6 +624,19 @@ class JobStore:
             session.commit()
         return job
 
+    def discard(self, job_id: str) -> None:
+        """Drop a job this request stored but does not keep, so one §10 key names one job.
+
+        Only the replay uses it: when two requests race for one key, the loser's row is
+        removed and the answer is the job the key already named.
+        """
+
+        with self._database.lock, self._database.session() as session:
+            row = session.get(self._lifecycle.record, job_id)
+            if row is not None:
+                session.delete(row)
+                session.commit()
+
     def transition(
         self,
         job_id: str,

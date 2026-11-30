@@ -151,6 +151,13 @@ rather than a second render. A job that has not completed has no file to serve a
 answers the `409` the operation publishes, and an id no job has is its `404`; the file
 is stored by the execution that renders the job, through the same store.
 
+`Idempotency-Key` makes a job submission replayable (API §10): a repeated key answers
+the `202` the submission already earned and the job it accepted, with the same `rnd_`
+or `prt_` id and no second job, and the same key with a different body is the `409`.
+The key is claimed once the job is stored, so two requests racing for one key leave
+that key naming one job, and a body without a key is a second job (the `AQ-104`
+negative control).
+
 Print jobs are accepted the same way (API §8.8). `POST /v1/print-jobs` names the
 printer the job prints on, settles the calibration profile it will print with, and
 answers `202` with the job: an opaque `prt_` id, `object: "print_job"`, `status:

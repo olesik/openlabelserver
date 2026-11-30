@@ -832,6 +832,60 @@ def idempotency_key_replays_the_original_upload() -> tuple[bool, str]:
     )
 
 
+def idempotency_key_replays_the_accepted_job() -> tuple[bool, str]:
+    """AQ-103: a repeated key replays the stored `202`; a new body under it is a `409`."""
+
+    client = _print_client()
+    client.post(COLLECTION_PATH, json=_template_document("conformance-replay"))
+    outputs = {
+        "render": (
+            JOB_COLLECTION,
+            "rnd_",
+            {"template_id": "conformance-replay"},
+            {"template_id": "conformance-replay", "output": {"format": "postscript"}},
+        ),
+        "print": (
+            PRINT_JOB_COLLECTION,
+            "prt_",
+            {"template_id": "conformance-replay", "printer_id": PRINT_PRINTER},
+            {"template_id": "conformance-replay", "printer_id": PRINT_PRINTER, "copies": 2},
+        ),
+    }
+    checks = {}
+    for kind, (collection, prefix, body, changed_body) in outputs.items():
+        headers = {"Idempotency-Key": f"conformance-{kind}-job-replay"}
+        first = client.post(collection, json=body, headers=headers)
+        repeated = client.post(collection, json=body, headers=headers)
+        keyed = _json_body(client.get(collection)).get("pagination", {}).get("total_items")
+        # AQ-104: the same body without a key is a second job, so replay is key-driven.
+        unkeyed = client.post(collection, json=body)
+        changed = client.post(collection, json=changed_body, headers=headers)
+        original, replay = _json_body(first), _json_body(repeated)
+        checks[f"the {kind} submission answers 202"] = first.status_code == 202
+        checks[f"the repeated {kind} key answers 202"] = repeated.status_code == 202
+        checks[f"the {kind} replay is the original body"] = replay == original
+        checks[f"the {kind} replay names the original job"] = (
+            replay.get("id") == original.get("id")
+            and str(replay.get("id")).startswith(prefix)
+        )
+        checks[f"the {kind} key stored one job"] = keyed == 1
+        checks[f"an unkeyed repeat is a second {kind} job"] = (
+            unkeyed.status_code == 202 and _json_body(unkeyed).get("id") != original.get("id")
+        )
+        checks[f"another body under the {kind} key is a 409"] = changed.status_code == 409
+        checks[f"the {kind} conflict is a problem document"] = changed.headers.get(
+            "content-type", ""
+        ).startswith("application/problem+json")
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "a repeated render and print key replayed the original 202 with the same id and "
+        "left one job each, another body under either key answered 409 conflict, and the "
+        "same body without a key stored a second job"
+    )
+
+
 def asset_references_in_stored_templates_use_the_published_forms() -> tuple[bool, str]:
     """AJ-107: a stored template names an uploaded asset by the API asset URI it serves."""
 
@@ -1348,6 +1402,7 @@ CHECKS = {
     "idempotency_key_replays_the_original_upload": (
         idempotency_key_replays_the_original_upload
     ),
+    "idempotency_key_replays_the_accepted_job": idempotency_key_replays_the_accepted_job,
     "asset_references_in_stored_templates_use_the_published_forms": (
         asset_references_in_stored_templates_use_the_published_forms
     ),
