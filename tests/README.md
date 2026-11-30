@@ -54,6 +54,14 @@ artifacts with Ghostscript, so the suite needs `gs` on `PATH` or
 `python3 tests/regression/publish.py` after an intentional change. See
 [regression/README.md](regression/README.md).
 
+## Printing peer
+
+[test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing
+work discovers printers from. The **Specification Tests** job installs `cupsd` and
+`ippeveprinter` (`cups-ipp-utils`), creates one driverless queue, and exports
+`CUPS_SERVER` and `OPENLABEL_CUPS_REQUIRED=1`, so a job that lost the peer fails;
+a development host without CUPS skips the two tests and names the reason.
+
 ## Status
 
 `scripts/test.sh` runs schema validation, OpenAPI validation, example/snippet
