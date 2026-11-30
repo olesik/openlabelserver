@@ -42,13 +42,23 @@ METHODS = ("get", "post", "put", "patch", "delete")
 VERSION_HEADER = "X-API-Version"
 
 # The operations the contract publishes that this service does not serve yet, each
-# with the subsystem that will. A newly published operation fails the surface test
+# with the reason it is not served. A newly published operation fails the surface test
 # until it is served or named here, so the gap cannot grow silently.
+
+# API §8.9: printers are the queues a CUPS/IPP server reports. The operations wait on
+# Printing's Wave 5 CUPS and IPP work, and on a CUPS daemon or IPP printer to discover
+# from: neither development nor CI provides one, so a client would be verified only
+# against a responder written beside it. printing/README.md records the blocker and
+# what a minimal implementation would be.
+PRINTER_DISCOVERY_BLOCKER = (
+    "Printing's CUPS/IPP work (Wave 5) is unimplemented and no CUPS daemon or IPP "
+    "printer is available to development or CI; see printing/README.md"
+)
 DEFERRED = {
-    ("GET", "/printers"): "Printing owns CUPS/IPP discovery",
-    ("POST", "/printers/discover"): "Printing owns CUPS/IPP discovery",
-    ("GET", "/printers/{printer_id}"): "Printing owns CUPS/IPP discovery",
-    ("GET", "/printers/{printer_id}/capabilities"): "Printing owns CUPS/IPP discovery",
+    ("GET", "/printers"): PRINTER_DISCOVERY_BLOCKER,
+    ("POST", "/printers/discover"): PRINTER_DISCOVERY_BLOCKER,
+    ("GET", "/printers/{printer_id}"): PRINTER_DISCOVERY_BLOCKER,
+    ("GET", "/printers/{printer_id}/capabilities"): PRINTER_DISCOVERY_BLOCKER,
 }
 
 # API §8.6: a PNG signature and header, so the upload path moves bytes nothing has to

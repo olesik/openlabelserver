@@ -244,7 +244,10 @@ schema, and every operation the contract publishes must be served or named in th
 test as deferred to the subsystem that will serve it. The §8.9 printers resource is
 the only set named that way: `GET /v1/printers`, `POST /v1/printers/discover` and the
 retrieve and capabilities reads under them wait for the CUPS/IPP discovery the
-Printing subsystem owns, so the backend serves every other operation §8 publishes. The check also holds the
+Printing subsystem owns — Wave 5's CUPS and IPP work, which does not exist yet — and
+for a CUPS daemon or IPP printer to discover from, which neither development nor CI
+provides ([printing/README.md](../printing/README.md) records both). The backend
+therefore serves every other operation §8 publishes. The check also holds the
 document to §5.2 — the operations that validate a body or a query parameter now
 publish the `400` they can answer, which the document left out — and the §6.2
 envelope of every collection is validated with the rest, because the published list

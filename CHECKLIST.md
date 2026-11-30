@@ -121,7 +121,7 @@ implemented, so only the finished ones are checked.
 
 ## Service (B1 — API)
 
-- [x] FastAPI application and `/v1` routing for the endpoints in API Section 8: every operation the section publishes is served except §8.9's printers resource (`GET /v1/printers`, `POST /v1/printers/discover`, `GET /v1/printers/{printer_id}` and `GET /v1/printers/{printer_id}/capabilities`), which waits for the CUPS/IPP discovery the Printing subsystem owns and is the one set `tests/test_openapi_contract.py` still names as deferred
+- [x] FastAPI application and `/v1` routing for the endpoints in API Section 8: every operation the section publishes is served except §8.9's printers resource (`GET /v1/printers`, `POST /v1/printers/discover`, `GET /v1/printers/{printer_id}` and `GET /v1/printers/{printer_id}/capabilities`), which waits for the CUPS/IPP discovery the Printing subsystem owns (Wave 5) and for a CUPS daemon or IPP printer to discover from, which neither development nor CI provides ([printing/README.md](printing/README.md) records both), and is the one set `tests/test_openapi_contract.py` still names as deferred
 - [x] Request and response validation against the published OpenAPI contract (`tests/test_openapi_contract.py`: every served operation answers a status, media type and body the contract documents, and every published operation is served or named as deferred)
 - [x] RFC 9457 `application/problem+json` error model with the standard types (Section 5.2)
 - [x] Stateless `POST /v1/templates/{template_id}/validate` with the RFC-0001 `409` and the Section 5.3 `422` body, including its `errors` entries (`AP-104`, `AP-106`, `AQ-101`)
