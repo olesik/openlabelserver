@@ -68,15 +68,32 @@ jobs:
         run: pip install -r docker/ci/requirements.txt
 
       - name: Install Ghostscript
-        run: choco install --no-progress -y ghostscript
+        shell: bash
+        # The Chocolatey community feed intermittently answers 503 and still exits 0
+        # after installing nothing, which left the next step without gswin64c.exe, and
+        # running the installer keeps the job open waiting on a desktop this runner
+        # does not give it. The pinned Artifex release is the program that package
+        # installs, so it is unpacked here instead of executed: an NSIS installer is an
+        # archive, and 7-Zip reads it without running anything.
+        run: |
+          set -euo pipefail
+          version="gs10080"
+          installer="${RUNNER_TEMP}/${version}w64.exe"
+          curl -fsSL --retry 5 --retry-delay 5 \
+            "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/${version}/${version}w64.exe" \
+            -o "${installer}"
+          "/c/Program Files/7-Zip/7z.exe" x -y "-o${RUNNER_TEMP}/gs" "${installer}"
 
       - name: Locate Ghostscript
         shell: bash
         run: |
           set -euo pipefail
-          executable="$(find "C:/Program Files/gs" -name gswin64c.exe -print -quit)"
+          executable="$(
+            find "C:/Program Files/gs" "${RUNNER_TEMP}/gs" \
+              -name gswin64c.exe -print -quit 2>/dev/null || true
+          )"
           if [[ -z "${executable}" ]]; then
-            echo "the Ghostscript install carries no gswin64c.exe" >&2
+            echo "neither the installed nor the unpacked Ghostscript carries gswin64c.exe" >&2
             exit 1
           fi
           echo "OPENLABEL_GS=${executable}" >> "${GITHUB_ENV}"
