@@ -45,11 +45,6 @@ VERSION_HEADER = "X-API-Version"
 # with the subsystem that will. A newly published operation fails the surface test
 # until it is served or named here, so the gap cannot grow silently.
 DEFERRED = {
-    ("POST", "/auth/token"): "API §4.3 token issuance, outside the authentication item",
-    ("GET", "/auth/me"): "API §4.2 principal route, with token issuance",
-    ("GET", "/auth/api-keys"): "API §4.4 API-key management",
-    ("POST", "/auth/api-keys"): "API §4.4 API-key management",
-    ("DELETE", "/auth/api-keys/{key_id}"): "API §4.4 API-key management",
     ("GET", "/printers"): "Printing owns CUPS/IPP discovery",
     ("POST", "/printers/discover"): "Printing owns CUPS/IPP discovery",
     ("GET", "/printers/{printer_id}"): "Printing owns CUPS/IPP discovery",
@@ -277,6 +272,13 @@ def test_every_served_operation_answers_as_published() -> None:
 
     call("GET", "/v1/health")
     call("GET", "/v1/info")
+    # API §8.2: with no principal configured, which is §4.1's development mode, each
+    # operation answers the `401` it publishes rather than inventing an identity.
+    call("POST", "/v1/auth/token", json={"grant_type": "password"})
+    call("GET", "/v1/auth/me")
+    call("GET", "/v1/auth/api-keys")
+    call("POST", "/v1/auth/api-keys", json={"name": "contract-key"})
+    call("DELETE", "/v1/auth/api-keys/key_absent")
 
     call("GET", "/v1/templates")
     call("POST", "/v1/templates", json=template)

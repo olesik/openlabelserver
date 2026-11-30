@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -40,7 +41,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from backend import auth
 from backend.models import (
+    ApiKeyRecord,
     AssetRecord,
     Base,
     CalibrationRecord,
@@ -52,6 +55,7 @@ from backend.models import (
     RenderJobRecord,
     StockRecord,
     TemplateRecord,
+    TokenRecord,
 )
 
 # The database path setting CHECKLIST.md's Persistence section plans.
@@ -293,6 +297,16 @@ class Database:
         """The print job catalog the `print_jobs` table holds (API §8.8)."""
 
         return JobStore(self, PRINT_JOB)
+
+    def tokens(self) -> TokenStore:
+        """The access tokens this server issued (API §4.3)."""
+
+        return TokenStore(self)
+
+    def api_keys(self) -> ApiKeyStore:
+        """The API keys this server issued (API §4.4)."""
+
+        return ApiKeyStore(self)
 
     def printers(self) -> PrinterStore:
         """The printers the `printers` table holds, as discovery reported them (§8.9)."""
@@ -547,6 +561,184 @@ class IdempotencyStore:
         with self._database.lock, self._database.session() as session:
             session.execute(delete(IdempotencyRecord).where(IdempotencyRecord.key == key))
             session.commit()
+
+
+# API §4.3: the lifetime the token response publishes, in seconds.
+TOKEN_LIFETIME = 3600
+
+# API §4.4: the prefix a key id carries, so `KeyId`'s published pattern matches it.
+API_KEY_ID_PREFIX = "key_"
+
+
+@dataclass(frozen=True)
+class StoredToken:
+    """One issued access token: what a client presents and what it is good for."""
+
+    token: str
+    refresh_token: str
+    expires_at: str
+    lifetime: int
+
+
+class TokenStore:
+    """The `tokens` table: the access tokens §4.3 issues and a request presents.
+
+    A token is stored rather than signed, so the rows outlive the process that issued
+    them and revoking one is deleting it; the principal it names stays configured, so
+    the roles a token admits are never a copy that could drift from configuration.
+    """
+
+    def __init__(self, database: Database) -> None:
+        self._database = database
+
+    def issue(self, principal_id: str, *, lifetime: int = TOKEN_LIFETIME) -> StoredToken:
+        """Issue an access and refresh pair for `principal_id`, good for `lifetime`."""
+
+        token = "ols_at_" + secrets.token_urlsafe(32)
+        refresh = "rt_" + secrets.token_urlsafe(32)
+        issued = datetime.now(UTC)
+        expires_at = _timestamp(issued + timedelta(seconds=lifetime))
+        with self._database.lock, self._database.session() as session:
+            # A token past its life is not a token, and no sweeper runs: dropping every
+            # expired row here keeps a pairing nobody refreshes from staying for good.
+            session.execute(delete(TokenRecord).where(TokenRecord.expires_at < _now()))
+            session.add(
+                TokenRecord(
+                    token=token,
+                    principal_id=principal_id,
+                    refresh_token=refresh,
+                    expires_at=expires_at,
+                    created_at=_timestamp(issued),
+                )
+            )
+            session.commit()
+        return StoredToken(token, refresh, expires_at, lifetime)
+
+    def principal(self, token: str, *, now: str | None = None) -> str | None:
+        """The principal `token` names, or `None` when it is unknown or has expired."""
+
+        with self._database.lock, self._database.session() as session:
+            row = session.get(TokenRecord, token)
+            if row is None or row.expires_at <= (now or _now()):
+                return None
+            return row.principal_id
+
+    def rotate(self, refresh_token: str) -> StoredToken | None:
+        """Replace the pair `refresh_token` belongs to; `None` when it names none.
+
+        The pair being replaced stops working, so a refresh token is single-use: a
+        replay of it names no token this server holds (§4.3's rotation).
+        """
+
+        with self._database.lock, self._database.session() as session:
+            row = session.scalars(
+                select(TokenRecord).where(TokenRecord.refresh_token == refresh_token)
+            ).first()
+            if row is None or row.expires_at <= _now():
+                return None
+            principal_id = row.principal_id
+            session.delete(row)
+            session.commit()
+        return self.issue(principal_id)
+
+
+@dataclass(frozen=True)
+class StoredApiKey:
+    """One §4.4 key as the API publishes it: the secret is not a member."""
+
+    id: str
+    name: str
+    prefix: str
+    created_at: str
+    last_used_at: str | None
+
+    def resource(self) -> dict[str, Any]:
+        """The `ApiKey` OpenAPI publishes, without the secret the creation answered."""
+
+        resource: dict[str, Any] = {
+            "id": self.id,
+            "object": "api_key",
+            "created_at": self.created_at,
+            "name": self.name,
+            "prefix": self.prefix,
+        }
+        if self.last_used_at is not None:
+            resource["last_used_at"] = self.last_used_at
+        return resource
+
+
+class ApiKeyStore:
+    """The `api_keys` table: the §4.4 keys this server issued.
+
+    A key is stored as its digest, so a row cannot hand back a secret nobody was meant
+    to see twice; the prefix identifies it in a listing, and the raw key is the
+    creation response's own. Presenting a key stamps `last_used_at`, which is the one
+    published member that is about a use rather than the key.
+    """
+
+    def __init__(self, database: Database) -> None:
+        self._database = database
+
+    @staticmethod
+    def _key(row: ApiKeyRecord) -> StoredApiKey:
+        return StoredApiKey(row.id, row.name, row.prefix, row.created_at, row.last_used_at)
+
+    @staticmethod
+    def _digest(secret: str) -> str:
+        return hashlib.sha256(secret.encode("utf-8")).hexdigest()
+
+    def create(self, principal_id: str, name: str) -> tuple[StoredApiKey, str]:
+        """Issue a key for `principal_id`; the secret is answered once and stored hashed."""
+
+        secret = auth.API_KEY_PREFIX + secrets.token_urlsafe(24)
+        row = ApiKeyRecord(
+            id=API_KEY_ID_PREFIX + secrets.token_urlsafe(12),
+            principal_id=principal_id,
+            name=name,
+            prefix=secret[:8],
+            secret_hash=self._digest(secret),
+            created_at=_now(),
+            last_used_at=None,
+        )
+        with self._database.lock, self._database.session() as session:
+            session.add(row)
+            session.commit()
+        return self._key(row), secret
+
+    def all(self) -> list[StoredApiKey]:
+        """Every issued key, in the store's own order: creation, then id."""
+
+        with self._database.lock, self._database.session() as session:
+            rows = session.scalars(
+                select(ApiKeyRecord).order_by(ApiKeyRecord.created_at, ApiKeyRecord.id)
+            ).all()
+            return [self._key(row) for row in rows]
+
+    def revoke(self, key_id: str) -> bool:
+        """Remove a key; `False` when no key has that id."""
+
+        with self._database.lock, self._database.session() as session:
+            row = session.get(ApiKeyRecord, key_id)
+            if row is None:
+                return False
+            session.delete(row)
+            session.commit()
+            return True
+
+    def principal(self, secret: str) -> str | None:
+        """The principal a presented key belongs to, stamping the use; `None` otherwise."""
+
+        digest = self._digest(secret)
+        with self._database.lock, self._database.session() as session:
+            row = session.scalars(
+                select(ApiKeyRecord).where(ApiKeyRecord.secret_hash == digest)
+            ).first()
+            if row is None:
+                return None
+            row.last_used_at = _now()
+            principal_id = row.principal_id
+            session.commit()
+        return principal_id
 
 
 class JobStore:

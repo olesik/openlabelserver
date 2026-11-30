@@ -54,6 +54,201 @@ def read_health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def _tokens(request: Request) -> storage.TokenStore:
+    """The access tokens this application issued (API §4.3)."""
+
+    return request.app.state.tokens
+
+
+def _api_keys(request: Request) -> storage.ApiKeyStore:
+    """The API keys this application issued (API §4.4)."""
+
+    return request.app.state.api_keys
+
+
+def _presented_principal(
+    request: Request, credentials: auth.Credentials
+) -> auth.Principal | None:
+    """The principal §4.2 selects: the Bearer token first, the API key without one.
+
+    A credential the configuration holds is answered from it; one §4.3 or §4.4 issued
+    is resolved through the store that issued it, then back to the configured
+    principal it names.
+    """
+
+    authorization = request.headers.get(auth.BEARER_HEADER)
+    if authorization is not None:
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer":
+            return None
+        configured = credentials.principal(authorization, None)
+        if configured is not None:
+            return configured
+        return credentials.identified(_tokens(request).principal(token.strip()))
+    api_key = request.headers.get(auth.API_KEY_HEADER)
+    if api_key is None:
+        return None
+    configured = credentials.principal(None, api_key)
+    if configured is not None:
+        return configured
+    return credentials.identified(_api_keys(request).principal(api_key))
+
+
+def _current_principal(request: Request) -> auth.Principal | None:
+    """The principal §4.2 authenticated, or `None` when this deployment has none."""
+
+    return getattr(request.state, "principal", None)
+
+
+def _unauthorized(request: Request, detail: str) -> JSONResponse:
+    """The §4.7 `401`: the problem document with the challenge the section publishes."""
+
+    response = problems.problem_response(request, 401, detail)
+    response.headers["WWW-Authenticate"] = auth.CHALLENGE
+    return response
+
+
+def _token_response(stored: storage.StoredToken) -> dict[str, Any]:
+    """The `TokenResponse` API §4.3 publishes."""
+
+    return {
+        "access_token": stored.token,
+        "token_type": "Bearer",
+        "expires_in": stored.lifetime,
+        "refresh_token": stored.refresh_token,
+    }
+
+
+def _api_key_administrator(request: Request) -> auth.Principal | JSONResponse:
+    """The principal §4.4 lets manage keys, or the problem its absence earns."""
+
+    principal = _current_principal(request)
+    if principal is None:
+        return _unauthorized(request, "This request authenticated no principal.")
+    if "admin" not in principal.roles:
+        return problems.problem_response(
+            request, 403, "API-key management requires the administrator role."
+        )
+    return principal
+
+
+@router.post("/auth/token")
+async def create_token(request: Request) -> Any:
+    """API §4.3: exchange one of the published grants for a short-lived access token.
+
+    `password` names a configured principal's username and password, `api_key` accepts
+    a configured key or one §4.4 issued here, and `refresh_token` rotates the pair it
+    belongs to, so a refresh token is used once. The token names the principal; the
+    roles stay in the configuration, so no token carries a permission of its own.
+    """
+
+    body = await _body_object(request)
+    if isinstance(body, JSONResponse):
+        return body
+    credentials = request.app.state.credentials
+    if credentials is None:
+        return _unauthorized(
+            request, "This server configures no principals to issue a token for."
+        )
+    grant = body.get("grant_type")
+    if grant == "password":
+        username = body.get("username")
+        password = body.get("password")
+        if not isinstance(username, str):
+            return _field_error(
+                request, "username", 'the password grant needs a "username"'
+            )
+        if not isinstance(password, str):
+            return _field_error(
+                request, "password", 'the password grant needs a "password"'
+            )
+        principal = credentials.authenticated(username, password)
+    elif grant == "api_key":
+        presented = body.get("api_key")
+        if not isinstance(presented, str):
+            return _field_error(request, "api_key", 'the api_key grant needs an "api_key"')
+        principal = credentials.principal(None, presented) or credentials.identified(
+            _api_keys(request).principal(presented)
+        )
+    elif grant == "refresh_token":
+        presented = body.get("refresh_token")
+        if not isinstance(presented, str):
+            return _field_error(
+                request,
+                "refresh_token",
+                'the refresh_token grant needs a "refresh_token"',
+            )
+        rotated = _tokens(request).rotate(presented)
+        if rotated is None:
+            return _unauthorized(
+                request, "The refresh token names no token this server holds."
+            )
+        return _token_response(rotated)
+    else:
+        return _field_error(
+            request, "grant_type", "must be one of: password, api_key, refresh_token"
+        )
+    if principal is None:
+        return _unauthorized(
+            request, "The presented credentials name no principal this server holds."
+        )
+    return _token_response(_tokens(request).issue(principal.id))
+
+
+@router.get("/auth/me")
+def read_current_user(request: Request) -> Any:
+    """API §4.5: the principal this request authenticated as."""
+
+    principal = _current_principal(request)
+    if principal is None:
+        return _unauthorized(request, "This request authenticated no principal.")
+    return principal.resource()
+
+
+@router.get("/auth/api-keys")
+def list_api_keys(request: Request, response: Response) -> Any:
+    """API §4.4 and §6: the issued keys in the §6.2 envelope, never their secrets."""
+
+    administrator = _api_key_administrator(request)
+    if isinstance(administrator, JSONResponse):
+        return administrator
+    rows, pagination = _page(request, response, _api_keys(request).all())
+    return {
+        "object": "list",
+        "data": [key.resource() for key in rows],
+        "pagination": pagination,
+    }
+
+
+@router.post("/auth/api-keys")
+async def create_api_key(request: Request) -> Any:
+    """API §4.4: issue a key and answer it with the secret, which is returned once."""
+
+    administrator = _api_key_administrator(request)
+    if isinstance(administrator, JSONResponse):
+        return administrator
+    body = await _body_object(request)
+    if isinstance(body, JSONResponse):
+        return body
+    name = body.get("name")
+    if not isinstance(name, str) or not name:
+        return _field_error(request, "name", "must be a non-empty string")
+    key, secret = _api_keys(request).create(administrator.id, name)
+    return JSONResponse({**key.resource(), "secret": secret}, status_code=201)
+
+
+@router.delete("/auth/api-keys/{key_id}")
+def revoke_api_key(key_id: str, request: Request) -> Any:
+    """API §4.4: revoke a key, after which nothing authenticates with it."""
+
+    administrator = _api_key_administrator(request)
+    if isinstance(administrator, JSONResponse):
+        return administrator
+    if not _api_keys(request).revoke(key_id):
+        return _missing_resource(request, "API key", key_id)
+    return Response(status_code=204)
+
+
 @router.get("/info")
 def read_info(request: Request) -> dict[str, Any]:
     """API §8.1: server identity, API version, supported specification versions and capabilities."""
@@ -1525,6 +1720,8 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     app.state.printers = catalogs.printers()
     app.state.idempotency = catalogs.idempotency()
     app.state.render_queue = queue
+    app.state.tokens = catalogs.tokens()
+    app.state.api_keys = catalogs.api_keys()
     app.include_router(router)
 
     # API §4.1 and §4.7: configured credentials gate every operation but §8.1's system
@@ -1536,10 +1733,7 @@ def create_app(database: str | Path | None = None) -> FastAPI:
         credentials = app.state.credentials
         if credentials is None or request.url.path in auth.PUBLIC_PATHS:
             return await call_next(request)
-        principal = credentials.principal(
-            request.headers.get(auth.BEARER_HEADER),
-            request.headers.get(auth.API_KEY_HEADER),
-        )
+        principal = _presented_principal(request, credentials)
         if principal is None:
             response = problems.problem_response(
                 request, 401, "The request carries no credentials this server accepts."
@@ -1552,6 +1746,7 @@ def create_app(database: str | Path | None = None) -> FastAPI:
                 403,
                 "The authenticated principal holds no role this operation accepts.",
             )
+        request.state.principal = principal
         return await call_next(request)
 
     @app.middleware("http")

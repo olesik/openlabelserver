@@ -61,6 +61,16 @@ COLUMNS = {
     "job_outputs": ["job_id", "content"],
     "printers": ["identifier", "name", "state", "created_at"],
     "idempotency": ["key", "fingerprint", "resource_id", "created_at"],
+    "tokens": ["token", "principal_id", "refresh_token", "expires_at", "created_at"],
+    "api_keys": [
+        "id",
+        "principal_id",
+        "name",
+        "prefix",
+        "secret_hash",
+        "created_at",
+        "last_used_at",
+    ],
 }
 
 # The templates table as the previous raw-SQL schema created it, so a database written

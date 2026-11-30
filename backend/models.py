@@ -110,6 +110,43 @@ class IdempotencyRecord(Base):
     created_at: Mapped[str] = mapped_column(String, nullable=False)
 
 
+class TokenRecord(Base):
+    """The `tokens` table: the access tokens API §4.3 issued (API §4.3).
+
+    A token is stored rather than signed, so a restart keeps the tokens a deployment
+    issued and revoking one is deleting its row; the principal it names is configured,
+    so the roles a token admits stay in the configuration. The refresh token is the
+    pair's second half and is single-use.
+    """
+
+    __tablename__ = "tokens"
+
+    token: Mapped[str] = mapped_column(String, primary_key=True)
+    principal_id: Mapped[str] = mapped_column(String, nullable=False)
+    refresh_token: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    expires_at: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class ApiKeyRecord(Base):
+    """The `api_keys` table: the keys API §4.4 issued, as their digest.
+
+    The raw key is the creation response's own and is never stored, so a row cannot
+    hand back a secret nobody was meant to read twice; the prefix is the part of the
+    key the listing shows to identify it.
+    """
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    principal_id: Mapped[str] = mapped_column(String, nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    prefix: Mapped[str] = mapped_column(String, nullable=False)
+    secret_hash: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+    last_used_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
 class PrintJobRecord(Base):
     """The `print_jobs` table: an accepted print submission and the status it reached.
 

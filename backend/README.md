@@ -25,18 +25,31 @@ capability until there is one. Authentication is off unless `OPENLABEL_AUTH`
 configures it (API §4.1).
 
 `OPENLABEL_AUTH` holds one JSON object — `{"principals": [{"id": …, "username": …,
-"roles": […], "bearer_token": …}]}` — and each principal carries the §4.5 identity,
-one or more of the §4.6 roles and at least one credential: a `bearer_token` for
-`Authorization: Bearer`, or an `api_key` for `X-API-Key` that must carry the §4.4
-`ols_` prefix. A request presenting both is decided by the Bearer token (§4.2); one
-presenting neither, or a credential no principal holds, is the §4.7 `401` with
+"roles": […], "bearer_token": …, "api_key": …, "password": …}]}` — and each principal
+carries the §4.5 identity, one or more of the §4.6 roles and at least one credential: a
+`bearer_token` for `Authorization: Bearer`, an `api_key` for `X-API-Key` that must carry
+the §4.4 `ols_` prefix, or a `password` for §4.3's password grant. A request presenting
+both headers is decided by the Bearer token (§4.2); one presenting neither, or a
+credential no principal holds, is the §4.7 `401` with
 `WWW-Authenticate: Bearer realm="OpenLabelServer"`. Every role reads and only `admin`
-writes, so a `viewer` or `operator` mutation is the §4.6 `403`; `GET /v1/health` and
-`GET /v1/info` answer without credentials, and `/v1/info` reports
-`capabilities.authentication` as the configuration decides. Token issuance (§4.3) and
-API-key management (§4.4) are not implemented, so a deployment presents the
-credentials it configured rather than issued ones; without the variable the service
-is the §4.1 implicit administrator and nothing changes for an existing deployment.
+writes, so a `viewer` or `operator` mutation is the §4.6 `403`; `GET /v1/health`,
+`GET /v1/info` and `POST /v1/auth/token` answer without credentials, and `/v1/info`
+reports `capabilities.authentication` as the configuration decides.
+
+§4.3's grants issue stored tokens rather than signed ones: `POST /v1/auth/token`
+exchanges a password, an API key — configured or issued — or a refresh token for an
+access token and a single-use refresh token, the pair lives in the `tokens` table, so a
+restart keeps it and rotation is deleting it, and the token names the configured
+principal whose roles therefore never leave the configuration. `GET /v1/auth/me`
+answers the §4.5 `User` the request authenticated as, with the moment the configuration
+the identity comes from was read as its `created_at`. §4.4's lifecycle is
+`/v1/auth/api-keys`: an administrator creates a key and is answered its secret once,
+lists the keys by `prefix` and `last_used_at`, and revokes one, after which nothing
+authenticates with it — the secret itself is stored as its digest, so no row can hand
+it back.
+
+Without the variable the service is the §4.1 implicit administrator, and §8.2's
+operations answer `401` rather than inventing an identity to issue credentials for.
 
 `POST /v1/templates/{template_id}/validate` validates a RenderSpec body against
 the published [schema](../specs/renderspec/schema.json) without loading or
@@ -246,7 +259,7 @@ configure the service:
 | Variable | Default | Meaning |
 |---|---|---|
 | `OPENLABEL_DATABASE` | process-local (`:memory:`) | the SQLite file the catalogs, assets and jobs live in |
-| `OPENLABEL_AUTH` | unset, so authentication is off (API §4.1) | the JSON principals `backend/auth.py` reads |
+| `OPENLABEL_AUTH` | unset, so authentication is off (API §4.1) | the JSON principals `backend/auth.py` reads; a principal's `password` is what §4.3's password grant checks |
 
 An unset variable and one set to an empty string mean the same thing — the default —
 because that is how Compose passes a variable a deployment leaves out. A variable
