@@ -37,6 +37,7 @@ PRINCIPALS = {
             "roles": ["admin"],
             "bearer_token": "admin-token",
             "api_key": "ols_admin_key",
+            "password": "admin-secret",
         },
         {
             "id": "usr_operator",
@@ -172,7 +173,7 @@ def test_an_administrator_may_write(authenticated: TestClient) -> None:
 
 def test_configuration_rejects_a_principal_without_credentials() -> None:
     config = {"principals": [{"id": "usr", "username": "usr", "roles": ["viewer"]}]}
-    with pytest.raises(ValueError, match='needs a "bearer_token" or an "api_key"'):
+    with pytest.raises(ValueError, match='needs a "bearer_token", an "api_key" or a "password"'):
         auth.Credentials.from_config(config)
 
 
@@ -211,3 +212,173 @@ def test_a_malformed_configuration_stops_the_application(monkeypatch: pytest.Mon
     monkeypatch.setenv(auth.AUTH_ENV, "not json")
     with pytest.raises(ValueError, match="not valid JSON"):
         main.create_app()
+
+
+# API §4.3 and §4.4: the credentials a server issues, and the operations §8.2 publishes.
+ADMIN = {"Authorization": "Bearer admin-token"}
+VIEWER = {"Authorization": "Bearer viewer-token"}
+
+
+def _grant(client: TestClient, **body: object) -> dict:
+    """The `TokenResponse` one grant answers, asserted to be a `200`."""
+
+    response = client.post("/v1/auth/token", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_the_password_grant_issues_a_token_that_authenticates(
+    authenticated: TestClient,
+) -> None:
+    body = _grant(
+        authenticated, grant_type="password", username="admin", password="admin-secret"
+    )
+
+    assert body["token_type"] == "Bearer"
+    assert body["expires_in"] == 3600
+    assert body["refresh_token"].startswith("rt_")
+    # The token names the configured principal, so the administrator role comes with it.
+    created = authenticated.post(
+        "/v1/templates",
+        json=_render_document("issued-token-template"),
+        headers={"Authorization": f"Bearer {body['access_token']}"},
+    )
+    assert created.status_code == 201
+
+
+def test_the_api_key_grant_exchanges_an_issued_key(authenticated: TestClient) -> None:
+    created = authenticated.post(
+        "/v1/auth/api-keys", json={"name": "grant"}, headers=ADMIN
+    ).json()
+
+    body = _grant(authenticated, grant_type="api_key", api_key=created["secret"])
+
+    read = authenticated.get(
+        "/v1/templates", headers={"Authorization": f"Bearer {body['access_token']}"}
+    )
+    assert read.status_code == 200
+
+
+def test_a_wrong_password_is_the_unauthorized_challenge(authenticated: TestClient) -> None:
+    response = authenticated.post(
+        "/v1/auth/token",
+        json={"grant_type": "password", "username": "admin", "password": "wrong"},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["content-type"] == PROBLEM
+    assert response.headers["www-authenticate"] == CHALLENGE
+    assert response.json()["type"] == UNAUTHORIZED
+
+
+def test_an_unknown_grant_is_a_validation_error(authenticated: TestClient) -> None:
+    response = authenticated.post("/v1/auth/token", json={"grant_type": "bogus"})
+
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["field"] == "grant_type"
+
+
+def test_a_refresh_token_rotates_the_pair_once(authenticated: TestClient) -> None:
+    first = _grant(
+        authenticated, grant_type="password", username="admin", password="admin-secret"
+    )
+
+    second = _grant(authenticated, grant_type="refresh_token", refresh_token=first["refresh_token"])
+
+    assert second["access_token"] != first["access_token"]
+    # The replaced pair stops working, so a refresh token is single-use.
+    replay = authenticated.post(
+        "/v1/auth/token",
+        json={"grant_type": "refresh_token", "refresh_token": first["refresh_token"]},
+    )
+    stale = authenticated.get(
+        "/v1/templates", headers={"Authorization": f"Bearer {first['access_token']}"}
+    )
+    assert replay.status_code == 401
+    assert stale.status_code == 401
+
+
+def test_an_expired_token_is_unauthorized(authenticated: TestClient) -> None:
+    expired = authenticated.app.state.tokens.issue("usr_admin", lifetime=-1)
+
+    response = authenticated.get(
+        "/v1/templates", headers={"Authorization": f"Bearer {expired.token}"}
+    )
+
+    assert response.status_code == 401
+
+
+def test_the_current_principal_is_the_authenticated_user(authenticated: TestClient) -> None:
+    body = authenticated.get("/v1/auth/me", headers=ADMIN).json()
+
+    assert body["id"] == "usr_admin"
+    assert body["object"] == "user"
+    assert body["username"] == "admin"
+    assert body["roles"] == ["admin"]
+    assert body["created_at"]
+
+
+def test_an_administrator_creates_lists_and_revokes_an_api_key(
+    authenticated: TestClient,
+) -> None:
+    created = authenticated.post("/v1/auth/api-keys", json={"name": "automation"}, headers=ADMIN)
+    key = created.json()
+
+    assert created.status_code == 201
+    assert key["object"] == "api_key"
+    assert key["id"].startswith("key_")
+    assert key["secret"].startswith("ols_")
+    assert key["prefix"] == key["secret"][:8]
+
+    listing = authenticated.get("/v1/auth/api-keys", headers=ADMIN).json()
+    assert [entry["id"] for entry in listing["data"]] == [key["id"]]
+    assert "secret" not in listing["data"][0]
+
+    # The issued key authenticates as the principal that created it, and the use is
+    # recorded on the one published member that is about a use.
+    assert (
+        authenticated.get("/v1/templates", headers={"X-API-Key": key["secret"]}).status_code
+        == 200
+    )
+    used = authenticated.get("/v1/auth/api-keys", headers=ADMIN).json()["data"][0]
+    assert used["last_used_at"]
+
+    assert (
+        authenticated.delete(f"/v1/auth/api-keys/{key['id']}", headers=ADMIN).status_code == 204
+    )
+    assert (
+        authenticated.get("/v1/templates", headers={"X-API-Key": key["secret"]}).status_code
+        == 401
+    )
+    assert (
+        authenticated.delete(f"/v1/auth/api-keys/{key['id']}", headers=ADMIN).status_code == 404
+    )
+
+
+def test_a_viewer_may_not_manage_api_keys(authenticated: TestClient) -> None:
+    assert authenticated.get("/v1/auth/api-keys", headers=VIEWER).status_code == 403
+    assert (
+        authenticated.post(
+            "/v1/auth/api-keys", json={"name": "nope"}, headers=VIEWER
+        ).status_code
+        == 403
+    )
+
+
+def test_the_auth_operations_are_unauthorized_without_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(auth.AUTH_ENV, raising=False)
+    client = TestClient(main.create_app())
+
+    token = client.post(
+        "/v1/auth/token", json={"grant_type": "password", "username": "a", "password": "b"}
+    )
+    current = client.get("/v1/auth/me")
+    keys = client.get("/v1/auth/api-keys")
+
+    assert token.status_code == 401
+    assert current.status_code == 401
+    assert keys.status_code == 401
+    assert current.headers["www-authenticate"] == CHALLENGE
+    assert keys.json()["type"] == UNAUTHORIZED
