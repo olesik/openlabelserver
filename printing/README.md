@@ -57,23 +57,32 @@ vendor SDK.
   is no `printing/main.py` for the printing image's `app` mode to start, and no CUPS
   or IPP client to call. Serving §8.9 from the backend instead would put Wave 5's
   CUPS protocol work in the wrong subsystem.
-- **Nothing in development or CI speaks IPP.** The Compose stack defines no CUPS
-  service: it passes an empty `CUPS_SERVER` and a spool volume, and the printing
-  image installs `cups-client` and `ipp-usb` — a client and a USB bridge, not a
-  daemon and not a queue. A Windows development host has no `cupsd` and nothing
-  listens on the standard local endpoint `127.0.0.1:631`, and the test jobs provision
-  no endpoint either: the specification job installs Ghostscript only, the Docker job
-  runs the stub printing image, and the determinism job runs `RO-111` and `DT` only.
-- **Without a queue there is nothing to verify.** An IPP client written now could be
-  exercised only against a responder written beside it, which shows the encoder
-  agrees with the decoder rather than that CUPS answered; the capabilities would be
-  invented rather than discovered, `AR-112`'s printer identifier would be
-  unobservable, and `GET /v1/printers` would be permanently empty or report fixtures.
+- **No CUPS server in development, and only a test peer in CI.** The
+  specification-test job installs `cupsd` and `ippeveprinter` and starts one
+  driverless queue, so the protocol has a real server to answer it. A Windows
+  development host still has none — no `cupsd`, and nothing listens on
+  `127.0.0.1:631` — while the Compose stack defines no CUPS service: it passes an
+  empty `CUPS_SERVER` and a spool volume, and the printing image installs
+  `cups-client` and `ipp-usb`, a client and a USB bridge rather than a daemon.
+- **The client and the capability mapping do not exist.** `printing/` holds
+  `calibration.py` only, so discovery has nothing to call; and the peer is a test
+  printer, so its media, resolution, colour and sides attributes are its own
+  defaults rather than a physical device's, which leaves the physical-printing
+  checks needing hardware even after `AR-112` and §8.9 are observable.
 
-Unblocking it needs a CUPS daemon with at least one queue where the tests run — the
-specification-test job can install and start one — then Wave 5's client and
-capability detection, then the backend routes. `CUPS_SERVER` already names the
-endpoint a deployment supplies, so the protocol work adds no configuration.
+With the peer in place, Wave 5's client and capability detection can be written and
+verified against a CUPS server rather than a responder written beside the tests, then
+the backend routes follow. `CUPS_SERVER` names the endpoint a deployment supplies, so
+the protocol work adds no configuration; the physical checks stay with a printer.
+
+## Testing against the peer
+
+The specification-test job starts `cupsd` and `ippeveprinter` (from `cups-ipp-utils`),
+creates one driverless queue named `ols-test` for `ipp://localhost:8631/ipp/print`, and
+exports `CUPS_SERVER=localhost:631`. [tests/test_printing_peer.py](../tests/test_printing_peer.py)
+asks that server for its queues; `OPENLABEL_CUPS_REQUIRED=1`, which the job sets, makes
+a missing peer a failure, and without it a host with no CUPS skips the tests and names
+why.
 
 ## Ownership
 

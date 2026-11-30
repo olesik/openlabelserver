@@ -32,6 +32,69 @@ jobs:
       - name: Install Ghostscript
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ghostscript
 
+      - name: Install CUPS and the IPP Everywhere printer
+        run: >-
+          sudo apt-get install -y --no-install-recommends
+          cups cups-client cups-ipp-utils
+
+      - name: Start a CUPS server with one IPP Everywhere queue
+        run: |
+          set -euo pipefail
+          spool="${RUNNER_TEMP}/ipp-spool"
+          mkdir -p "${spool}"
+          # `-r off` skips the DNS-SD advertisement, which asserts on a runner
+          # without Avahi; the queue names this printer directly instead.
+          nohup ippeveprinter -n localhost -p 8631 -r off -d "${spool}" \
+            -m "OLS Test Printer" "OLS Test Printer" \
+            >"${RUNNER_TEMP}/ippeveprinter.log" 2>&1 &
+          # The queue is built from the printer's IPP attributes, so the printer
+          # has to be answering before `lpadmin` asks it for them.
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 1 http://localhost:8631/ >/dev/null 2>&1; then
+              break
+            fi
+            if [[ "${attempt}" -eq 30 ]]; then
+              echo "ippeveprinter did not answer on localhost:8631" >&2
+              cat "${RUNNER_TEMP}/ippeveprinter.log" >&2 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          if ! lpstat -h localhost:631 -r >/dev/null 2>&1; then
+            sudo cupsd
+          fi
+          for attempt in $(seq 1 30); do
+            if lpstat -h localhost:631 -r >/dev/null 2>&1; then
+              break
+            fi
+            if [[ "${attempt}" -eq 30 ]]; then
+              echo "CUPS did not answer on localhost:631" >&2
+              cat "${RUNNER_TEMP}/ippeveprinter.log" >&2 || true
+              sudo tail -n 50 /var/log/cups/error_log >&2 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          # Adding a queue is an administrative operation, and a TCP client has no
+          # identity to authenticate. The local domain socket carries the caller's
+          # peer credentials, and root is in the SystemGroup CUPS ships.
+          socket=/run/cups/cups.sock
+          if [[ ! -S "${socket}" ]]; then
+            echo "CUPS did not create ${socket}" >&2
+            sudo tail -n 50 /var/log/cups/error_log >&2 || true
+            exit 1
+          fi
+          if ! sudo env CUPS_SERVER="${socket}" lpadmin -p ols-test -E \
+            -v ipp://localhost:8631/ipp/print -m everywhere; then
+            echo "the queue could not be created" >&2
+            cat "${RUNNER_TEMP}/ippeveprinter.log" >&2 || true
+            sudo tail -n 50 /var/log/cups/error_log >&2 || true
+            exit 1
+          fi
+          lpstat -h localhost:631 -v
+          echo "CUPS_SERVER=localhost:631" >>"${GITHUB_ENV}"
+          echo "OPENLABEL_CUPS_REQUIRED=1" >>"${GITHUB_ENV}"
+
       - name: Run test suite
         env:
           CONFORMANCE_REPORT: conformance-report.json
