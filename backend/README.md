@@ -263,6 +263,7 @@ configure the service:
 |---|---|---|
 | `OPENLABEL_DATABASE` | process-local (`:memory:`) | the SQLite file the catalogs, assets and jobs live in |
 | `OPENLABEL_AUTH` | unset, so authentication is off (API §4.1) | the JSON principals `backend/auth.py` reads; a principal's `password` is what §4.3's password grant checks |
+| `OLS_LOG_LEVEL` | `info` | the request log's threshold: `debug`, `info`, `warning`, `error` or `critical` |
 
 An unset variable and one set to an empty string mean the same thing — the default —
 because that is how Compose passes a variable a deployment leaves out. A variable
@@ -272,10 +273,21 @@ fault.
 
 The rest of the process configuration belongs to the entrypoint rather than the
 application: `scripts/entrypoints/backend.sh` takes `OLS_PORT` for the port uvicorn
-binds and `OLS_MODE` for stub or application, while `OLS_ENV` and `OLS_LOG_LEVEL` are
-the other services' to consume. The backend reads none of them, so it does not
-restate them and a setting with no consumer cannot drift into one that looks
-configured but is ignored.
+binds and `OLS_MODE` for stub or application, while `OLS_ENV` is the other services'
+to consume. The backend reads none of those, so it does not restate them and a setting
+with no consumer cannot drift into one that looks configured but is ignored.
+
+## Structured logging
+
+Every HTTP request writes one JSON object to stderr (`backend/logging.py`): the §8
+operation the request named — its published `operationId` and `summary`, declared on
+the route — with `method`, `path`, `status` and `duration_ms`, under `time`, `level`,
+`logger` and `message`. The status class selects the severity — `info` for a `2xx` or
+`3xx`, `warning` for a `4xx` and `error` for a `5xx` — and `OLS_LOG_LEVEL` sets the
+threshold the `openlabelserver.http` logger applies. A request the router never
+matched carries no operation, because §8 publishes none for it, though its path and
+outcome are still logged. The entrypoint runs uvicorn with `--no-access-log`, so the
+structured line is the only request record.
 
 ## Running locally
 

@@ -155,7 +155,7 @@ implemented, so only the finished ones are checked.
 
 ## Operations
 
-- [ ] Structured logging
+- [x] Structured logging: one JSON line per request carrying the §8 operation's published `operationId` and `summary` with the outcome's method, path, status and duration, written at `info`, `warning` or `error` by the status class and thresholded by the existing `OLS_LOG_LEVEL` (`backend/logging.py`, `tests/test_request_logging.py`)
 - [ ] Metrics
 - [x] `GET /v1/health` returning `200` with `status: "ok"` (`AP-103`)
 

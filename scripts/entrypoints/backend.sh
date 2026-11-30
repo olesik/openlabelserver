@@ -7,7 +7,9 @@ MODE="${OLS_MODE:-stub}"
 
 if [[ "${MODE}" == "app" ]]; then
   if [[ -f /app/backend/pyproject.toml || -f /app/backend/requirements.txt ]]; then
-    exec uvicorn backend.main:app --host 0.0.0.0 --port "${PORT}"
+    # The application writes one structured line per request (`backend/logging.py`),
+    # so uvicorn's own plain access log is turned off rather than doubled up.
+    exec uvicorn backend.main:app --host 0.0.0.0 --port "${PORT}" --no-access-log
   fi
 fi
 
