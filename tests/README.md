@@ -60,7 +60,8 @@ artifacts with Ghostscript, so the suite needs `gs` on `PATH` or
 work discovers printers from. The **Specification Tests** job installs `cupsd` and
 `ippeveprinter` (`cups-ipp-utils`), creates one driverless queue, and exports
 `CUPS_SERVER` and `OPENLABEL_CUPS_REQUIRED=1`, so a job that lost the peer fails;
-a development host without CUPS skips the two tests and names the reason.
+a development host without CUPS skips the tests that need the peer and names the
+reason.
 
 [test_printing_ipp.py](test_printing_ipp.py) pins the IPP codec without a server:
 the bytes a request starts with, the attributes a response decodes to, and the
@@ -68,7 +69,11 @@ messages the codec must reject.
 [test_printing_cups.py](test_printing_cups.py) asks that peer for its queues, for
 one queue's attributes and for its capabilities through `printing.cups`, and pins
 the §8.9 field mappings on any machine; its peer tests skip or fail the same way,
-under the same variable.
+under the same variable. [test_printing_discovery.py](test_printing_discovery.py) runs
+the pass that asks for every queue with its capabilities, and [test_printers.py](test_printers.py)
+the four §8.9 operations — reconcile, list, retrieve and capabilities — against a stub
+client everywhere and against that peer where it runs, including the `503` a server
+that cannot be asked earns.
 
 ## Status
 

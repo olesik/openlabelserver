@@ -115,13 +115,13 @@ every response and answers every error as an RFC 9457 `application/problem+json`
 document. Templates, stocks, calibration profiles and assets are stored in SQLite
 (`backend/storage.py`), and `OPENLABEL_AUTH` enables the Bearer-token and API-key
 credential layer (`backend/auth.py`) that issues the §4.3 tokens and §4.4 keys it is
-configured for; §8.9's printers resource waits for the Printing subsystem's discovery,
-and print jobs are accepted rather than printed. An item is checked once all of it is
-implemented, so only the finished ones are checked.
+configured for; §8.9's printers are the queues the Printing subsystem discovers over
+CUPS/IPP, and print jobs are accepted rather than printed. An item is checked once all
+of it is implemented, so only the finished ones are checked.
 
 ## Service (B1 — API)
 
-- [x] FastAPI application and `/v1` routing for the endpoints in API Section 8: every operation the section publishes is served except §8.9's printers resource (`GET /v1/printers`, `POST /v1/printers/discover`, `GET /v1/printers/{printer_id}` and `GET /v1/printers/{printer_id}/capabilities`), which waits for the CUPS/IPP discovery the Printing subsystem owns (Wave 5) and for a CUPS daemon or IPP printer to discover from, which neither development nor CI provides ([printing/README.md](printing/README.md) records both), and is the one set `tests/test_openapi_contract.py` still names as deferred
+- [x] FastAPI application and `/v1` routing for the endpoints in API Section 8: every operation the section publishes is served, including §8.9's printers resource (`GET /v1/printers`, `POST /v1/printers/discover`, `GET /v1/printers/{printer_id}` and `GET /v1/printers/{printer_id}/capabilities`), which reconciles the queues a CUPS server reports and the capabilities each publishes into the `printers` table and reads them back, so `tests/test_openapi_contract.py` defers no operation at all
 - [x] Request and response validation against the published OpenAPI contract (`tests/test_openapi_contract.py`: every served operation answers a status, media type and body the contract documents, and every published operation is served or named as deferred)
 - [x] RFC 9457 `application/problem+json` error model with the standard types (Section 5.2)
 - [x] Stateless `POST /v1/templates/{template_id}/validate` with the RFC-0001 `409` and the Section 5.3 `422` body, including its `errors` entries (`AP-104`, `AP-106`, `AQ-101`)
@@ -207,21 +207,24 @@ than rasterized or approximated.
 
 # Printing
 
-`printing/` implements the CalibrationSpec engine only: the Section 7 transform,
-the Section 8 profile selection with the RFC-0004 ambiguity error, and the
-Section 9.6 recommended-range warnings (`CP-CE`). Printer discovery, CUPS/IPP,
-queue management, job history and raw PostScript submission are not yet
-implemented, as [printing/README.md](printing/README.md) records.
+`printing/` implements the CalibrationSpec engine — the Section 7 transform, the
+Section 8 profile selection with the RFC-0004 ambiguity error, and the Section 9.6
+recommended-range warnings (`CP-CE`) — and the CUPS/IPP discovery §8.9's printers
+come from: `ipp.py` is the RFC 8010 codec, `cups.py` the client that maps a queue and
+its capabilities onto the published fields, and `discovery.py` the pass that asks for
+every queue with its capabilities. Queue management, job history and raw PostScript
+submission are not yet implemented, as [printing/README.md](printing/README.md)
+records.
 
-- [ ] Printer Discovery
-- [ ] IPP
-- [ ] CUPS
+- [x] Printer Discovery
+- [x] IPP
+- [x] CUPS
 - [ ] Queue Management
 - [ ] Job History
 - [x] Calibration profile engine (CalibrationSpec Section 7 transform, Section 8 selection, Section 9.6 ranges)
 - [ ] Applying a calibration profile to a print job (Section 9.4: after layout, before submission)
 - [ ] Raw PostScript
-- [ ] Printer Capability Detection
+- [x] Printer Capability Detection
 
 ---
 

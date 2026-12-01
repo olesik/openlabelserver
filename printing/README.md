@@ -75,13 +75,33 @@ dots-per-centimetre figure is neither that number nor a whole one. Omitted
 attributes leave their field empty, so a capability no printer claimed is
 `null` rather than a guess.
 
+## Reconciliation and the §8.9 routes
+
+[discovery.py](discovery.py) is the pass API §8.9's discovery operation runs: it asks
+the server for its queues once and then one capabilities question per queue, so a
+printer is recorded whole rather than in two walks that could disagree about which
+queues exist. A queue the listing reported and that then answers as absent is left
+out — the scheduler no longer has it, so there is no capabilities answer to record —
+and a server that cannot be reached, or that answers an IPP failure, is reported as
+an error rather than as an empty printer list.
+
+`backend/main.py` serves the four operations from this pass and the `printers` table
+(`backend/storage.py`). `POST /v1/printers/discover` reconciles every discovered queue
+in one transaction — recording a new one, rewriting one whose answer changed and
+removing one the server stopped reporting — and answers the published
+`PrinterDiscoveryResult`; `GET /v1/printers` lists the table in the §6.2 envelope,
+`GET /v1/printers/{printer_id}` answers the recorded printer and its `/capabilities`
+answers what that pass found, so reading a printer never depends on a CUPS server that
+is up. A refresh that finds nothing changed does not restamp `updated_at`, and a
+capability no printer reported is left out rather than answered `false`. CUPS reports
+make and model as one string, so the route publishes it as `model`: the schema has no
+combined field, and dividing the string into `make` and `model` would report a split
+no specification defines. The endpoint is the `CUPS_SERVER` the backend service's
+Compose file passes; a server nothing answers at, or one that answers an IPP failure,
+is the `503` the operation publishes.
+
 ## What remains
 
-- **The §8.9 routes.** `printing/` has no `printing/main.py` for the printing
-  image's `app` mode to start, and nothing reconciles a discovered queue into the
-  `printers` table `backend/storage.py` already has, so the four operations stay
-  deferred and print submission (§8.8) still answers `printer-not-found` for every
-  printer it is offered.
 - **A printer.** The specification-test job starts `cupsd` and `ippeveprinter`, so
   discovery is verified against a real CUPS server, but that peer is a test
   printer: its media, resolution, colour and sides attributes are its own defaults
@@ -102,7 +122,10 @@ why. [tests/test_printing_cups.py](../tests/test_printing_cups.py) asks the same
 through `CupsClient` — the listing, one queue's attributes, its capabilities, an
 unknown queue — and pins the §8.9 field mappings anywhere, while
 [tests/test_printing_ipp.py](../tests/test_printing_ipp.py) pins the codec's bytes
-without a server.
+without a server. [tests/test_printing_discovery.py](../tests/test_printing_discovery.py)
+runs the discovery pass and [tests/test_printers.py](../tests/test_printers.py) the four
+operations, against a stub client everywhere and against this peer where it runs, so
+the reconciliation is checked on a host with no CUPS as well as on one with a queue.
 
 ## Ownership
 

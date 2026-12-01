@@ -192,9 +192,8 @@ printer the job prints on, settles the calibration profile it will print with, a
 answers `202` with the job: an opaque `prt_` id, `object: "print_job"`, `status:
 "queued"`, `progress: 0`, the `printer_id`, the `copies` OpenAPI defaults to `1`, and
 the `calibration_id` it resolved. The printer has to be one discovery reported — the
-`printers` table, which §8.9's CUPS/IPP discovery will fill and which is empty until
-it runs, so a submission naming any printer is the §5.4 `422` `printer-not-found`
-until then. A named `calibration_id` is used exclusively (§9.4), and one no catalog
+`printers` table §8.9's `POST /v1/printers/discover` fills — so a submission naming a
+printer no pass recorded is the §5.4 `422` `printer-not-found`. A named `calibration_id` is used exclusively (§9.4), and one no catalog
 holds is a `422` on that field carrying no business code, because §5.4 names none;
 an omitted one lets CalibrationSpec Section 8 select over every stored profile, a tie
 `metadata.updated_at` cannot order is the §5.4 `422` `ambiguous-calibration-profile`
@@ -226,7 +225,9 @@ catalog row — `object` is derived, because the catalog is the resource type �
 asset row carries the metadata above with the file beside it. A render job row keeps
 the submission, the status it has reached, its progress and, once it fails, the §5.5
 error; a print job row keeps the same columns under §8.8's own lifecycle, and a
-`printers` row the identifier, name and state discovery reported.
+`printers` row what discovery reported: the identifier, name and state, the connection,
+the make-and-model string, the accepting flag and the capabilities as the
+`PrinterCapabilities` document.
 
 The conformance suite drives the application in-process: `AP-101` to `AP-106`, and
 `AR-101`, `AR-102`, `AR-103`, `AR-104`, `AR-105` and `AR-106` now that the catalogs
@@ -245,17 +246,17 @@ Every operation the service serves is held to the published contract
 (`tests/test_openapi_contract.py`): an answer must be a status, media type and body
 the operation documents, with the body validated against the OpenAPI document's own
 schema, and every operation the contract publishes must be served or named in the
-test as deferred to the subsystem that will serve it. The §8.9 printers resource is
-the only set named that way: `GET /v1/printers`, `POST /v1/printers/discover` and the
-retrieve and capabilities reads under them wait for the CUPS/IPP discovery the
-Printing subsystem owns — Wave 5's CUPS and IPP work, which does not exist yet — and
-for a CUPS daemon or IPP printer to discover from, which neither development nor CI
-provides ([printing/README.md](../printing/README.md) records both). The backend
-therefore serves every other operation §8 publishes. The check also holds the
-document to §5.2 — the operations that validate a body or a query parameter now
-publish the `400` they can answer, which the document left out — and the §6.2
-envelope of every collection is validated with the rest, because the published list
-schemas require it.
+test as deferred to the subsystem that will serve it. §8.9's printers were the last
+set named there and are now served, so nothing is deferred: `POST
+/v1/printers/discover` reconciles the queues a CUPS server reports and the capabilities
+each publishes into the `printers` table (`printing/discovery.py` is the pass, and the
+`CUPS_SERVER` the backend service is given names the server), `GET /v1/printers` lists
+the table in the §6.2 envelope, and `GET /v1/printers/{printer_id}` and its
+`/capabilities` answer the recorded printer and what that pass found. The check also
+holds the document to §5.2 — the operations that validate a body or a query parameter
+publish the `400` they can answer, which the document left out for the printers
+collection until it was served — and the §6.2 envelope of every collection is
+validated with the rest, because the published list schemas require it.
 
 The container healthcheck probes `GET /v1/health` in the `app` stage, while the
 stub stage keeps the unversioned `/health` its placeholder server answers.
@@ -263,7 +264,7 @@ stub stage keeps the unversioned `/health` its placeholder server answers.
 ## Configuration
 
 `backend/config.py` reads the environment once, when the application is built, and
-the application takes every setting from the `Settings` it returns. Two variables
+the application takes every setting from the `Settings` it returns. These variables
 configure the service:
 
 | Variable | Default | Meaning |
@@ -271,6 +272,7 @@ configure the service:
 | `OPENLABEL_DATABASE` | process-local (`:memory:`) | the SQLite file the catalogs, assets and jobs live in |
 | `OPENLABEL_AUTH` | unset, so authentication is off (API §4.1) | the JSON principals `backend/auth.py` reads; a principal's `password` is what §4.3's password grant checks |
 | `OLS_LOG_LEVEL` | `info` | the request log's threshold: `debug`, `info`, `warning`, `error` or `critical` |
+| `CUPS_SERVER` | `localhost:631` | the CUPS server §8.9's discovery asks for its queues (`printing/cups.py`); an IPP endpoint as `host[:port]`, read by the printing client rather than by `Settings` |
 
 An unset variable and one set to an empty string mean the same thing — the default —
 because that is how Compose passes a variable a deployment leaves out. A variable
