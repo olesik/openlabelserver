@@ -53,12 +53,30 @@ printer. `CUPS_SERVER` is the endpoint a deployment already supplies, so discove
 adds no setting of its own, and IPP over HTTP is spoken with the standard library:
 no CUPS binding and no vendor SDK.
 
+## Capabilities
+
+`CupsClient.get_capabilities` asks one queue the four attributes §8.9's
+`PrinterCapabilities` is read from and maps them the way the schema names them.
+`printer-resolution-supported` is `resolutions`, `color-supported` is
+`color_supported`, and `sides-supported` is `duplex_supported`: the flag answers
+whether any mode the printer reports is `two-sided`, so a printer that offers only
+`one-sided` answers `false` while one that omits the attribute answers nothing at
+all. `media-ready` is `media_sizes`, and a size is not a keyword alone: a PWG
+5101.1 name states the size it designates in its last field
+(`iso_a4_210x297mm`, `na_letter_8.5x11in`), so `width_mm` and `height_mm` are read
+from the name rather than from a table kept in step beside it, with an inches
+figure converted at 25.4 mm. A name that states no size is reported by name alone,
+because the schema's dimensions are optional and inventing them would be worse than
+omitting them.
+
+A value is only used when it is the attribute's own type, and a resolution is only
+reported when its units are dots per inch: the field is an integer dpi, and a
+dots-per-centimetre figure is neither that number nor a whole one. Omitted
+attributes leave their field empty, so a capability no printer claimed is
+`null` rather than a guess.
+
 ## What remains
 
-- **Capability detection.** §8.9's `PrinterCapabilities` maps `media-ready`,
-  `printer-resolution-supported`, `color-supported` and `sides-supported`, which
-  needs the media-size table the section's names imply. The codec already carries
-  the resolution and range values those attributes use.
 - **The §8.9 routes.** `printing/` has no `printing/main.py` for the printing
   image's `app` mode to start, and nothing reconciles a discovered queue into the
   `printers` table `backend/storage.py` already has, so the four operations stay
@@ -81,8 +99,8 @@ exports `CUPS_SERVER=localhost:631`. [tests/test_printing_peer.py](../tests/test
 asks that server for its queues; `OPENLABEL_CUPS_REQUIRED=1`, which the job sets, makes
 a missing peer a failure, and without it a host with no CUPS skips the tests and names
 why. [tests/test_printing_cups.py](../tests/test_printing_cups.py) asks the same server
-through `CupsClient` — the listing, one queue's attributes, an unknown queue — and pins
-the §8.9 field mapping anywhere, while
+through `CupsClient` — the listing, one queue's attributes, its capabilities, an
+unknown queue — and pins the §8.9 field mappings anywhere, while
 [tests/test_printing_ipp.py](../tests/test_printing_ipp.py) pins the codec's bytes
 without a server.
 

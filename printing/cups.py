@@ -15,6 +15,13 @@ so it is carried whole: dividing it into the API's `make` and `model` would be a
 split no specification authorizes, and the §8.9 route decides what to do with it.
 A queue found on a CUPS scheduler is `connection: cups`.
 
+API §8.9's `PrinterCapabilities` is the same answer's other half, and it maps as
+literally: `printer-resolution-supported` is `resolutions`, `color-supported` is
+`color_supported`, and `sides-supported` says whether any mode is two-sided, which
+is what `duplex_supported` publishes. `media-ready` is `media_sizes`, whose
+millimetre dimensions a PWG 5101.1 media name states itself (`iso_a4_210x297mm`),
+so the size is read from the name instead of a table kept beside it.
+
 IPP over HTTP (RFC 8010, RFC 8011) is the protocol, spoken with the standard
 library, so there is no CUPS binding and no vendor SDK (AGENTS.md).
 """
@@ -47,7 +54,15 @@ REQUESTED_ATTRIBUTES = (
     "printer-make-and-model",
     "printer-state",
     "printer-is-accepting-jobs",
-    "printer-uri-supported",
+)
+
+# The attributes §8.9's `PrinterCapabilities` is read from, asked for on their own
+# so one request answers the capability set and nothing beside it.
+CAPABILITY_ATTRIBUTES = (
+    "media-ready",
+    "printer-resolution-supported",
+    "color-supported",
+    "sides-supported",
 )
 
 # §8.9 publishes the state vocabulary; IPP numbers the same three states.
@@ -55,6 +70,18 @@ STATES = {3: "idle", 4: "processing", 5: "stopped"}
 
 # The `Printer` schema's pattern for `identifier`.
 IDENTIFIER_PATTERN = re.compile(r"^[a-zA-Z0-9_.:-]+$")
+
+# §8.9 publishes a media size in millimetres, and a PWG 5101.1 keyword states the
+# size it designates in its last field (`iso_a4_210x297mm`, `na_letter_8.5x11in`).
+# An inch is 25.4 mm by definition, so an inches figure converts without a choice.
+MEDIA_SIZE_PATTERN = re.compile(
+    r"^(?P<width>\d+(?:\.\d+)?)x(?P<height>\d+(?:\.\d+)?)(?P<unit>mm|in)$"
+)
+MILLIMETRES_PER_INCH = 25.4
+# RFC 8011 4.1.1 numbers a resolution's units: 3 is dots per inch, 4 dots per cm.
+RESOLUTION_UNIT_DPI = 3
+# The keyword prefix that tells a two-sided mode from a one-sided one.
+DUPLEX_KEYWORD = "two-sided"
 
 
 class CupsError(Exception):
@@ -89,6 +116,26 @@ class DiscoveredPrinter:
     is_accepting_jobs: bool | None = None
 
 
+@dataclass(frozen=True)
+class MediaSize:
+    """One `media-ready` keyword, and the size its name states when it states one."""
+
+    name: str
+    width_mm: float | None = None
+    height_mm: float | None = None
+
+
+@dataclass(frozen=True)
+class PrinterCapabilities:
+    """One queue's capabilities, in the fields API §8.9 publishes for them."""
+
+    printer_id: str
+    media_sizes: tuple[MediaSize, ...] = ()
+    resolutions: tuple[int, ...] = ()
+    color_supported: bool | None = None
+    duplex_supported: bool | None = None
+
+
 def printer_from_attributes(group: ipp.Group) -> DiscoveredPrinter | None:
     """Map one IPP printer group onto a queue, or `None` when it is not one.
 
@@ -110,6 +157,61 @@ def printer_from_attributes(group: ipp.Group) -> DiscoveredPrinter | None:
         state=STATES.get(group.get("printer-state"), "unknown"),
         make_and_model=make_and_model if isinstance(make_and_model, str) else None,
         is_accepting_jobs=accepting if isinstance(accepting, bool) else None,
+    )
+
+
+def media_size(name: str) -> MediaSize:
+    """One `media-ready` keyword: its name, and the size the name states.
+
+    A keyword that states no size is reported by name alone rather than given one
+    no specification published, so a printer's media is neither dropped nor
+    invented.
+    """
+
+    _, _, stated = name.rpartition("_")
+    match = MEDIA_SIZE_PATTERN.match(stated)
+    if match is None:
+        return MediaSize(name=name)
+    scale = MILLIMETRES_PER_INCH if match.group("unit") == "in" else 1.0
+    return MediaSize(
+        name=name,
+        width_mm=round(float(match.group("width")) * scale, 2),
+        height_mm=round(float(match.group("height")) * scale, 2),
+    )
+
+
+def capabilities_from_attributes(printer_id: str, group: ipp.Group) -> PrinterCapabilities:
+    """Map one IPP printer group onto the capabilities §8.9 publishes.
+
+    Each field is the standard attribute the schema names it after:
+    `printer-resolution-supported` is `resolutions`, `color-supported` is
+    `color_supported`, and any `two-sided` value of `sides-supported` is
+    `duplex_supported`. A value that is not the attribute's type, and an attribute
+    the printer omits, leave the field empty rather than decide what was meant;
+    one field is not one-to-one, because `media-ready` lists keywords whose names
+    carry the dimensions `media_sizes` publishes.
+    """
+
+    media = [value for value in group.all("media-ready") if isinstance(value, str)]
+    resolutions = [
+        value[0]
+        for value in group.all("printer-resolution-supported")
+        if isinstance(value, tuple)
+        and len(value) == 3
+        and value[2] == RESOLUTION_UNIT_DPI
+        and isinstance(value[0], int)
+    ]
+    color = group.get("color-supported")
+    sides = [value for value in group.all("sides-supported") if isinstance(value, str)]
+    duplex: bool | None = None
+    if sides:
+        duplex = any(side.startswith(DUPLEX_KEYWORD) for side in sides)
+    return PrinterCapabilities(
+        printer_id=printer_id,
+        media_sizes=tuple(media_size(name) for name in media),
+        resolutions=tuple(dict.fromkeys(resolutions)),
+        color_supported=color if isinstance(color, bool) else None,
+        duplex_supported=duplex,
     )
 
 
@@ -168,11 +270,31 @@ class CupsClient:
         group = message.group(ipp.GROUP_PRINTER)
         return None if group is None else printer_from_attributes(group)
 
+    def get_capabilities(self, identifier: str) -> PrinterCapabilities | None:
+        """The capabilities of the queue `identifier`, or `None` when there is none."""
+
+        message = self._request(
+            ipp.OPERATION_GET_PRINTER_ATTRIBUTES,
+            f"/printers/{identifier}",
+            (ipp.Attribute("printer-uri", ipp.VALUE_URI, (self._printer_uri(identifier),)),),
+            requested=CAPABILITY_ATTRIBUTES,
+        )
+        if message.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND:
+            return None
+        self._expect_ok(message, ipp.OPERATION_GET_PRINTER_ATTRIBUTES)
+        group = message.group(ipp.GROUP_PRINTER)
+        return None if group is None else capabilities_from_attributes(identifier, group)
+
     def _printer_uri(self, identifier: str) -> str:
         return f"ipp://{self._host}:{self._port}/printers/{identifier}"
 
     def _request(
-        self, operation_id: int, path: str, operation_attributes: tuple[ipp.Attribute, ...]
+        self,
+        operation_id: int,
+        path: str,
+        operation_attributes: tuple[ipp.Attribute, ...],
+        *,
+        requested: tuple[str, ...] = REQUESTED_ATTRIBUTES,
     ) -> ipp.Message:
         """Send one operation and decode the answer, whatever its status says."""
 
@@ -180,7 +302,7 @@ class CupsClient:
             ipp.Attribute("attributes-charset", ipp.VALUE_CHARSET, ("utf-8",)),
             ipp.Attribute("attributes-natural-language", ipp.VALUE_NATURAL_LANGUAGE, ("en",)),
             *operation_attributes,
-            ipp.Attribute("requested-attributes", ipp.VALUE_KEYWORD, REQUESTED_ATTRIBUTES),
+            ipp.Attribute("requested-attributes", ipp.VALUE_KEYWORD, requested),
         )
         payload = ipp.encode_request(
             operation_id, attributes, request_id=self._next_request_id()
