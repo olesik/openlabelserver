@@ -59,7 +59,17 @@ COLUMNS = {
         "completed_at",
     ],
     "job_outputs": ["job_id", "content"],
-    "printers": ["identifier", "name", "state", "created_at"],
+    "printers": [
+        "identifier",
+        "name",
+        "state",
+        "connection",
+        "make_and_model",
+        "is_accepting_jobs",
+        "capabilities",
+        "created_at",
+        "updated_at",
+    ],
     "idempotency": ["key", "fingerprint", "resource_id", "created_at"],
     "tokens": ["token", "principal_id", "refresh_token", "expires_at", "created_at"],
     "api_keys": [

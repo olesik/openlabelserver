@@ -78,6 +78,9 @@ python3 -m pytest -q tests/test_printing_ipp.py
 echo "==> Testing CUPS printer discovery and capabilities against the peer"
 python3 -m pytest -q -rs tests/test_printing_cups.py
 
+echo "==> Testing printer discovery reconciliation and the printers resource"
+python3 -m pytest -q -rs tests/test_printing_discovery.py tests/test_printers.py
+
 echo
 if [[ ${#skipped[@]} -gt 0 ]]; then
   echo "Test steps skipped because a tool is missing:" >&2

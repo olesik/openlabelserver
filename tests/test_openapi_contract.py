@@ -32,6 +32,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend import main  # noqa: E402
+from printing import cups  # noqa: E402
 
 # API §3.1 and §8: every path is served under the mandatory `/v1` prefix, while the
 # OpenAPI document's operation paths are relative to its `/v1` server.
@@ -43,23 +44,9 @@ VERSION_HEADER = "X-API-Version"
 
 # The operations the contract publishes that this service does not serve yet, each
 # with the reason it is not served. A newly published operation fails the surface test
-# until it is served or named here, so the gap cannot grow silently.
-
-# API §8.9: printers are the queues a CUPS/IPP server reports. The operations wait on
-# Printing's Wave 5 CUPS and IPP work, and on a CUPS daemon or IPP printer to discover
-# from: neither development nor CI provides one, so a client would be verified only
-# against a responder written beside it. printing/README.md records the blocker and
-# what a minimal implementation would be.
-PRINTER_DISCOVERY_BLOCKER = (
-    "Printing's CUPS/IPP work (Wave 5) is unimplemented and no CUPS daemon or IPP "
-    "printer is available to development or CI; see printing/README.md"
-)
-DEFERRED = {
-    ("GET", "/printers"): PRINTER_DISCOVERY_BLOCKER,
-    ("POST", "/printers/discover"): PRINTER_DISCOVERY_BLOCKER,
-    ("GET", "/printers/{printer_id}"): PRINTER_DISCOVERY_BLOCKER,
-    ("GET", "/printers/{printer_id}/capabilities"): PRINTER_DISCOVERY_BLOCKER,
-}
+# until it is served or named here, so the gap cannot grow silently; §8.9's printers
+# were the last set named and are served, so nothing is deferred now.
+DEFERRED: dict[tuple[str, str], str] = {}
 
 # API §8.6: a PNG signature and header, so the upload path moves bytes nothing has to
 # interpret. The contract only says the content is binary.
@@ -69,6 +56,7 @@ TEMPLATE_ID = "contract_template"
 STOCK_ID = "contract_stock"
 CALIBRATION_ID = "contract_calibration"
 PRINTER_ID = "contract_printer"
+DISCOVERED_PRINTER_ID = "contract_discovered"
 
 
 def _load(path: Path) -> Any:
@@ -96,6 +84,48 @@ REGISTRY = Registry(retrieve=_retrieve).with_resource(
 
 def _example(kind: str, name: str) -> dict[str, Any]:
     return _load(ROOT / "specs" / kind / "examples" / name)
+
+
+class _FixedCups:
+    """A CUPS client whose answer is fixed, so the walk needs no server (API §8.9)."""
+
+    def __init__(self, printer: cups.DiscoveredPrinter, capabilities: cups.PrinterCapabilities):
+        self._printer = printer
+        self._capabilities = capabilities
+
+    def get_printers(self) -> tuple[cups.DiscoveredPrinter, ...]:
+        return (self._printer,)
+
+    def get_capabilities(self, identifier: str) -> cups.PrinterCapabilities | None:
+        return self._capabilities if identifier == self._printer.identifier else None
+
+
+class _UnavailableCups:
+    """A CUPS server nothing answers at, which discovery reports as the §8.9 `503`."""
+
+    def get_printers(self) -> tuple[cups.DiscoveredPrinter, ...]:
+        raise cups.CupsUnavailable("no CUPS server answered at localhost:631: refused")
+
+
+def _contract_cups() -> _FixedCups:
+    """The queue a fixed CUPS answer reports, with the capabilities it publishes."""
+
+    printer = cups.DiscoveredPrinter(
+        identifier=DISCOVERED_PRINTER_ID,
+        name="Contract discovered printer",
+        connection="cups",
+        state="idle",
+        make_and_model="Contract Printer",
+        is_accepting_jobs=True,
+    )
+    capabilities = cups.PrinterCapabilities(
+        printer_id=DISCOVERED_PRINTER_ID,
+        media_sizes=(cups.media_size("na_letter_8.5x11in"),),
+        resolutions=(600,),
+        color_supported=False,
+        duplex_supported=True,
+    )
+    return _FixedCups(printer, capabilities)
 
 
 def _published() -> set[tuple[str, str]]:
@@ -385,6 +415,19 @@ def test_every_served_operation_answers_as_published() -> None:
     # AR-111: a repeated cancellation is not a server error; the contract publishes 409.
     call("DELETE", f"/v1/print-jobs/{print_job_id}")
 
+    # API §8.9: discovery reconciles the queues a CUPS server reports. A server is not
+    # guaranteed where the contract runs, so this walk answers with a fixed client; the
+    # printing tests ask the peer through the same operations.
+    call("GET", "/v1/printers")
+    client.app.state.cups = _contract_cups()
+    discovered = call("POST", "/v1/printers/discover")
+    assert discovered.json()["discovered"] == 1
+    call("GET", f"/v1/printers/{DISCOVERED_PRINTER_ID}")
+    call("GET", f"/v1/printers/{DISCOVERED_PRINTER_ID}/capabilities")
+    # A CUPS server that cannot be asked is the 503 the operation publishes.
+    client.app.state.cups = _UnavailableCups()
+    call("POST", "/v1/printers/discover")
+
     # The documented failures answer with the problem document the contract publishes.
     call("GET", "/v1/templates/contract_missing")
     call("POST", "/v1/templates", json={})
@@ -401,6 +444,9 @@ def test_every_served_operation_answers_as_published() -> None:
     call("GET", "/v1/print-jobs?status=bogus")
     call("GET", "/v1/print-jobs/prt_missing")
     call("POST", "/v1/print-jobs", json={"template_id": TEMPLATE_ID, "printer_id": "missing"})
+    call("GET", "/v1/printers?page=0")
+    call("GET", "/v1/printers/contract_missing")
+    call("GET", "/v1/printers/contract_missing/capabilities")
 
     call("DELETE", f"/v1/assets/{asset_id}")
     call("DELETE", f"/v1/calibrations/{CALIBRATION_ID}")
