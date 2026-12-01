@@ -29,6 +29,8 @@ services:
       OLS_SERVICE: backend
       OLS_RENDERER_URL: http://renderer:8001
       OLS_PRINTING_URL: http://printing:8002
+      # API §8.9's discovery asks this server for its queues (printing/cups.py).
+      CUPS_SERVER: ${CUPS_SERVER:-}
     ports:
       - "${OLS_BACKEND_PORT:-8000}:8000"
     depends_on:

@@ -15,7 +15,7 @@ the same four columns, which `CatalogRecord` declares once.
 
 from __future__ import annotations
 
-from sqlalchemy import Integer, LargeBinary, String, Text
+from sqlalchemy import Boolean, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -186,9 +186,11 @@ class PrinterRecord(Base):
     """The `printers` table: the printers the API treats as discovered (API §8.9).
 
     Discovery is the Printing subsystem's (CUPS/IPP), so this table is where a
-    discovered printer is recorded. Which printers are in it is what decides §5.4's
-    `printer-not-found`; the rest of the `Printer` resource arrives with the discovery
-    operation that serves it.
+    discovered printer and the capabilities it published are recorded. Which printers
+    are in it is what decides §5.4's `printer-not-found`; the columns beside the
+    identity carry what the `Printer` resource publishes, and `capabilities` is the
+    `PrinterCapabilities` document as the mapper produced it, kept as text so a row
+    reads back exactly as it was written.
     """
 
     __tablename__ = "printers"
@@ -196,4 +198,9 @@ class PrinterRecord(Base):
     identifier: Mapped[str] = mapped_column(String, primary_key=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
     state: Mapped[str] = mapped_column(String, nullable=False)
+    connection: Mapped[str | None] = mapped_column(String, nullable=True)
+    make_and_model: Mapped[str | None] = mapped_column(String, nullable=True)
+    is_accepting_jobs: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    capabilities: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(String, nullable=False)
+    updated_at: Mapped[str | None] = mapped_column(String, nullable=True)
