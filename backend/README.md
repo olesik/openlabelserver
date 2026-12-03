@@ -200,13 +200,14 @@ answers `202` with the job: an opaque `prt_` id, `object: "print_job"`, `status:
 "queued"`, `progress: 0`, the `printer_id`, the `copies` OpenAPI defaults to `1`, and
 the `calibration_id` it resolved. The printer has to be one discovery reported — the
 `printers` table §8.9's `POST /v1/printers/discover` fills — so a submission naming a
-printer no pass recorded is the §5.4 `422` `printer-not-found`. A named `calibration_id` is used exclusively (§9.4), and one no catalog
-holds is a `422` on that field carrying no business code, because §5.4 names none;
-an omitted one lets CalibrationSpec Section 8 select over every stored profile, a tie
-`metadata.updated_at` cannot order is the §5.4 `422` `ambiguous-calibration-profile`
-with the RFC-0004 `context` of `profiles` (the tied ids, ascending) and
-`precedence` — answered here rather than by an execution, because nothing runs jobs
-yet — and a selection that matches nothing is the identity transform, so the job
+printer no pass recorded is the §5.4 `422` `printer-not-found`. A named
+`calibration_id` is used exclusively (§9.4), and one no catalog holds is a `422` on that
+field carrying no business code, because §5.4 names none; an omitted one lets
+CalibrationSpec Section 8 select over every stored profile, a tie `metadata.updated_at`
+cannot order is the §5.4 `422` `ambiguous-calibration-profile` with the RFC-0004
+`context` of `profiles` (the tied ids, ascending) and `precedence` — settled at
+acceptance rather than by an execution, which only applies the profile the job
+recorded — and a selection that matches nothing is the identity transform, so the job
 records no profile. When an inline `document` or a stored `template_id` gives §9.2.2
 a document to build, the effective document is validated before acceptance: a failure
 of the translated `page` or `stock` is the §5.4 `422` `stock-translation-failed`,
