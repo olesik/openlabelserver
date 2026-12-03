@@ -92,6 +92,38 @@ at `y + 12.5` mm and centre line at `x + 20` mm must match the section, and
 `SS-116`, `SS-117`, `SS-120` and `CS-110` need an API server or a common rule, and
 are deferred with the profiles that own them.
 
+### Requirements that cannot be observed yet
+
+`AJ-103` asks for a StockSpec that is valid and still translates into an invalid
+RenderSpec. API §9.2.1 maps ten fields one for one, and the two schemas constrain
+every one of them identically: `page.width`, `page.height`, `stock.width`,
+`stock.height` and the two pitches are `exclusiveMinimum 0`, `rows` and `columns`
+are integers of at least `1`, and the two margins are `minimum 0`. StockSpec's own
+rules are stricter still, since a pitch is at least the label it repeats and the
+grid must fit inside the page. The translation copies values without transforming
+them, so every valid StockSpec translates into geometry RenderSpec accepts and no
+document a client can store reaches the code.
+
+The decision, recorded here rather than as an RFC or an issue: `AJ-103` is
+`not-tested`, which is the reason above, and stays open. An RFC would have to
+propose a specification change and there is none to propose — the requirement is
+vacuous under v1.0 rather than wrong, and a stock a client must be unable to
+express would add a failure mode instead of closing a gap. Nothing in this
+repository tracks open requirements as issues; [CHECKLIST.md](../../CHECKLIST.md)
+and this file are where `AJ-103` has been recorded. It becomes observable, and its
+fixture becomes a valid StockSpec, when a change makes the mapping lossy or the
+constraint sets diverge: a field §9.2.1 starts to compute rather than copy (a pitch
+derived from the page, a unit conversion), a newly mapped field whose RenderSpec
+constraint is stricter, or a relaxed StockSpec bound on a field RenderSpec still
+limits. That change arrives as an RFC against the specification that owns it, with
+the fixture in the same change.
+
+The code's answer — a `422` carrying `stock-translation-failed` — is exercised from
+a stock the catalog holds from before its documents were validated, which is catalog
+state no route can write. That pass is evidence about the response and not about
+`AJ-103`: it does not show a valid StockSpec reaching the code, and it is not
+counted as if it did.
+
 ## Layout
 
 ```text
@@ -198,6 +230,8 @@ not hold. The `CR-1` case exercises the same builder and validator.
   on its warnings, so a RECOMMENDED warning is asserted by accepting the
   document and naming its rule. A path must equal the diagnostic's path exactly,
   never appear in its message, so a location bug cannot hide behind the text.
+- A fixture that cannot be written through a resource is stored through the catalog
+  and says so in the case, as the `stock-translation-failed` fixture is.
 - `fixtures/renderspec/invalid/nonfinite_coordinate.json` intentionally contains
   a bare `NaN` token. Strict JSON cannot express a non-finite number, and the
   fixture exists to exercise `CN-101`; Python's `json` module accepts it.
