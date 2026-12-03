@@ -24,11 +24,10 @@ so the size is read from the name instead of a table kept beside it.
 
 API §8.8's print jobs go to one of those queues. `CupsClient.submit_job` sends a
 rendered document with the standard `Print-Job` operation, which carries the file in
-the message body after the attributes and answers the job the printer created, so the
-job record can name what the queue holds. The media type the protocol requires a
-client to state is the caller's to know: reading a document to guess one would be a
-guess. Nothing here renders a document, which is why a print job is submitted with
-bytes something else produced.
+the message body after the attributes; the answer says whether the scheduler took it,
+which is all the published `PrintJob` can hold, so the job id it names is not read
+back. The media type the protocol requires a client to state is the caller's to know:
+reading a document to guess one would be a guess, and nothing here renders one.
 
 IPP over HTTP (RFC 8010, RFC 8011) is the protocol, spoken with the standard
 library, so there is no CUPS binding and no vendor SDK (AGENTS.md).
@@ -223,66 +222,6 @@ def capabilities_from_attributes(printer_id: str, group: ipp.Group) -> PrinterCa
     )
 
 
-@dataclass(frozen=True)
-class SubmittedJob:
-    """The job a printer accepted, as its `Print-Job` answer names it."""
-
-    job_id: int
-    uri: str | None = None
-
-
-def print_job_request(
-    printer_uri: str,
-    document: bytes,
-    *,
-    document_format: str,
-    job_name: str | None = None,
-    copies: int | None = None,
-    request_id: int = 1,
-) -> bytes:
-    """One `Print-Job` request: the operation's attributes, then the document.
-
-    RFC 8011 4.2.1 requires the client to name the media type of the bytes it
-    sends, so `document_format` is required here rather than guessed from the
-    document; `job-name` and `copies` are sent only when the caller has one to
-    state. The document travels after the end-of-attributes tag, which is what
-    makes one message a request together with its file.
-    """
-
-    attributes = [
-        ipp.Attribute("attributes-charset", ipp.VALUE_CHARSET, ("utf-8",)),
-        ipp.Attribute("attributes-natural-language", ipp.VALUE_NATURAL_LANGUAGE, ("en",)),
-        ipp.Attribute("printer-uri", ipp.VALUE_URI, (printer_uri,)),
-    ]
-    if job_name is not None:
-        attributes.append(ipp.Attribute("job-name", ipp.VALUE_NAME, (job_name,)))
-    attributes.append(
-        ipp.Attribute("document-format", ipp.VALUE_MIME_MEDIA_TYPE, (document_format,))
-    )
-    if copies is not None:
-        attributes.append(ipp.Attribute("copies", ipp.VALUE_INTEGER, (copies,)))
-    return ipp.encode_request(
-        ipp.OPERATION_PRINT_JOB, attributes, request_id=request_id, data=document
-    )
-
-
-def submitted_job(message: ipp.Message) -> SubmittedJob:
-    """The job a successful `Print-Job` answer names.
-
-    A printer that answers success without naming the job has accepted something
-    this client cannot refer to again, so that is reported rather than treated as
-    a submission that worked; the URI is optional because the id is what a record
-    keeps.
-    """
-
-    group = message.group(ipp.GROUP_JOB)
-    job_id = None if group is None else group.get("job-id")
-    if not isinstance(job_id, int):
-        raise CupsError("the printer accepted the document without naming the job")
-    uri = group.get("job-uri") if group is not None else None
-    return SubmittedJob(job_id=job_id, uri=uri if isinstance(uri, str) else None)
-
-
 class CupsClient:
     """The CUPS server `CUPS_SERVER` names, asked for its queues over IPP.
 
@@ -359,31 +298,32 @@ class CupsClient:
         document: bytes,
         *,
         document_format: str,
-        job_name: str | None = None,
         copies: int | None = None,
-    ) -> SubmittedJob | None:
-        """Print `document` on the queue `identifier`, or `None` when there is none.
+    ) -> None:
+        """Submit `document` to the queue `identifier`, raising when it is refused.
 
-        The answer is the job the printer created, so the caller can record what
-        the queue holds and ask about it later. `document_format` is the media type
-        of the bytes, which RFC 8011 4.2.1 requires the client to state; a printer
-        that has the queue and refuses the format answers an IPP status this method
-        reports, because that is a failed submission rather than an absent printer.
+        `document_format` is the media type of the bytes, which RFC 8011 4.2.1
+        requires the client to state, and `copies` is sent only when the caller has
+        one to state. Success means the scheduler took the job for the queue, and
+        nothing is read back from it: §8.8's `PrintJob` publishes no field for the
+        printer's job id, so a queue the server no longer has and a document it
+        refuses are both the IPP status `CupsStatusError` carries.
         """
 
-        payload = print_job_request(
-            self._printer_uri(identifier),
-            document,
-            document_format=document_format,
-            job_name=job_name,
-            copies=copies,
-            request_id=self._next_request_id(),
+        attributes = [
+            ipp.Attribute("printer-uri", ipp.VALUE_URI, (self._printer_uri(identifier),)),
+            ipp.Attribute("document-format", ipp.VALUE_MIME_MEDIA_TYPE, (document_format,)),
+        ]
+        if copies is not None:
+            attributes.append(ipp.Attribute("copies", ipp.VALUE_INTEGER, (copies,)))
+        message = self._request(
+            ipp.OPERATION_PRINT_JOB,
+            f"/printers/{identifier}",
+            tuple(attributes),
+            requested=(),
+            data=document,
         )
-        message = self._send(f"/printers/{identifier}", payload)
-        if message.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND:
-            return None
         self._expect_ok(message, ipp.OPERATION_PRINT_JOB)
-        return submitted_job(message)
 
     def _printer_uri(self, identifier: str) -> str:
         return f"ipp://{self._host}:{self._port}/printers/{identifier}"
@@ -395,17 +335,26 @@ class CupsClient:
         operation_attributes: tuple[ipp.Attribute, ...],
         *,
         requested: tuple[str, ...] = REQUESTED_ATTRIBUTES,
+        data: bytes = b"",
     ) -> ipp.Message:
-        """Send one operation and decode the answer, whatever its status says."""
+        """Send one operation and decode the answer, whatever its status says.
 
-        attributes = (
+        `requested` names the attributes the answer should describe; an operation
+        that creates something names none, so `()` leaves the attribute out rather
+        than asking a job creation for a printer listing.
+        """
+
+        attributes = [
             ipp.Attribute("attributes-charset", ipp.VALUE_CHARSET, ("utf-8",)),
             ipp.Attribute("attributes-natural-language", ipp.VALUE_NATURAL_LANGUAGE, ("en",)),
             *operation_attributes,
-            ipp.Attribute("requested-attributes", ipp.VALUE_KEYWORD, requested),
-        )
+        ]
+        if requested:
+            attributes.append(
+                ipp.Attribute("requested-attributes", ipp.VALUE_KEYWORD, requested)
+            )
         payload = ipp.encode_request(
-            operation_id, attributes, request_id=self._next_request_id()
+            operation_id, attributes, request_id=self._next_request_id(), data=data
         )
         return self._send(path, payload)
 
