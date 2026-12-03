@@ -180,6 +180,16 @@ def test_a_label_transform_is_read_in_each_cells_own_frame() -> None:
     assert b"5 5 40 20 re W n" in shifted
 
 
+def test_a_transform_moves_an_assets_clip_with_the_artwork_it_bounds() -> None:
+    content = _content(output.artifact(svg_spec(), transform=(1.0, 0.0, 0.0, 1.0, 5.0, 7.0)))
+
+    # The SVG viewport is the artwork's own bound, so the map places it too: the box moved
+    # by the offset rather than staying where layout left the artwork's old position.
+    assert b"4 4 m" not in content
+    assert b"9 11 m" in content
+    assert b"49 27 l" in content
+
+
 def test_a_transform_keeps_renders_byte_identical_between_runs() -> None:
     spec = document([rect("probe", x=10.0, y=12.0, fill_color="#000000")])
     transform = (1.01, 0.0, 0.0, 1.0, -2.0, 0.5)

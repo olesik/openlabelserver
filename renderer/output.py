@@ -852,6 +852,24 @@ def display_pages(
     return tuple(pages)
 
 
+def _placed(op: Op, matrix: Affine) -> Op:
+    """One operation with `matrix` composed into it, and its own clip moved with it.
+
+    A `Fill`/`Stroke` clip is a page-space polygon that bounds the artwork itself —
+    an SVG asset's viewport — so it is part of what is placed and has to travel with
+    the matrix. The body's clip is the label cell instead, and that is the media's
+    region rather than the artwork's, so it stays where layout put it.
+    """
+
+    if isinstance(op, (Fill, Stroke)) and op.clip:
+        return replace(
+            op,
+            matrix=matrix @ op.matrix,
+            clip=tuple(matrix.apply(point) for point in op.clip),
+        )
+    return replace(op, matrix=matrix @ op.matrix)
+
+
 def _transformed(
     pages: Sequence[Page], matrix: Affine, *, per_label: bool = False
 ) -> tuple[Page, ...]:
@@ -874,10 +892,7 @@ def _transformed(
                 origin = Affine.translation(body.clip.x, body.clip.y)
                 local = origin @ matrix @ Affine.translation(-body.clip.x, -body.clip.y)
             bodies.append(
-                Body(
-                    clip=body.clip,
-                    ops=tuple(replace(op, matrix=local @ op.matrix) for op in body.ops),
-                )
+                Body(clip=body.clip, ops=tuple(_placed(op, local) for op in body.ops))
             )
         placed.append(Page(box=page.box, bodies=tuple(bodies)))
     return tuple(placed)
