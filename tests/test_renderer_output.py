@@ -142,6 +142,54 @@ def test_stock_grid_paints_one_body_at_each_record_frame() -> None:
     assert page.bodies[1].ops[0].matrix.f == 5.0
 
 
+def test_a_transform_is_composed_after_layout_and_before_emission() -> None:
+    spec = document(
+        [rect("probe", x=10.0, y=12.0, fill_color="#000000")],
+        output={"compress": False},
+    )
+
+    plain = output.artifact(spec)
+    moved = output.artifact(spec, transform=(1.0, 0.0, 0.0, 1.0, 5.0, 7.0))
+
+    # Layout did not move: the shape keeps its own millimetres, and the map is composed
+    # into the matrix the writer emits, so both backends carry the calibrated place.
+    assert b"1 0 0 1 10 12 cm" in plain
+    assert b"1 0 0 1 15 19 cm" in moved
+    assert b"1 0 0 1 10 12 cm" not in moved
+    assert b"[1 0 0 1 15 19] concat" in output.artifact(
+        spec, format="postscript", transform=(1.0, 0.0, 0.0, 1.0, 5.0, 7.0)
+    )
+
+
+def test_a_label_transform_is_read_in_each_cells_own_frame() -> None:
+    spec = document(
+        [rect("probe", x=2.0, y=3.0, fill_color="#000000")],
+        width=100.0,
+        height=60.0,
+        stock=stock(),
+        output={"compress": False},
+        data=[{"n": 1}, {"n": 2}],
+    )
+
+    shifted = output.artifact(spec, transform=(1.0, 0.0, 0.0, 1.0, 1.5, 2.5), per_label=True)
+
+    # The same local offset lands twice, once per cell, and the cell that clips the ink
+    # stays where the sheet puts it rather than moving with the artwork.
+    assert b"1 0 0 1 8.5 10.5 cm" in shifted
+    assert b"1 0 0 1 53.5 10.5 cm" in shifted
+    assert b"5 5 40 20 re W n" in shifted
+
+
+def test_a_transform_keeps_renders_byte_identical_between_runs() -> None:
+    spec = document([rect("probe", x=10.0, y=12.0, fill_color="#000000")])
+    transform = (1.01, 0.0, 0.0, 1.0, -2.0, 0.5)
+
+    assert output.artifact(spec, transform=transform) == output.artifact(
+        spec, transform=transform
+    )
+    assert output.artifact(spec, transform=transform) != output.artifact(spec)
+
+
 def test_more_records_than_frames_adds_a_page() -> None:
     spec = document(
         [rect("probe", fill_color="#000000")],

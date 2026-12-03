@@ -50,6 +50,9 @@ AMBIGUOUS_PROFILES = ("warehouse-zebra-skew", "warehouse-zebra-offset")
 @pytest.fixture()
 def client() -> Iterator[TestClient]:
     with TestClient(main.create_app()) as test_client:
+        # These tests are about submission: the print queue is stopped so a job holds
+        # the status the submission left it in.
+        test_client.app.state.print_queue.stop()
         test_client.app.state.printers.insert(PRINTER_ID, "Zebra ZT410", "idle")
         yield test_client
 
@@ -279,6 +282,9 @@ def test_print_job_copies_must_be_a_positive_integer(client: TestClient) -> None
 def test_print_jobs_are_listed_newest_first_and_filtered_by_status() -> None:
     app = main.create_app()
     with TestClient(app) as client:
+        # The statuses this test builds are its own: the queue would otherwise reach
+        # `printing` first and answer the transitions it is about to make.
+        app.state.print_queue.stop()
         app.state.printers.insert(PRINTER_ID, "Zebra ZT410", "idle")
         first = _submit(client).json()
         second = _submit(client).json()
