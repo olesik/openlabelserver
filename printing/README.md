@@ -105,19 +105,19 @@ is the `503` the operation publishes.
 `CupsClient.submit_job` submits a rendered document to a discovered queue with the
 standard `Print-Job` operation (RFC 8011 4.2.1). The document travels in the message
 body after the end-of-attributes tag, so one request is the operation together with its
-file; `printer-uri` names the queue the way discovery does, and `job-name` and `copies`
-are sent only when the caller has one to state, because an omitted one is the printer's
-own default. `document-format` is required: the protocol requires the client to state
-the media type of the bytes it sends, and this module does not read a document to guess
-one. The answer is a `SubmittedJob` — the `job-id` the printer assigned and its
-`job-uri` when the answer carries one — so a job record can name what the queue holds.
-A queue the server no longer has is the same `404` answer `get_printer` gives, while a
-printer that has the queue and refuses the job answers an IPP status `CupsStatusError`
-carries: a failed submission, not a missing printer.
+file; `printer-uri` names the queue the way discovery does, and `copies` is sent only
+when the caller has one to state, because an omitted one is the printer's own default.
+`document-format` is required: the protocol requires the client to state the media type
+of the bytes it sends, and this module does not read a document to guess one. Success
+means the scheduler took the job for the queue, and nothing is read back from it —
+§8.8's `PrintJob` publishes no field for the printer's job id, so the answer's job group
+is not kept, and a queue the server no longer has is the same refusal as a document the
+printer rejects, an IPP status `CupsStatusError` carries.
 
-`print_job_request` in [cups.py](cups.py) builds those bytes on its own, so the
-encoding is checked without a server; the specification-test job submits a document to
-its `ols-test` queue, so a real scheduler accepting and naming the job is verified too.
+The specification-test job submits a document to its `ols-test` queue, so a real
+scheduler accepting a job is verified there; the bytes and the `copies` omission are
+pinned on any machine by a client whose transport records the request instead of
+posting it.
 
 ## What remains
 
