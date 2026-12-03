@@ -320,6 +320,10 @@ class PrintQueue(JobQueue):
     def _printable(self, request: dict[str, Any]) -> tuple[bytes, str]:
         """The calibrated document this job submits, and the media type it is.
 
+        The format is the effective document's own `output`, because §8.8's submission
+        publishes no `output` option to name one with — the render queue reads the
+        submission's, and this is the one place the two paths differ on purpose.
+
         The calibration profile is the one the submission settled, applied as
         CalibrationSpec Section 7 states: after layout resolution and before emission,
         with its `scope` deciding whether the transform is read against the page or
