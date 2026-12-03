@@ -123,11 +123,7 @@ def test_info_reports_the_published_versions(client: TestClient) -> None:
     assert isinstance(body["server_version"], str) and body["server_version"]
     # The service offers no rendering, printing or authentication, so it must not
     # report a capability it cannot honour.
-    assert body["capabilities"] == {
-        "rendering": ["pdf", "postscript"],
-        "printing": True,
-        "authentication": False,
-    }
+    assert body["capabilities"] == {"rendering": [], "printing": False, "authentication": False}
     _validator("InfoResponse").validate(body)
 
 

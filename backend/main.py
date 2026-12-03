@@ -270,12 +270,12 @@ def read_info(request: Request) -> dict[str, Any]:
         "server_version": "0.1.0",
         # API Spec §3.3: the domain document versions this server accepts.
         "specifications": {"renderspec": "1.0", "stockspec": "1.0", "calibrationspec": "1.0"},
-        # API Spec §8.1: each capability is claimed because it is there — both output
-        # formats render, the print queue submits to a printer, and the §4.2 credential
-        # layer runs only when it is configured.
+        # API Spec §8.1: no render pipeline or printing exists yet, and the §4.2
+        # credential layer runs only when it is configured; each is claimed when it is
+        # there.
         "capabilities": {
-            "rendering": ["pdf", "postscript"],
-            "printing": True,
+            "rendering": [],
+            "printing": False,
             "authentication": request.app.state.credentials is not None,
         },
     }

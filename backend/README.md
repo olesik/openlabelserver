@@ -20,9 +20,8 @@ errors as RFC 9457 `application/problem+json` problem documents
 store RenderSpec, StockSpec and CalibrationSpec documents in a SQLite database whose
 tables are the SQLAlchemy models `backend/models.py` declares (`backend/storage.py`),
 and uploaded files are stored in the same database; the render and print queues
-(`backend/execution.py`) execute the jobs this service accepts, and the info resource
-reports the rendering formats and printing capability they provide. Authentication is
-off unless `OPENLABEL_AUTH` configures it (API §4.1).
+(`backend/execution.py`) execute the jobs this service accepts. Authentication is off
+unless `OPENLABEL_AUTH` configures it (API §4.1).
 
 `OPENLABEL_AUTH` holds one JSON object — `{"principals": [{"id": …, "username": …,
 "roles": […], "bearer_token": …, "api_key": …, "password": …}]}` — and each principal
