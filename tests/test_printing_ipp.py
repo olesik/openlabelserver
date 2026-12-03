@@ -14,6 +14,8 @@ import pytest
 
 from printing import ipp
 
+# Print-Job: the standard operation that creates a job from the document it carries.
+PRINT_JOB = 0x0002
 # Get-Printer-Attributes: the standard operation a single-printer request names.
 # Its number is pinned, because 0x0009 is Get-Job-Attributes and a server answers
 # that with "printer-uri but no job-id" instead of failing to route the operation.
@@ -68,6 +70,26 @@ def test_a_request_starts_with_its_version_operation_and_request_id() -> None:
     assert payload[8] == ipp.GROUP_OPERATION
     assert payload[-1] == ipp.END_OF_ATTRIBUTES
     assert ipp.OPERATION_GET_PRINTER_ATTRIBUTES == GET_PRINTER_ATTRIBUTES
+
+
+def test_print_job_is_numbered_first_and_carries_the_document_after_the_end_tag() -> None:
+    payload = ipp.encode_request(
+        ipp.OPERATION_PRINT_JOB,
+        [ipp.Attribute("document-format", ipp.VALUE_MIME_MEDIA_TYPE, ("application/pdf",))],
+        request_id=5,
+        data=b"%PDF-1.4",
+    )
+
+    # RFC 8011 4.2.1 numbers Print-Job 0x0002 and puts the file after the
+    # end-of-attributes tag, so one message is a request together with its document.
+    assert ipp.OPERATION_PRINT_JOB == PRINT_JOB
+    assert payload[2:4] == b"\x00\x02"
+    message = ipp.decode_message(payload)
+    assert message.status_code == PRINT_JOB
+    assert message.data == b"%PDF-1.4"
+    group = message.group(ipp.GROUP_OPERATION)
+    assert group is not None
+    assert group.get("document-format") == "application/pdf"
 
 
 def test_operation_attributes_round_trip_through_the_message() -> None:

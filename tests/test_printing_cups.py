@@ -1,16 +1,18 @@
-"""CUPS queue discovery against the peer, and the mappings its answers feed.
+"""CUPS queue discovery and submission against the peer, and what their answers mean.
 
 `printing.cups` asks the server `CUPS_SERVER` names for its queues, maps each onto
-API §8.9's `Printer` fields, and asks one queue for the capabilities
-`PrinterCapabilities` publishes. The **Specification Tests** job runs that server:
+API §8.9's `Printer` fields, asks one queue for the capabilities
+`PrinterCapabilities` publishes, and submits a document to it with the standard
+`Print-Job` operation (`submit_job`). The **Specification Tests** job runs that server:
 it starts `cupsd` with one driverless queue named `ols-test` and sets
 `OPENLABEL_CUPS_REQUIRED=1`, so these tests ask CUPS itself rather than a responder
 written beside them. A development host with no CUPS skips them and names why, the
 way [test_printing_peer.py](test_printing_peer.py) does.
 
-The mapping tests need no server: they feed the group a server sends to
-`printer_from_attributes` or `capabilities_from_attributes`, so what §8.9's fields
-mean is pinned on any machine.
+The mapping and request tests need no server: they feed the group a server sends to
+`printer_from_attributes` or `capabilities_from_attributes`, and `print_job_request`
+builds the bytes a submission sends, so what §8.9's fields mean and what a `Print-Job`
+carries are pinned on any machine. The peer is what says a job is accepted and named.
 """
 
 from __future__ import annotations
@@ -30,6 +32,12 @@ QUEUE = "ols-test"
 # The peer printer's make and model; `lpadmin -m everywhere` builds a driverless
 # queue from it and CUPS appends the driver it picked, so the queue reports more.
 MAKE_AND_MODEL = "OLS Test Printer"
+# What a submission sends: a media type the queue converts from, and a document
+# small enough to be one without being a page the peer printer has to render.
+DOCUMENT_FORMAT = "application/pdf"
+DOCUMENT = (
+    b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+)
 
 
 def _required() -> bool:
@@ -207,6 +215,84 @@ def test_a_queue_name_the_identifier_pattern_rejects_is_not_a_printer() -> None:
     assert cups.printer_from_attributes(_group(printer_info="unnamed")) is None
 
 
+def test_a_print_job_request_carries_the_document_after_the_end_tag() -> None:
+    payload = cups.print_job_request(
+        "ipp://localhost:631/printers/ols-test",
+        DOCUMENT,
+        document_format=DOCUMENT_FORMAT,
+        job_name="Label 42",
+        copies=2,
+        request_id=9,
+    )
+
+    message = ipp.decode_message(payload)
+
+    # RFC 8011 4.2.1: the media type is the client's to state, and the document
+    # follows the end-of-attributes tag rather than arriving as a second body.
+    assert message.code == ipp.OPERATION_PRINT_JOB
+    assert message.request_id == 9
+    group = message.group(ipp.GROUP_OPERATION)
+    assert group is not None
+    assert group.names() == (
+        "attributes-charset",
+        "attributes-natural-language",
+        "printer-uri",
+        "job-name",
+        "document-format",
+        "copies",
+    )
+    assert group.get("printer-uri") == "ipp://localhost:631/printers/ols-test"
+    assert group.get("job-name") == "Label 42"
+    assert group.get("document-format") == DOCUMENT_FORMAT
+    assert group.get("copies") == 2
+    assert message.data == DOCUMENT
+
+
+def test_a_submission_states_a_name_and_copies_only_when_it_has_them() -> None:
+    payload = cups.print_job_request(
+        "ipp://localhost:631/printers/ols-test", DOCUMENT, document_format=DOCUMENT_FORMAT
+    )
+
+    group = ipp.decode_message(payload).group(ipp.GROUP_OPERATION)
+
+    # A job the caller named nothing and asked for one copy of is the printer's
+    # default, so neither attribute is invented on the wire.
+    assert group is not None
+    assert group.names() == (
+        "attributes-charset",
+        "attributes-natural-language",
+        "printer-uri",
+        "document-format",
+    )
+
+
+def test_a_successful_answer_is_read_as_the_job_it_created() -> None:
+    message = ipp.decode_message(
+        ipp.encode_request(
+            ipp.STATUS_SUCCESSFUL_OK,
+            [
+                ipp.Attribute("job-id", ipp.VALUE_INTEGER, (7,)),
+                ipp.Attribute("job-uri", ipp.VALUE_URI, ("ipp://localhost:631/jobs/7",)),
+            ],
+            request_id=1,
+            group=ipp.GROUP_JOB,
+        )
+    )
+
+    assert cups.submitted_job(message) == cups.SubmittedJob(
+        job_id=7, uri="ipp://localhost:631/jobs/7"
+    )
+
+
+def test_an_answer_that_names_no_job_is_not_a_submission() -> None:
+    message = ipp.decode_message(ipp.encode_request(ipp.STATUS_SUCCESSFUL_OK, [], request_id=1))
+
+    # Nothing can be recorded or asked about, so a success without a job id is
+    # reported rather than read as a job that exists.
+    with pytest.raises(cups.CupsError, match="without naming the job"):
+        cups.submitted_job(message)
+
+
 def test_an_endpoint_with_no_server_is_reported_as_unavailable() -> None:
     # A closed loopback port: nothing answers, which is what discovery must say
     # rather than reporting an empty printer list.
@@ -292,3 +378,25 @@ def test_a_queue_the_server_does_not_have_has_no_capabilities(
     client: cups.CupsClient,
 ) -> None:
     assert client.get_capabilities("no-such-queue") is None
+
+
+def test_the_peer_queue_accepts_a_document_and_names_the_job(
+    client: cups.CupsClient,
+) -> None:
+    submitted = client.submit_job(
+        QUEUE, DOCUMENT, document_format=DOCUMENT_FORMAT, job_name="OLS submission"
+    )
+
+    # The scheduler creates the job and answers it, so the document reached the
+    # queue the peer printer is behind; the id is what a job record would keep.
+    assert submitted is not None
+    assert submitted.job_id > 0
+    assert submitted.uri is None or submitted.uri.startswith("ipp://"), submitted.uri
+
+
+def test_a_queue_the_server_does_not_have_accepts_no_document(
+    client: cups.CupsClient,
+) -> None:
+    # The same "no such printer" answer `get_printer` gives, rather than a
+    # submission that looks accepted.
+    assert client.submit_job("no-such-queue", DOCUMENT, document_format=DOCUMENT_FORMAT) is None
