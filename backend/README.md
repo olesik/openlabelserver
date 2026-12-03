@@ -19,10 +19,10 @@ errors as RFC 9457 `application/problem+json` problem documents
 (`backend/problems.py`). The templates, stocks and calibration-profile resources
 store RenderSpec, StockSpec and CalibrationSpec documents in a SQLite database whose
 tables are the SQLAlchemy models `backend/models.py` declares (`backend/storage.py`),
-and uploaded files are stored in the same database; there is
-still no job execution, and the info resource reports no rendering or printing
-capability until there is one. Authentication is off unless `OPENLABEL_AUTH`
-configures it (API §4.1).
+and uploaded files are stored in the same database; the render and print queues
+(`backend/execution.py`) execute the jobs this service accepts, and the info resource
+reports the rendering formats and printing capability they provide. Authentication is
+off unless `OPENLABEL_AUTH` configures it (API §4.1).
 
 `OPENLABEL_AUTH` holds one JSON object — `{"principals": [{"id": …, "username": …,
 "roles": […], "bearer_token": …, "api_key": …, "password": …}]}` — and each principal
@@ -184,9 +184,16 @@ type drawn from the §5.2 table, a message, and the renderer's own reason when i
 renderer that refused. A job cancelled while it renders keeps `cancelled`. There is no
 operation that starts a job — §8.7 publishes none — and no job is executed when the
 application is built but not served, which is why the tests drive `run_once` directly.
-Print jobs are accepted and stay `queued`: §8.8's `printing` step is the print consumer
-that renders a job and submits it, and only its transport exists so far
-(`printing/cups.py` sends a document with `Print-Job`, but nothing produces one).
+A print job is accepted `queued` and the print queue executes it: the document §9.2.2
+builds is rendered, the CalibrationSpec Section 7 transform of the profile the
+submission settled is composed into the page plan after layout and before emission, and
+the document is submitted to the printer with IPP `Print-Job` (`printing/cups.py`). Its
+status names the step it is in — `rendering` while the document is produced, `printing`
+while the scheduler is asked, and `completed` once it has taken the job — and that is
+where this service's part ends, because §8.8 publishes no field for the printer's own
+job id. A job that cannot be rendered ends `failed` with a `validation-error`; a profile
+or asset that is gone is `not-found`; and a printer that would not take the document is
+`service-unavailable`, or `not-found` when the scheduler no longer has the queue.
 
 Print jobs are accepted the same way (API §8.8). `POST /v1/print-jobs` names the
 printer the job prints on, settles the calibration profile it will print with, and
@@ -215,7 +222,7 @@ values (`processing` is a render job's, so it is a `400` here), and `GET
 lifecycle decides which statuses reach `cancelled`, so `queued`, `rendering` and
 `printing` do — while a job that already `completed`, `failed` or `cancelled` is the
 §5.2 `409` AR-111 leaves to the implementation, which is the status OpenAPI publishes
-for the operation. Execution is not implemented yet.
+for the operation.
 
 The catalogs are a SQLite database whose tables `backend/models.py` declares as
 SQLAlchemy models (B2 — Storage). `OPENLABEL_DATABASE` names the file, which is

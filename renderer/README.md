@@ -58,7 +58,11 @@ Wave 3 (R1) is in progress. Implemented:
   is validated, expanded into pages (`RT-105`, `RT-106`), bound per label body,
   composed and resolved into `Fill`/`Stroke`/`Text`/`Image` operations in page
   millimetres, with the Section 4.2 colour-space conversions documented in the
-  module and a single-line text convention for the em box.
+  module and a single-line text convention for the em box. `artifact` also takes an
+  optional `transform` (`[a, b, c, d, e, f]`, with `per_label`) composed into every
+  operation after layout and before a writer emits anything — the step CalibrationSpec
+  Section 7 puts a calibration transform in — leaving each body's clip where the sheet
+  puts it.
 - `assets.py` — the Section 7.2 asset registry: a picture loaded from a base64
   data-URI or a local path (a remote URL is reported, for the same reason a
   remote font is), with only its header read — dimensions, sample depth and

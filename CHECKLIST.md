@@ -224,7 +224,7 @@ records.
 - [ ] Queue Management
 - [ ] Job History
 - [x] Calibration profile engine (CalibrationSpec Section 7 transform, Section 8 selection, Section 9.6 ranges)
-- [ ] Applying a calibration profile to a print job (Section 9.4: after layout, before submission)
+- [x] Applying a calibration profile to a print job (Section 9.4: after layout, before submission): `printing.calibration.matrix` is the Section 7 transform, `renderer.output.artifact` composes it into the page plan after layout and before emission (`tests/test_renderer_output.py`), and the print queue passes the profile the submission settled to that renderer (`tests/test_print_execution.py`)
 - [ ] Raw PostScript
 - [x] Printer Capability Detection
 
