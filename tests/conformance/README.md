@@ -104,25 +104,24 @@ grid must fit inside the page. The translation copies values without transformin
 them, so every valid StockSpec translates into geometry RenderSpec accepts and no
 document a client can store reaches the code.
 
-The decision, recorded here rather than as an RFC or an issue: `AJ-103` is
-`not-tested`, which is the reason above, and stays open. An RFC would have to
-propose a specification change and there is none to propose — the requirement is
-vacuous under v1.0 rather than wrong, and a stock a client must be unable to
-express would add a failure mode instead of closing a gap. Nothing in this
-repository tracks open requirements as issues; [CHECKLIST.md](../../CHECKLIST.md)
-and this file are where `AJ-103` has been recorded. It becomes observable, and its
-fixture becomes a valid StockSpec, when a change makes the mapping lossy or the
-constraint sets diverge: a field §9.2.1 starts to compute rather than copy (a pitch
-derived from the page, a unit conversion), a newly mapped field whose RenderSpec
-constraint is stricter, or a relaxed StockSpec bound on a field RenderSpec still
-limits. That change arrives as an RFC against the specification that owns it, with
-the fixture in the same change.
+The decision, recorded here rather than as an RFC: `AJ-103` stays open for the
+reason above, and no claimed profile reports it as `not-tested` — the runner lists
+only claimed profiles there. An RFC would have to propose a specification
+change and there is none to propose — the requirement is vacuous under v1.0
+rather than wrong, and a stock a client must be unable to express would add a
+failure mode instead of closing a gap. No issue is filed for it:
+[CHECKLIST.md](../../CHECKLIST.md) and this file are where `AJ-103` has been
+recorded. It becomes observable, and its fixture becomes a valid StockSpec, when a
+change makes the mapping lossy or the constraint sets diverge: a field §9.2.1
+starts to compute rather than copy (a pitch derived from the page, a unit
+conversion), a newly mapped field whose RenderSpec constraint is stricter, or a
+relaxed StockSpec bound on a field RenderSpec still limits. That change arrives as
+an RFC against the specification that owns it, with the fixture in the same change.
 
 The code's answer — a `422` carrying `stock-translation-failed` — is exercised from
-a stock the catalog holds from before its documents were validated, which is catalog
-state no route can write. That pass is evidence about the response and not about
-`AJ-103`: it does not show a valid StockSpec reaching the code, and it is not
-counted as if it did.
+the catalog-held fixture the rules below describe, and that pass is evidence about
+the response and not about `AJ-103`: it does not show a valid StockSpec reaching
+the code, and it is not counted as if it did.
 
 ## Layout
 
