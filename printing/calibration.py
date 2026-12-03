@@ -110,6 +110,41 @@ def apply_transform(point: Point, transform: Mapping[str, Any] | None = None) ->
     )
 
 
+def matrix(
+    transform: Mapping[str, Any] | None = None,
+) -> tuple[float, float, float, float, float, float]:
+    """The Section 7 algorithm as `[a, b, c, d, e, f]`, for applying it in bulk.
+
+    `apply_transform` is this map evaluated at one point; a backend that emits a
+    whole page needs the map itself, so that everything it draws after layout is
+    calibrated once rather than point by point. The composition is the normative
+    order, `x' = x cos - y sin` on the page's Y-down axes, and the value agrees with
+    `apply_transform` for every point.
+    """
+
+    transform = transform or {}
+    offset = transform.get("offset") or {}
+    rotation = transform.get("rotation") or {}
+    origin = rotation.get("origin") or {}
+    sx, sy = scale_factors(transform)
+
+    ox = float(origin.get("x", 0.0))
+    oy = float(origin.get("y", 0.0))
+    ang = math.radians(normalize_angle(float(rotation.get("angle", 0.0))))
+    cos_a, sin_a = math.cos(ang), math.sin(ang)
+    dx = float(offset.get("x", 0.0))
+    dy = float(offset.get("y", 0.0))
+
+    return (
+        sx * cos_a,
+        sx * sin_a,
+        -sy * sin_a,
+        sy * cos_a,
+        ox + dx - ox * sx * cos_a + oy * sy * sin_a,
+        oy + dy - ox * sx * sin_a - oy * sy * cos_a,
+    )
+
+
 def calibrate(profile: Profile, points: Iterable[Point]) -> list[Point]:
     """Calibrate post-layout points; a disabled profile returns them unchanged."""
 

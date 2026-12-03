@@ -60,7 +60,8 @@ Section 4.2 `color_space` conversions, one documented algorithm each (`RO-105`):
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 from renderer import (
@@ -851,13 +852,54 @@ def display_pages(
     return tuple(pages)
 
 
-def artifact(document: Mapping[str, Any], *, format: str | None = None) -> bytes:
+def _transformed(
+    pages: Sequence[Page], matrix: Affine, *, per_label: bool = False
+) -> tuple[Page, ...]:
+    """`pages` with `matrix` composed into every operation.
+
+    The map is applied to the plan, so it lands after layout and before a writer
+    emits anything, which is where CalibrationSpec Section 7 puts it (`CS-113`). A
+    body's clip stays where it is: the label cell is the region the sheet gives it,
+    so artwork the map carries outside the cell is clipped rather than printed
+    beside it. `per_label` reads `matrix` in each body's own frame, which is what a
+    transform relative to a label cell means; without it the map is the page's.
+    """
+
+    placed: list[Page] = []
+    for page in pages:
+        bodies: list[Body] = []
+        for body in page.bodies:
+            local = matrix
+            if per_label:
+                origin = Affine.translation(body.clip.x, body.clip.y)
+                local = origin @ matrix @ Affine.translation(-body.clip.x, -body.clip.y)
+            bodies.append(
+                Body(
+                    clip=body.clip,
+                    ops=tuple(replace(op, matrix=local @ op.matrix) for op in body.ops),
+                )
+            )
+        placed.append(Page(box=page.box, bodies=tuple(bodies)))
+    return tuple(placed)
+
+
+def artifact(
+    document: Mapping[str, Any],
+    *,
+    format: str | None = None,
+    transform: Sequence[float] | None = None,
+    per_label: bool = False,
+) -> bytes:
     """Render one document to PDF or PostScript bytes (`RO-101`-`RO-110`).
 
     The document is validated first, so an invalid one raises
     `renderer.renderspec.RenderSpecError` and no artifact exists. `format`
     overrides the document's `output.format`, which itself defaults to `pdf`
     (Section 4.2). Nothing is written to disk: the bytes are the artifact.
+    `transform` is `[a, b, c, d, e, f]` composed into every operation after layout
+    and before emission, and `per_label` reads it in each label body's own frame
+    rather than the page's — the page plan is what carries it, so both writers emit
+    the transformed coordinates and neither sees a second document.
     """
 
     accepted = renderspec.parse(document)
@@ -869,6 +911,8 @@ def artifact(document: Mapping[str, Any], *, format: str | None = None) -> bytes
     typefaces = _Fonts(accepted)
     pictures = assets.Registry(accepted)
     pages = display_pages(accepted, typefaces=typefaces, pictures=pictures)
+    if transform is not None:
+        pages = _transformed(pages, Affine.from_matrix(transform), per_label=per_label)
     faces = typefaces.faces()
     if requested == "pdf":
         version = str(constraints.get("pdf_version", "1.4"))

@@ -17,8 +17,8 @@ printers resource serves the four operations of API §8.9 from the `printers` ta
 discovery asks the CUPS server `CUPS_SERVER` names for its queues and reconciles each
 one with the capabilities it publishes. The
 three catalogs, the assets, the idempotency records, the jobs and the discovered
-printers are SQLite tables (`backend/storage.py`); there is no job execution yet, so
-the routes that need one are not registered. Authentication is off unless
+printers are SQLite tables (`backend/storage.py`), and the render and print queues in
+`backend/execution.py` execute the jobs this service accepts. Authentication is off unless
 `OPENLABEL_AUTH` configures principals (`backend/auth.py`), and then every operation
 but the system endpoints needs a credential whose §4.6 role admits it.
 """
@@ -270,12 +270,12 @@ def read_info(request: Request) -> dict[str, Any]:
         "server_version": "0.1.0",
         # API Spec §3.3: the domain document versions this server accepts.
         "specifications": {"renderspec": "1.0", "stockspec": "1.0", "calibrationspec": "1.0"},
-        # API Spec §8.1: no render pipeline or printing exists yet, and the §4.2
-        # credential layer runs only when it is configured; each is claimed when it is
-        # there.
+        # API Spec §8.1: each capability is claimed because it is there — both output
+        # formats render, the print queue submits to a printer, and the §4.2 credential
+        # layer runs only when it is configured.
         "capabilities": {
-            "rendering": [],
-            "printing": False,
+            "rendering": ["pdf", "postscript"],
+            "printing": True,
             "authentication": request.app.state.credentials is not None,
         },
     }
@@ -1138,8 +1138,6 @@ PRINT_JOB_STATUSES = (
 # OpenAPI's `OutputOptions`: the formats a submission may ask for, the dpi bounds the
 # schema publishes, and the defaults it gives when a submission omits them.
 OUTPUT_FORMATS = ("pdf", "postscript")
-# OpenAPI's `downloadRenderOutput`: the media type each accepted format is served as.
-OUTPUT_MEDIA_TYPES = {"pdf": "application/pdf", "postscript": "application/postscript"}
 MIN_OUTPUT_DPI = 72
 MAX_OUTPUT_DPI = 2400
 DEFAULT_OUTPUT_FORMAT = "pdf"
@@ -1336,13 +1334,16 @@ def _accepted_job(
     submission: dict[str, Any],
     jobs: storage.JobStore,
     prefix: str,
+    *,
+    wake: Callable[[], None],
 ) -> JSONResponse:
     """Store an accepted job and answer its `202`, replaying a repeated §10 key.
 
     The key is claimed only once the job is stored, so a request that already holds it
     answers the job it named; when another request claimed it first, this one's job is
     dropped and the answer is the job the key already named. Either way one key names
-    one job.
+    one job. `wake` is the queue that executes this kind of job, so the deployment looks
+    at it now rather than on its next poll.
     """
 
     fingerprint = _job_fingerprint(submission)
@@ -1355,7 +1356,7 @@ def _accepted_job(
                 return replayed
     job_id = prefix + secrets.token_urlsafe(16)
     stored = jobs.insert(job_id, submission)
-    request.app.state.render_queue.wake()
+    wake()
     if key:
         claimed = _idempotency(request).record(key, fingerprint, job_id)
         if claimed is not None:
@@ -1373,8 +1374,8 @@ async def create_render_job(request: Request) -> Any:
     The job is stored as `queued` with the options it was accepted under, and the
     section's opaque id is generated here. A repeated `Idempotency-Key` answers the job
     it already accepted instead of a second one, or the §5.2 `409` when the body under
-    that key has changed. Nothing executes it yet, so a status read reports the status
-    the submission left.
+    that key has changed. The render queue executes it, so a status read reports the
+    step it has reached.
     """
 
     body = await _body_object(request)
@@ -1383,7 +1384,13 @@ async def create_render_job(request: Request) -> Any:
     submission = _job_submission(request, body)
     if isinstance(submission, JSONResponse):
         return submission
-    return _accepted_job(request, submission, _jobs(request), JOB_ID_PREFIX)
+    return _accepted_job(
+        request,
+        submission,
+        _jobs(request),
+        JOB_ID_PREFIX,
+        wake=request.app.state.render_queue.wake,
+    )
 
 
 @router.get(
@@ -1450,7 +1457,9 @@ def download_render_output(job_id: str, request: Request) -> Any:
             request, 409, f'The render job "{job_id}" holds no rendered output.'
         )
     accepted_format = stored.request["output"]["format"]
-    return Response(content=output, media_type=OUTPUT_MEDIA_TYPES[accepted_format])
+    return Response(
+        content=output, media_type=execution.OUTPUT_MEDIA_TYPES[accepted_format]
+    )
 
 
 # OpenAPI's `PrintJobCreateRequest`: the `printer_id` pattern is CalibrationSpec's
@@ -1724,10 +1733,10 @@ async def create_print_job(request: Request) -> Any:
     """API §8.8 and §10: accept a print job and answer `202` with the `prt_` job.
 
     The submission is accepted only once §9.4's selection has a profile or the identity
-    transform, so an ambiguous selection is a `422` here rather than a failure nothing
-    would report: no execution runs yet. Nothing prints either, so a stored job holds
-    the status the submission left it in. A repeated `Idempotency-Key` answers the job
-    it already accepted, as it does for a render job.
+    transform, so an ambiguous selection is a `422` here rather than a job that fails
+    once it runs. The accepted job is stored as `queued` and the print queue executes
+    it, which is where §8.8's `rendering` and `printing` come from. A repeated
+    `Idempotency-Key` answers the job it already accepted, as it does for a render job.
     """
 
     body = await _body_object(request)
@@ -1736,7 +1745,13 @@ async def create_print_job(request: Request) -> Any:
     submission = _print_job_submission(request, body)
     if isinstance(submission, JSONResponse):
         return submission
-    return _accepted_job(request, submission, _print_jobs(request), PRINT_JOB_ID_PREFIX)
+    return _accepted_job(
+        request,
+        submission,
+        _print_jobs(request),
+        PRINT_JOB_ID_PREFIX,
+        wake=request.app.state.print_queue.wake,
+    )
 
 
 @router.get("/printers", operation_id="listPrinters", summary="List discovered printers")
@@ -1841,30 +1856,42 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     }
     asset_store = catalogs.assets()
     job_store = catalogs.jobs()
-    # API §8.7: what the queue accepts is rendered by the deployment that accepted it,
-    # from startup to shutdown rather than by a route, because the section publishes none.
-    queue = execution.RenderQueue(
+    print_job_store = catalogs.print_jobs()
+    # API §8.7 and §8.8: what a queue accepts is executed by the deployment that
+    # accepted it, from startup to shutdown rather than by a route, because neither
+    # section publishes an operation that triggers a job.
+    render_queue = execution.RenderQueue(
         job_store, stores["templates"], stores["stocks"], asset_store
+    )
+    print_queue = execution.PrintQueue(
+        print_job_store,
+        stores["templates"],
+        stores["stocks"],
+        stores["calibrations"],
+        asset_store,
     )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        queue.start()
+        render_queue.start()
+        print_queue.start()
         try:
             yield
         finally:
-            queue.stop()
+            print_queue.stop()
+            render_queue.stop()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.credentials = settings.credentials
     app.state.catalogs = stores
     app.state.assets = asset_store
     app.state.jobs = job_store
-    app.state.print_jobs = catalogs.print_jobs()
+    app.state.print_jobs = print_job_store
     app.state.printers = catalogs.printers()
     app.state.cups = cups.CupsClient.from_environment()
     app.state.idempotency = catalogs.idempotency()
-    app.state.render_queue = queue
+    app.state.render_queue = render_queue
+    app.state.print_queue = print_queue
     app.state.tokens = catalogs.tokens()
     app.state.api_keys = catalogs.api_keys()
     app.include_router(router)
