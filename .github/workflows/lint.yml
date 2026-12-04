@@ -3,8 +3,9 @@ name: Lint
 on:
   push:
     branches: [main]
+  # Every pull request, whatever its base: a stacked pull request targets another
+  # feature branch, and a `branches: [main]` filter would leave it unchecked.
   pull_request:
-    branches: [main]
 
 concurrency:
   group: lint-${{ github.workflow }}-${{ github.ref }}
