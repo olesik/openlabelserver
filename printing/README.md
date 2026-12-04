@@ -100,7 +100,32 @@ no specification defines. The endpoint is the `CUPS_SERVER` the backend service'
 Compose file passes; a server nothing answers at, or one that answers an IPP failure,
 is the `503` the operation publishes.
 
+## Print submission
+
+`CupsClient.submit_job` submits a rendered document to a discovered queue with the
+standard `Print-Job` operation (RFC 8011 4.2.1). The document travels in the message
+body after the end-of-attributes tag, so one request is the operation together with its
+file; `printer-uri` names the queue the way discovery does, and `copies` is sent only
+when the caller has one to state, because an omitted one is the printer's own default.
+`document-format` is required: the protocol requires the client to state the media type
+of the bytes it sends, and this module does not read a document to guess one. Success
+means the scheduler took the job for the queue, and nothing is read back from it —
+§8.8's `PrintJob` publishes no field for the printer's job id, so the answer's job group
+is not kept, and a queue the server no longer has is the same refusal as a document the
+printer rejects, an IPP status `CupsStatusError` carries.
+
+The specification-test job submits a document to its `ols-test` queue, so a real
+scheduler accepting a job is verified there; the bytes and the `copies` omission are
+pinned on any machine by a client whose transport records the request instead of
+posting it.
+
 ## What remains
+
+- **The print consumer.** A document can be submitted, but nothing produces one yet:
+  `backend/execution.py` leaves print jobs `queued`, so the step that renders a job,
+  applies the CalibrationSpec Section 7 transform after layout resolution and before
+  emission and moves it through §8.8's `rendering` and `printing` does not exist. That
+  is what makes this transport reachable from the API.
 
 - **A printer.** The specification-test job starts `cupsd` and `ippeveprinter`, so
   discovery is verified against a real CUPS server, but that peer is a test
@@ -119,8 +144,9 @@ exports `CUPS_SERVER=localhost:631`. [tests/test_printing_peer.py](../tests/test
 asks that server for its queues; `OPENLABEL_CUPS_REQUIRED=1`, which the job sets, makes
 a missing peer a failure, and without it a host with no CUPS skips the tests and names
 why. [tests/test_printing_cups.py](../tests/test_printing_cups.py) asks the same server
-through `CupsClient` — the listing, one queue's attributes, its capabilities, an
-unknown queue — and pins the §8.9 field mappings anywhere, while
+through `CupsClient` — the listing, one queue's attributes, its capabilities, a
+submitted document, an unknown queue — and pins the §8.9 field mappings and the
+`Print-Job` request bytes anywhere, while
 [tests/test_printing_ipp.py](../tests/test_printing_ipp.py) pins the codec's bytes
 without a server. [tests/test_printing_discovery.py](../tests/test_printing_discovery.py)
 runs the discovery pass and [tests/test_printers.py](../tests/test_printers.py) the four

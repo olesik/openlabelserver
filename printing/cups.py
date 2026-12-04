@@ -1,4 +1,4 @@
-"""CUPS printer and queue discovery over IPP (API §8.9).
+"""CUPS printer discovery and job submission over IPP (API §8.9 and §8.8).
 
 API §8.9's printers are the queues a CUPS server reports, so discovery asks the
 server `CUPS_SERVER` names for its queues (`CUPS-Get-Printers`, the CUPS extension
@@ -21,6 +21,13 @@ literally: `printer-resolution-supported` is `resolutions`, `color-supported` is
 is what `duplex_supported` publishes. `media-ready` is `media_sizes`, whose
 millimetre dimensions a PWG 5101.1 media name states itself (`iso_a4_210x297mm`),
 so the size is read from the name instead of a table kept beside it.
+
+API §8.8's print jobs go to one of those queues. `CupsClient.submit_job` sends a
+rendered document with the standard `Print-Job` operation, which carries the file in
+the message body after the attributes; the answer says whether the scheduler took it,
+which is all the published `PrintJob` can hold, so the job id it names is not read
+back. The media type the protocol requires a client to state is the caller's to know:
+reading a document to guess one would be a guess, and nothing here renders one.
 
 IPP over HTTP (RFC 8010, RFC 8011) is the protocol, spoken with the standard
 library, so there is no CUPS binding and no vendor SDK (AGENTS.md).
@@ -285,6 +292,39 @@ class CupsClient:
         group = message.group(ipp.GROUP_PRINTER)
         return None if group is None else capabilities_from_attributes(identifier, group)
 
+    def submit_job(
+        self,
+        identifier: str,
+        document: bytes,
+        *,
+        document_format: str,
+        copies: int | None = None,
+    ) -> None:
+        """Submit `document` to the queue `identifier`, raising when it is refused.
+
+        `document_format` is the media type of the bytes, which RFC 8011 4.2.1
+        requires the client to state, and `copies` is sent only when the caller has
+        one to state. Success means the scheduler took the job for the queue, and
+        nothing is read back from it: §8.8's `PrintJob` publishes no field for the
+        printer's job id, so a queue the server no longer has and a document it
+        refuses are both the IPP status `CupsStatusError` carries.
+        """
+
+        attributes = [
+            ipp.Attribute("printer-uri", ipp.VALUE_URI, (self._printer_uri(identifier),)),
+            ipp.Attribute("document-format", ipp.VALUE_MIME_MEDIA_TYPE, (document_format,)),
+        ]
+        if copies is not None:
+            attributes.append(ipp.Attribute("copies", ipp.VALUE_INTEGER, (copies,)))
+        message = self._request(
+            ipp.OPERATION_PRINT_JOB,
+            f"/printers/{identifier}",
+            tuple(attributes),
+            requested=(),
+            data=document,
+        )
+        self._expect_ok(message, ipp.OPERATION_PRINT_JOB)
+
     def _printer_uri(self, identifier: str) -> str:
         return f"ipp://{self._host}:{self._port}/printers/{identifier}"
 
@@ -295,18 +335,32 @@ class CupsClient:
         operation_attributes: tuple[ipp.Attribute, ...],
         *,
         requested: tuple[str, ...] = REQUESTED_ATTRIBUTES,
+        data: bytes = b"",
     ) -> ipp.Message:
-        """Send one operation and decode the answer, whatever its status says."""
+        """Send one operation and decode the answer, whatever its status says.
 
-        attributes = (
+        `requested` names the attributes the answer should describe; an operation
+        that creates something names none, so `()` leaves the attribute out rather
+        than asking a job creation for a printer listing.
+        """
+
+        attributes = [
             ipp.Attribute("attributes-charset", ipp.VALUE_CHARSET, ("utf-8",)),
             ipp.Attribute("attributes-natural-language", ipp.VALUE_NATURAL_LANGUAGE, ("en",)),
             *operation_attributes,
-            ipp.Attribute("requested-attributes", ipp.VALUE_KEYWORD, requested),
-        )
+        ]
+        if requested:
+            attributes.append(
+                ipp.Attribute("requested-attributes", ipp.VALUE_KEYWORD, requested)
+            )
         payload = ipp.encode_request(
-            operation_id, attributes, request_id=self._next_request_id()
+            operation_id, attributes, request_id=self._next_request_id(), data=data
         )
+        return self._send(path, payload)
+
+    def _send(self, path: str, payload: bytes) -> ipp.Message:
+        """Post one encoded request and decode the answer, whatever its status says."""
+
         connection = http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
         try:
             connection.request(

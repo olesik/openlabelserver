@@ -184,8 +184,9 @@ type drawn from the §5.2 table, a message, and the renderer's own reason when i
 renderer that refused. A job cancelled while it renders keeps `cancelled`. There is no
 operation that starts a job — §8.7 publishes none — and no job is executed when the
 application is built but not served, which is why the tests drive `run_once` directly.
-Print jobs are accepted and stay `queued`: §8.8's `printing` step is the Printing
-subsystem's transport, which does not exist yet.
+Print jobs are accepted and stay `queued`: §8.8's `printing` step is the print consumer
+that renders a job and submits it, and only its transport exists so far
+(`printing/cups.py` sends a document with `Print-Job`, but nothing produces one).
 
 Print jobs are accepted the same way (API §8.8). `POST /v1/print-jobs` names the
 printer the job prints on, settles the calibration profile it will print with, and

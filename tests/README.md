@@ -64,12 +64,13 @@ a development host without CUPS skips the tests that need the peer and names the
 reason.
 
 [test_printing_ipp.py](test_printing_ipp.py) pins the IPP codec without a server:
-the bytes a request starts with, the attributes a response decodes to, and the
-messages the codec must reject.
+the bytes a request starts with, the attributes a response decodes to, the `Print-Job`
+request whose document follows the end tag, and the messages the codec must reject.
 [test_printing_cups.py](test_printing_cups.py) asks that peer for its queues, for
-one queue's attributes and for its capabilities through `printing.cups`, and pins
-the §8.9 field mappings on any machine; its peer tests skip or fail the same way,
-under the same variable. [test_printing_discovery.py](test_printing_discovery.py) runs
+one queue's attributes and for its capabilities through `printing.cups`, has the peer
+accept a submitted document, and pins the §8.9 field mappings and the `Print-Job`
+request bytes on any machine; its peer tests skip or fail the same way, under the same
+variable. [test_printing_discovery.py](test_printing_discovery.py) runs
 the pass that asks for every queue with its capabilities, and [test_printers.py](test_printers.py)
 the four §8.9 operations — reconcile, list, retrieve and capabilities — against a stub
 client everywhere and against that peer where it runs, including the `503` a server
