@@ -164,8 +164,8 @@ item is checked once all of it is implemented, so only the finished ones are che
 ## Verification
 
 - [ ] `CP-API` conformance: protocol, resources, cross-specification behaviour and the RFC-0001 replay cases (`AP-*`, `AJ-*`, `AQ-*`)
-- [x] Ambiguous-profile rejection asserted against the published `context` (`AJ-108`: the `422` body compared whole with `specs/api/examples/ambiguous_calibration_error.json`)
-- [x] Printer discovery asserted against the published verification (`AR-112`): a discovery fixture's queue is listed, discoverable, retrievable by its id and answered with the capabilities it publishes, and a calibration profile stored against the same queue names the id the listing published, so the profile's `printer.identifier` and the printer's `id` are equal
+  - [x] Ambiguous-profile rejection asserted against the published `context` (`AJ-108`: the `422` body compared whole with `specs/api/examples/ambiguous_calibration_error.json`)
+  - [x] Printer discovery asserted against the published verification (`AR-112`): a discovery fixture's queue is listed, discoverable, retrievable by its id and answered with the capabilities it publishes, and a calibration profile stored against the same queue names the id the listing published, so the profile's `printer.identifier` and the printer's `id` are equal
 
 ---
 
