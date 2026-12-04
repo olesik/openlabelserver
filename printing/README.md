@@ -31,49 +31,47 @@ The conformance suite verifies this module against ConformanceSpec `CP-CE`
 (`CS-112`–`CS-119`) and `CS-122`, and uses it for `CS-106` (angle normalization)
 and `CS-120` (YAML/JSON equivalence).
 
-Printer discovery, CUPS/IPP, queue management and job history are not yet
-implemented. They are Wave 5's two PRs per [MILESTONES.md](../MILESTONES.md): CUPS
-owns printer discovery and queues, and IPP owns IPP communication and capability
-detection.
+## Discovery
 
-## What a minimal discovery implementation is
+[ipp.py](ipp.py) is the IPP codec (RFC 8010): operation attributes encode to the
+bytes a server parses, and a response decodes into its groups, status code and any
+trailing document data. [cups.py](cups.py) is the client. `CupsClient` asks the
+server `CUPS_SERVER` names for its queues (`CUPS-Get-Printers`) and asks one queue
+for its own attributes (`Get-Printer-Attributes`), then maps the answer onto the
+fields API §8.9 publishes for a `Printer`.
 
-API §8.9's printers are the queues a CUPS/IPP server reports, so the smallest honest
-implementation is one client and no vendor SDK: ask a CUPS server for its queues
-(`CUPS-Get-Printers`) and, for one printer, for its attributes
-(`Get-Printer-Attributes`); map `printer-name`, `printer-info`,
-`printer-make-and-model`, `printer-state` and `printer-is-accepting-jobs` onto the
-published `Printer`; and reconcile the result into the `printers` table
-`backend/storage.py` already has. Capabilities map `media-ready`,
-`printer-resolution-supported`, `color-supported` and `sides-supported` onto
-`PrinterCapabilities`, which needs the media-size table the §8.9 names imply. The
-endpoint is the standard `CUPS_SERVER` variable the Compose files already pass, so no
-new setting is needed, and IPP over HTTP is the protocol — no CUPS binding and no
-vendor SDK.
+The mapping is literal, because the specification leaves no room for a guess.
+`printer-name` is the `id`, `printer-info` the `name`, `printer-state` one of
+`idle`, `processing`, `stopped` or `unknown`, and `printer-is-accepting-jobs` the
+flag; a queue found on a CUPS scheduler is `connection: cups`. CUPS reports make
+and model as the single `printer-make-and-model` string, so discovery carries it
+whole as `make_and_model`: dividing it into the API's `make` and `model` would be a
+split no specification authorizes, and the §8.9 route decides what to do with it. A
+queue whose name does not match the `Printer.identifier` pattern is not reported,
+because §8.9 requires the identifier to match and inventing one would rename a
+printer. `CUPS_SERVER` is the endpoint a deployment already supplies, so discovery
+adds no setting of its own, and IPP over HTTP is spoken with the standard library:
+no CUPS binding and no vendor SDK.
 
-## What blocks it
+## What remains
 
-- **The owning work has not started.** `printing/` holds `calibration.py` only: there
-  is no `printing/main.py` for the printing image's `app` mode to start, and no CUPS
-  or IPP client to call. Serving §8.9 from the backend instead would put Wave 5's
-  CUPS protocol work in the wrong subsystem.
-- **No CUPS server in development, and only a test peer in CI.** The
-  specification-test job installs `cupsd` and `ippeveprinter` and starts one
-  driverless queue, so the protocol has a real server to answer it. A Windows
-  development host still has none — no `cupsd`, and nothing listens on
+- **Capability detection.** §8.9's `PrinterCapabilities` maps `media-ready`,
+  `printer-resolution-supported`, `color-supported` and `sides-supported`, which
+  needs the media-size table the section's names imply. The codec already carries
+  the resolution and range values those attributes use.
+- **The §8.9 routes.** `printing/` has no `printing/main.py` for the printing
+  image's `app` mode to start, and nothing reconciles a discovered queue into the
+  `printers` table `backend/storage.py` already has, so the four operations stay
+  deferred and print submission (§8.8) still answers `printer-not-found` for every
+  printer it is offered.
+- **A printer.** The specification-test job starts `cupsd` and `ippeveprinter`, so
+  discovery is verified against a real CUPS server, but that peer is a test
+  printer: its media, resolution, colour and sides attributes are its own defaults
+  rather than a device's, so the physical-printing checks still need hardware. A
+  Windows development host has no CUPS at all — no `cupsd`, and nothing listens on
   `127.0.0.1:631` — while the Compose stack defines no CUPS service: it passes an
   empty `CUPS_SERVER` and a spool volume, and the printing image installs
   `cups-client` and `ipp-usb`, a client and a USB bridge rather than a daemon.
-- **The client and the capability mapping do not exist.** `printing/` holds
-  `calibration.py` only, so discovery has nothing to call; and the peer is a test
-  printer, so its media, resolution, colour and sides attributes are its own
-  defaults rather than a physical device's, which leaves the physical-printing
-  checks needing hardware even after `AR-112` and §8.9 are observable.
-
-With the peer in place, Wave 5's client and capability detection can be written and
-verified against a CUPS server rather than a responder written beside the tests, then
-the backend routes follow. `CUPS_SERVER` names the endpoint a deployment supplies, so
-the protocol work adds no configuration; the physical checks stay with a printer.
 
 ## Testing against the peer
 
@@ -82,7 +80,11 @@ creates one driverless queue named `ols-test` for `ipp://localhost:8631/ipp/prin
 exports `CUPS_SERVER=localhost:631`. [tests/test_printing_peer.py](../tests/test_printing_peer.py)
 asks that server for its queues; `OPENLABEL_CUPS_REQUIRED=1`, which the job sets, makes
 a missing peer a failure, and without it a host with no CUPS skips the tests and names
-why.
+why. [tests/test_printing_cups.py](../tests/test_printing_cups.py) asks the same server
+through `CupsClient` — the listing, one queue's attributes, an unknown queue — and pins
+the §8.9 field mapping anywhere, while
+[tests/test_printing_ipp.py](../tests/test_printing_ipp.py) pins the codec's bytes
+without a server.
 
 ## Ownership
 

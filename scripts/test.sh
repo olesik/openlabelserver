@@ -72,6 +72,12 @@ python3 -m pytest -q tests/test_gate_contract.py
 echo "==> Checking the CUPS/IPP peer the printing tests discover from"
 python3 -m pytest -q -rs tests/test_printing_peer.py
 
+echo "==> Testing the IPP codec"
+python3 -m pytest -q tests/test_printing_ipp.py
+
+echo "==> Testing CUPS printer discovery against the peer"
+python3 -m pytest -q -rs tests/test_printing_cups.py
+
 echo
 if [[ ${#skipped[@]} -gt 0 ]]; then
   echo "Test steps skipped because a tool is missing:" >&2
