@@ -65,10 +65,10 @@ a development host without CUPS skips the two tests and names the reason.
 [test_printing_ipp.py](test_printing_ipp.py) pins the IPP codec without a server:
 the bytes a request starts with, the attributes a response decodes to, and the
 messages the codec must reject.
-[test_printing_cups.py](test_printing_cups.py) asks that peer for its queues and
-for one queue's attributes through `printing.cups`, and pins the §8.9 field
-mapping on any machine; its peer tests skip or fail the same way, under the same
-variable.
+[test_printing_cups.py](test_printing_cups.py) asks that peer for its queues, for
+one queue's attributes and for its capabilities through `printing.cups`, and pins
+the §8.9 field mappings on any machine; its peer tests skip or fail the same way,
+under the same variable.
 
 ## Status
 

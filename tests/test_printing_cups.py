@@ -1,14 +1,16 @@
-"""CUPS queue discovery against the peer, and the mapping its answer feeds.
+"""CUPS queue discovery against the peer, and the mappings its answers feed.
 
-`printing.cups` asks the server `CUPS_SERVER` names for its queues and maps each
-onto API §8.9's `Printer` fields. The **Specification Tests** job runs that
-server: it starts `cupsd` with one driverless queue named `ols-test` and sets
-`OPENLABEL_CUPS_REQUIRED=1`, so these tests ask CUPS itself rather than a
-responder written beside them. A development host with no CUPS skips them and
-names why, the way [test_printing_peer.py](test_printing_peer.py) does.
+`printing.cups` asks the server `CUPS_SERVER` names for its queues, maps each onto
+API §8.9's `Printer` fields, and asks one queue for the capabilities
+`PrinterCapabilities` publishes. The **Specification Tests** job runs that server:
+it starts `cupsd` with one driverless queue named `ols-test` and sets
+`OPENLABEL_CUPS_REQUIRED=1`, so these tests ask CUPS itself rather than a responder
+written beside them. A development host with no CUPS skips them and names why, the
+way [test_printing_peer.py](test_printing_peer.py) does.
 
-The mapping tests need no server: they feed `printer_from_attributes` the groups a
-server sends, so what §8.9's fields mean is pinned on any machine.
+The mapping tests need no server: they feed the group a server sends to
+`printer_from_attributes` or `capabilities_from_attributes`, so what §8.9's fields
+mean is pinned on any machine.
 """
 
 from __future__ import annotations
@@ -66,6 +68,32 @@ def _group(**values: object) -> ipp.Group:
     )
 
 
+# The value tags the capability attributes carry; a `1setOf` attribute is given
+# its values as a tuple, a single-valued one as the value itself.
+_CAPABILITY_TAGS = {
+    "media_ready": ipp.VALUE_KEYWORD,
+    "printer_resolution_supported": ipp.VALUE_RESOLUTION,
+    "color_supported": ipp.VALUE_BOOLEAN,
+    "sides_supported": ipp.VALUE_KEYWORD,
+}
+
+
+def _capability_group(**values: object) -> ipp.Group:
+    """A printer group carrying the attributes capability detection reads."""
+
+    return ipp.Group(
+        ipp.GROUP_PRINTER,
+        tuple(
+            ipp.Attribute(
+                name.replace("_", "-"),
+                _CAPABILITY_TAGS[name],
+                value if isinstance(value, tuple) else (value,),
+            )
+            for name, value in values.items()
+        ),
+    )
+
+
 def test_a_queue_maps_onto_the_published_printer_fields() -> None:
     printer = cups.printer_from_attributes(
         _group(
@@ -107,6 +135,71 @@ def test_a_state_the_vocabulary_does_not_publish_is_unknown() -> None:
     assert absent is not None and absent.state == "unknown"
     assert absent.is_accepting_jobs is None
     assert absent.make_and_model is None
+
+
+def test_every_published_capability_maps_from_its_attribute() -> None:
+    capabilities = cups.capabilities_from_attributes(
+        QUEUE,
+        _capability_group(
+            media_ready=("iso_a4_210x297mm", "na_letter_8.5x11in"),
+            printer_resolution_supported=((300, 300, 3), (600, 600, 3)),
+            color_supported=True,
+            sides_supported=("one-sided", "two-sided-long-edge"),
+        ),
+    )
+
+    assert capabilities == cups.PrinterCapabilities(
+        printer_id=QUEUE,
+        media_sizes=(
+            cups.MediaSize("iso_a4_210x297mm", 210.0, 297.0),
+            # 8.5 x 11 inches, in the millimetres the schema publishes.
+            cups.MediaSize("na_letter_8.5x11in", 215.9, 279.4),
+        ),
+        resolutions=(300, 600),
+        color_supported=True,
+        duplex_supported=True,
+    )
+
+
+def test_a_media_name_without_a_size_is_reported_by_name_alone() -> None:
+    # The schema's dimensions are optional, and a keyword that states none has no
+    # size to publish; naming it is what the printer itself said.
+    capabilities = cups.capabilities_from_attributes(
+        QUEUE, _capability_group(media_ready=("iso_a4_210x297mm", "iso_designated_long"))
+    )
+
+    assert capabilities.media_sizes == (
+        cups.MediaSize("iso_a4_210x297mm", 210.0, 297.0),
+        cups.MediaSize("iso_designated_long"),
+    )
+
+
+def test_a_resolution_the_schema_cannot_carry_as_dpi_is_left_out() -> None:
+    # Units 4 is dots per centimetre, which is not a dots-per-inch figure and whose
+    # conversion is not a whole number; the field is an integer dpi. A resolution
+    # two entries agree on is one resolution.
+    capabilities = cups.capabilities_from_attributes(
+        QUEUE,
+        _capability_group(
+            printer_resolution_supported=((300, 300, 3), (118, 118, 4), (300, 300, 3))
+        ),
+    )
+
+    assert capabilities.resolutions == (300,)
+
+
+def test_one_sided_only_is_not_duplex_and_silence_decides_nothing() -> None:
+    one_sided = cups.capabilities_from_attributes(
+        QUEUE, _capability_group(sides_supported=("one-sided",), color_supported=False)
+    )
+    silent = cups.capabilities_from_attributes(QUEUE, _capability_group())
+
+    assert one_sided.duplex_supported is False
+    assert one_sided.color_supported is False
+    assert silent.media_sizes == ()
+    assert silent.resolutions == ()
+    assert silent.color_supported is None
+    assert silent.duplex_supported is None
 
 
 def test_a_queue_name_the_identifier_pattern_rejects_is_not_a_printer() -> None:
@@ -169,3 +262,33 @@ def test_listing_is_ordered_and_agrees_with_asking_for_one_queue(
 
 def test_a_queue_the_server_does_not_have_is_not_a_printer(client: cups.CupsClient) -> None:
     assert client.get_printer("no-such-queue") is None
+
+
+def test_the_peer_queue_reports_the_capabilities_it_publishes(
+    client: cups.CupsClient,
+) -> None:
+    capabilities = client.get_capabilities(QUEUE)
+
+    # The peer's media, resolution, colour and sides are its own defaults, so the
+    # test asks what the attributes say rather than which values a device reports.
+    # The scheduler reports the media it holds as `media-ready`, and every name it
+    # reports states its own size, so the dimensions are a check on the parse.
+    assert capabilities is not None
+    assert capabilities.printer_id == QUEUE
+    assert capabilities.media_sizes
+    for media in capabilities.media_sizes:
+        assert media.name
+        stated = cups.MEDIA_SIZE_PATTERN.match(media.name.rpartition("_")[2])
+        if stated is None:
+            assert media.width_mm is None and media.height_mm is None
+        else:
+            assert media.width_mm is not None and media.height_mm is not None
+    assert all(isinstance(dpi, int) and dpi > 0 for dpi in capabilities.resolutions)
+    assert isinstance(capabilities.color_supported, bool)
+    assert isinstance(capabilities.duplex_supported, bool)
+
+
+def test_a_queue_the_server_does_not_have_has_no_capabilities(
+    client: cups.CupsClient,
+) -> None:
+    assert client.get_capabilities("no-such-queue") is None
