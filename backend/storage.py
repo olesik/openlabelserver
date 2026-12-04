@@ -30,10 +30,11 @@ import hashlib
 import json
 import secrets
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import URL, Engine, create_engine, delete, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -57,6 +58,9 @@ from backend.models import (
     TemplateRecord,
     TokenRecord,
 )
+
+if TYPE_CHECKING:
+    from printing.discovery import DiscoveredQueue
 
 # The database path setting CHECKLIST.md's Persistence section plans.
 DATABASE_ENV = "OPENLABEL_DATABASE"
@@ -903,16 +907,114 @@ class StoredPrinter:
     name: str
     state: str
     created_at: str
+    connection: str | None = None
+    make_and_model: str | None = None
+    is_accepting_jobs: bool | None = None
+    capabilities: dict[str, Any] | None = None
+    updated_at: str | None = None
+
+    def resource(self) -> dict[str, Any]:
+        """The body OpenAPI's `Printer` schema describes.
+
+        CUPS reports make and model as one string, so it is published as `model`: the
+        schema has no field for a combined description, and dividing the string into
+        `make` and `model` would report a split no specification defines.
+        """
+
+        resource: dict[str, Any] = {
+            "id": self.identifier,
+            "object": "printer",
+            "created_at": self.created_at,
+            "identifier": self.identifier,
+            "name": self.name,
+            "state": self.state,
+        }
+        if self.connection is not None:
+            resource["connection"] = self.connection
+        if self.make_and_model is not None:
+            resource["model"] = self.make_and_model
+        if self.is_accepting_jobs is not None:
+            resource["is_accepting_jobs"] = self.is_accepting_jobs
+        if self.updated_at is not None:
+            resource["updated_at"] = self.updated_at
+        return resource
+
+    def capability_resource(self) -> dict[str, Any]:
+        """The body OpenAPI's `PrinterCapabilities` schema describes.
+
+        A capability the printer never reported is left out rather than answered with
+        a default: the schema publishes the two flags as booleans, so `false` would
+        claim something no printer said, and a media name that states no size keeps its
+        name alone because the dimensions are optional.
+        """
+
+        document = self.capabilities or {}
+        body: dict[str, Any] = {
+            "printer_id": self.identifier,
+            "media_sizes": [
+                {key: value for key, value in size.items() if value is not None}
+                for size in document.get("media_sizes", ())
+            ],
+            "resolutions": list(document.get("resolutions", ())),
+        }
+        for name in ("color_supported", "duplex_supported"):
+            if document.get(name) is not None:
+                body[name] = document[name]
+        return body
+
+
+@dataclass(frozen=True)
+class PrinterReconciliation:
+    """What one discovery pass changed: the queues it found, added and removed."""
+
+    discovered: int
+    added: tuple[StoredPrinter, ...]
+    removed: tuple[str, ...]
+
+    def resource(self) -> dict[str, Any]:
+        """The body OpenAPI's `PrinterDiscoveryResult` schema describes."""
+
+        return {
+            "discovered": self.discovered,
+            "added": [printer.resource() for printer in self.added],
+            "removed": list(self.removed),
+        }
+
+
+def _discovered_fields(queue: DiscoveredQueue) -> dict[str, Any]:
+    """One discovered queue as its row's values, with its capabilities as JSON text."""
+
+    capabilities = queue.capabilities
+    document = {
+        "media_sizes": [
+            {"name": size.name, "width_mm": size.width_mm, "height_mm": size.height_mm}
+            for size in capabilities.media_sizes
+        ],
+        "resolutions": list(capabilities.resolutions),
+        "color_supported": capabilities.color_supported,
+        "duplex_supported": capabilities.duplex_supported,
+    }
+    printer = queue.printer
+    return {
+        "name": printer.name,
+        "state": printer.state,
+        "connection": printer.connection,
+        "make_and_model": printer.make_and_model,
+        "is_accepting_jobs": printer.is_accepting_jobs,
+        # Sorted so an unchanged printer serializes to the same text it stored, which
+        # is what lets `reconcile` tell a changed answer from a repeated one.
+        "capabilities": json.dumps(document, sort_keys=True),
+    }
 
 
 class PrinterStore:
     """The `printers` table: the printers the API treats as discovered (API §8.9).
 
-    Print job submission reads this table to answer §5.4's `printer-not-found`, and the
-    discovery operation that fills it is the Printing subsystem's: it reports CUPS/IPP
-    queues, and `insert` is the write that records one. Until discovery exists the table
-    is empty, so a submission naming any printer is the `422` §5.4 defines rather than
-    a job the server cannot print.
+    Print job submission reads this table to answer §5.4's `printer-not-found`, and
+    §8.9's discovery operation is what fills it: `reconcile` records every queue a CUPS
+    server reported with the capabilities it published, updates a queue whose answer
+    changed, and removes one the server no longer reports. One transaction is what keeps
+    a concurrent listing from reading a half-reconciled table.
     """
 
     def __init__(self, database: Database) -> None:
@@ -920,7 +1022,26 @@ class PrinterStore:
 
     @staticmethod
     def _printer(row: PrinterRecord) -> StoredPrinter:
-        return StoredPrinter(row.identifier, row.name, row.state, row.created_at)
+        return StoredPrinter(
+            row.identifier,
+            row.name,
+            row.state,
+            row.created_at,
+            row.connection,
+            row.make_and_model,
+            row.is_accepting_jobs,
+            None if row.capabilities is None else json.loads(row.capabilities),
+            row.updated_at,
+        )
+
+    def all(self) -> list[StoredPrinter]:
+        """Every discovered printer, ordered by identifier: an identity is unique."""
+
+        with self._database.lock, self._database.session() as session:
+            rows = session.scalars(
+                select(PrinterRecord).order_by(PrinterRecord.identifier)
+            ).all()
+            return [self._printer(row) for row in rows]
 
     def get(self, identifier: str) -> StoredPrinter | None:
         """The discovered printer named `identifier`, or `None`."""
@@ -930,10 +1051,10 @@ class PrinterStore:
             return None if row is None else self._printer(row)
 
     def insert(self, identifier: str, name: str, state: str = "unknown") -> StoredPrinter | None:
-        """Record a discovered printer; `None` when one already has that identifier.
+        """Record a printer known another way; `None` when the identifier is taken.
 
-        Re-running discovery over an unchanged queue is the caller's to reconcile, so a
-        known identifier is reported rather than overwritten here.
+        Discovery records a printer through `reconcile`, so this write leaves empty the
+        fields only a CUPS answer fills rather than inventing them for the printer.
         """
 
         stored = StoredPrinter(identifier, name, state, _now())
@@ -952,4 +1073,47 @@ class PrinterStore:
                 session.rollback()
                 return None
         return stored
+
+    def reconcile(self, queues: Iterable[DiscoveredQueue]) -> PrinterReconciliation:
+        """Write what discovery found and answer what changed (API §8.9).
+
+        A pass leaves the table agreeing with the server rather than only adding to it,
+        so a queue the server stopped reporting is removed. A queue whose answer differs
+        is rewritten and stamped with §7.1's `updated_at`; one that answers what the row
+        already holds is left alone, because a timestamp that moved on every refresh
+        would say a printer changed when none did.
+        """
+
+        found = {queue.printer.identifier: queue for queue in queues}
+        now = _now()
+        added: list[StoredPrinter] = []
+        removed: list[str] = []
+        with self._database.lock, self._database.session() as session:
+            rows = {row.identifier: row for row in session.scalars(select(PrinterRecord)).all()}
+            for identifier in sorted(set(rows) - set(found)):
+                session.delete(rows[identifier])
+                removed.append(identifier)
+            for identifier in sorted(found):
+                fields = _discovered_fields(found[identifier])
+                row = rows.get(identifier)
+                if row is None:
+                    session.add(PrinterRecord(identifier=identifier, created_at=now, **fields))
+                    added.append(
+                        StoredPrinter(
+                            identifier,
+                            fields["name"],
+                            fields["state"],
+                            now,
+                            fields["connection"],
+                            fields["make_and_model"],
+                            fields["is_accepting_jobs"],
+                            json.loads(fields["capabilities"]),
+                        )
+                    )
+                elif any(getattr(row, name) != value for name, value in fields.items()):
+                    for name, value in fields.items():
+                        setattr(row, name, value)
+                    row.updated_at = now
+            session.commit()
+        return PrinterReconciliation(len(found), tuple(added), tuple(removed))
 

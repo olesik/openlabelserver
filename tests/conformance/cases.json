@@ -582,6 +582,11 @@
       "check": "job_cancellation_stops_the_job"
     },
     {
+      "requirement": "AR-112",
+      "description": "a discovery fixture's queue is listed, retrievable by id and answered with its capabilities, and the calibration profile stored against the same queue has a printer.identifier equal to the listed printer's id",
+      "check": "printers_are_discovered_listed_and_retrievable_with_capabilities"
+    },
+    {
       "requirement": "AR-115",
       "description": "a completed render job's output downloads as the media type of the format it was accepted with, and a job whose output has not been produced answers no file",
       "check": "render_job_output_is_served_once_the_job_completes"

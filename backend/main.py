@@ -13,6 +13,9 @@ and cancellation
 code for a printer nothing discovered, for a stock that translates into geometry RenderSpec
 rejects, and for a profile selection it cannot order. A stored template names the
 uploaded assets it references by the API asset URIs this host serves (API §9.5). The
+printers resource serves the four operations of API §8.9 from the `printers` table:
+discovery asks the CUPS server `CUPS_SERVER` names for its queues and reconciles each
+one with the capabilities it publishes. The
 three catalogs, the assets, the idempotency records, the jobs and the discovered
 printers are SQLite tables (`backend/storage.py`); there is no job execution yet, so
 the routes that need one are not registered. Authentication is off unless
@@ -48,7 +51,7 @@ from backend import (
     storage,
     validation,
 )
-from printing import calibration
+from printing import calibration, cups, discovery
 
 # API Spec §3.1: the URI major version is the compatibility boundary.
 API_VERSION = "1.0"
@@ -1471,6 +1474,12 @@ def _printers(request: Request) -> storage.PrinterStore:
     return request.app.state.printers
 
 
+def _cups(request: Request) -> cups.CupsClient:
+    """The CUPS server this deployment discovers through (`CUPS_SERVER`, §8.9)."""
+
+    return request.app.state.cups
+
+
 def _print_calibration(
     request: Request,
     body: dict[str, Any],
@@ -1730,6 +1739,79 @@ async def create_print_job(request: Request) -> Any:
     return _accepted_job(request, submission, _print_jobs(request), PRINT_JOB_ID_PREFIX)
 
 
+@router.get("/printers", operation_id="listPrinters", summary="List discovered printers")
+def list_printers(request: Request, response: Response) -> dict[str, Any]:
+    """API §8.9 and §6: the discovered printers in the §6.2 pagination envelope.
+
+    The collection keeps the store's own order — the identifier, which is unique —
+    because the operation publishes no `sort` parameter to name another.
+    """
+
+    rows, pagination = _page(request, response, _printers(request).all())
+    return {
+        "object": "list",
+        "data": [printer.resource() for printer in rows],
+        "pagination": pagination,
+    }
+
+
+@router.post(
+    "/printers/discover",
+    operation_id="discoverPrinters",
+    summary="Refresh printer discovery",
+)
+def discover_printers(request: Request) -> Any:
+    """API §8.9: record every queue the configured CUPS server reports.
+
+    Discovery is the Printing subsystem's (`printing/discovery.py`) and the table it
+    writes is this service's, so one pass answers the published
+    `PrinterDiscoveryResult`: how many queues were found, the ones recorded for the
+    first time, and the identifiers of the ones the server no longer reports. A server
+    nothing answers at, or one that answers an IPP failure, is the `503` the operation
+    publishes rather than an empty result: reporting no printers would say the queues
+    are gone when the question was never answered.
+    """
+
+    try:
+        found = discovery.discover(_cups(request))
+    except cups.CupsError as error:
+        return problems.problem_response(
+            request, 503, f"Printer discovery could not ask the CUPS server: {error}"
+        )
+    return _printers(request).reconcile(found).resource()
+
+
+@router.get(
+    "/printers/{printer_id}", operation_id="getPrinter", summary="Retrieve printer details"
+)
+def read_printer(printer_id: str, request: Request) -> Any:
+    """API §8.9: one discovered printer, or the §5.2 `404` for an id none has."""
+
+    stored = _printers(request).get(printer_id)
+    if stored is None:
+        return _missing_resource(request, "printer", printer_id)
+    return stored.resource()
+
+
+@router.get(
+    "/printers/{printer_id}/capabilities",
+    operation_id="getPrinterCapabilities",
+    summary="Retrieve printer capabilities",
+)
+def read_printer_capabilities(printer_id: str, request: Request) -> Any:
+    """API §8.9: the capabilities reconciliation stored for one printer, or `404`.
+
+    The answer is what discovery recorded rather than a second question to the server,
+    so reading capabilities does not fail on a CUPS server that is down, and a printer
+    the last pass saw answers what that pass found.
+    """
+
+    stored = _printers(request).get(printer_id)
+    if stored is None:
+        return _missing_resource(request, "printer", printer_id)
+    return stored.capability_resource()
+
+
 def _versioned(response: JSONResponse) -> JSONResponse:
     """Stamp the active API version (AP-102) on a response the middleware never sees."""
 
@@ -1780,6 +1862,7 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     app.state.jobs = job_store
     app.state.print_jobs = catalogs.print_jobs()
     app.state.printers = catalogs.printers()
+    app.state.cups = cups.CupsClient.from_environment()
     app.state.idempotency = catalogs.idempotency()
     app.state.render_queue = queue
     app.state.tokens = catalogs.tokens()

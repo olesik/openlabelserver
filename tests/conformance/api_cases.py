@@ -36,7 +36,10 @@ the stock's page with the job's `data`, which is §9.2.2's order observed at the
 artifact, a template's inline `stock` is replaced rather than merged, and an effective
 document the schema rejects is refused before either pipeline executes it. `AR-111` follows from the
 same resource: `DELETE` on a pending print job cancels it, and repeating the request
-stays out of the `5xx` range. `AR-115` follows once a job holds a rendered file: a
+stays out of the `5xx` range. `AR-112` follows from the printers resource §8.9
+publishes: a discovery fixture's queue is listed, retrieved by its id and answered
+with its capabilities, and the calibration profile stored against the same queue names
+the id the listing published. `AR-115` follows once a job holds a rendered file: a
 completed job's download is the bytes it holds, under its format's media type, and a job
 without one is served no file. `AJ-103` stays open: it
 asks for a valid StockSpec that translates into an invalid RenderSpec, and the v1.0
@@ -69,6 +72,7 @@ if str(ROOT) not in sys.path:
 from fastapi.testclient import TestClient  # noqa: E402
 
 from backend.main import create_app  # noqa: E402
+from printing import cups  # noqa: E402
 
 MISSING_PATH = "/v1/no-such-resource"
 VALIDATE_PATH = "/v1/templates/minimal-valid/validate"
@@ -81,6 +85,7 @@ CALIBRATION_COLLECTION = "/v1/calibrations"
 ASSET_COLLECTION = "/v1/assets"
 JOB_COLLECTION = "/v1/render-jobs"
 PRINT_JOB_COLLECTION = "/v1/print-jobs"
+PRINTER_COLLECTION = "/v1/printers"
 # API §8.7: the statuses a render job may hold, as the section publishes them.
 JOB_STATUSES = ("queued", "processing", "completed", "failed", "cancelled")
 # The published `ambiguous_calibration_error.json` example names this printer with these
@@ -1618,6 +1623,117 @@ def effective_documents_are_validated_before_execution() -> tuple[bool, str]:
     )
 
 
+class _DiscoveryFixture:
+    """The CUPS client a discovery case answers with: its queues and what they publish.
+
+    Discovery asks one listing and one capabilities question per queue, which is the
+    two methods `printing.cups.CupsClient` answers over IPP, so a stub standing in for
+    the scheduler needs nothing else.
+    """
+
+    def __init__(
+        self, *queues: tuple[cups.DiscoveredPrinter, cups.PrinterCapabilities]
+    ) -> None:
+        self._queues = {
+            printer.identifier: (printer, capabilities) for printer, capabilities in queues
+        }
+
+    def get_printers(self) -> tuple[cups.DiscoveredPrinter, ...]:
+        return tuple(printer for printer, _ in self._queues.values())
+
+    def get_capabilities(self, identifier: str) -> cups.PrinterCapabilities | None:
+        answered = self._queues.get(identifier)
+        return None if answered is None else answered[1]
+
+
+def _discovery_fixture(identifier: str = PRINT_PRINTER) -> _DiscoveryFixture:
+    """The requirement's discovery fixture: one well-known queue and its capabilities."""
+
+    return _DiscoveryFixture(
+        (
+            cups.DiscoveredPrinter(
+                identifier=identifier,
+                name="Warehouse Zebra",
+                connection="cups",
+                state="idle",
+                make_and_model="Zebra ZT410",
+                is_accepting_jobs=True,
+            ),
+            cups.PrinterCapabilities(
+                printer_id=identifier,
+                media_sizes=(
+                    cups.media_size("iso_a4_210x297mm"),
+                    cups.media_size("na_letter_8.5x11in"),
+                ),
+                resolutions=(300, 600),
+                color_supported=True,
+                duplex_supported=False,
+            ),
+        )
+    )
+
+
+def printers_are_discovered_listed_and_retrievable_with_capabilities() -> tuple[bool, str]:
+    """AR-112: printers are listed, discoverable and retrievable, and their ids agree.
+
+    The requirement's published verification is a discovery fixture with the identifier
+    equality asserted, so a calibration profile naming the queue is stored before the
+    discovery pass runs: the printer the profile speaks about and the printer discovery
+    records have to be one identifier, not two spellings of one queue.
+    """
+
+    app = create_app()
+    app.state.cups = _discovery_fixture()
+    client = TestClient(app)
+    profile = client.post(CALIBRATION_COLLECTION, json=_print_profile("conformance-printer"))
+    discovery = _json_body(client.post(f"{PRINTER_COLLECTION}/discover"))
+    listing = _json_body(client.get(PRINTER_COLLECTION))
+    detail = client.get(f"{PRINTER_COLLECTION}/{PRINT_PRINTER}")
+    capabilities = client.get(f"{PRINTER_COLLECTION}/{PRINT_PRINTER}/capabilities")
+    printer = _json_body(detail)
+    published = _json_body(capabilities)
+    stored = (_json_body(profile).get("document") or {}).get("printer") or {}
+    listed = (listing.get("data") or [{}])[0]
+    checks = {
+        "the calibration profile naming the queue is stored": profile.status_code == 201,
+        "discovery answers the queue it found": (
+            discovery.get("discovered") == 1
+            and [entry.get("id") for entry in discovery.get("added") or []] == [PRINT_PRINTER]
+        ),
+        "the queue is listed": (
+            listing.get("object") == "list"
+            and [entry.get("id") for entry in listing.get("data") or []] == [PRINT_PRINTER]
+        ),
+        "the listed printer is retrievable by its id": (
+            detail.status_code == 200 and printer == listed
+        ),
+        "its capabilities are served for that id": (
+            capabilities.status_code == 200 and published.get("printer_id") == PRINT_PRINTER
+        ),
+        "the capabilities are the ones the queue publishes": (
+            [size.get("name") for size in published.get("media_sizes") or []]
+            == ["iso_a4_210x297mm", "na_letter_8.5x11in"]
+            and published.get("resolutions") == [300, 600]
+            and published.get("color_supported") is True
+            and published.get("duplex_supported") is False
+        ),
+        # AR-112's published verification: the profile's printer identifier and the
+        # printer the API publishes name one printer once both exist.
+        "a calibration printer identifier equals the listed printer id": (
+            stored.get("identifier") == printer.get("id") == published.get("printer_id")
+        ),
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "discovery recorded the fixture queue, the collection listed it and the id route "
+        "returned it, its capabilities answered the media, resolutions, colour and sides "
+        "it published, and the stored profile's printer identifier equalled the listed "
+        "printer's id and the capability document's printer_id"
+    )
+
+
 CHECKS = {
     "resource_uris_are_versioned": resource_uris_are_versioned,
     "api_version_is_reported": api_version_is_reported,
@@ -1685,5 +1801,8 @@ CHECKS = {
     "stock_id_discards_the_inline_stock_geometry": stock_id_discards_the_inline_stock_geometry,
     "effective_documents_are_validated_before_execution": (
         effective_documents_are_validated_before_execution
+    ),
+    "printers_are_discovered_listed_and_retrievable_with_capabilities": (
+        printers_are_discovered_listed_and_retrievable_with_capabilities
     ),
 }

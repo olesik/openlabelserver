@@ -108,20 +108,21 @@ These principles may only change through the RFC process.
 
 Implementation began in Wave 4 per [MILESTONES.md](MILESTONES.md) and is defined
 by the [REST API specification](specs/api/specification.md). `backend/main.py`
-serves `GET /v1/health`, `GET /v1/info`, the templates resource — the paginated
-collection, create, retrieve, replace, metadata patch and delete — and the
-stateless `POST /v1/templates/{template_id}/validate`, stamps `X-API-Version` on
-every response and answers every error as an RFC 9457 `application/problem+json`
-document. Templates, stocks, calibration profiles and assets are stored in SQLite
-(`backend/storage.py`), and `OPENLABEL_AUTH` enables the Bearer-token and API-key
-credential layer (`backend/auth.py`) that issues the §4.3 tokens and §4.4 keys it is
-configured for; §8.9's printers resource waits for the Printing subsystem's discovery,
-and print jobs are accepted rather than printed. An item is checked once all of it is
+serves every operation API §8 publishes — the system endpoints, the templates,
+stocks, calibrations, assets, render job and print job resources, the stateless
+`POST /v1/templates/{template_id}/validate` and the printers resource — stamps
+`X-API-Version` on every response and answers every error as an RFC 9457
+`application/problem+json` document. Templates, stocks, calibration profiles and
+assets are stored in SQLite (`backend/storage.py`), and `OPENLABEL_AUTH` enables the
+Bearer-token and API-key credential layer (`backend/auth.py`) that issues the §4.3
+tokens and §4.4 keys it is configured for; §8.9's printers are the queues the Printing
+subsystem discovers over CUPS/IPP and reconciles into the `printers` table, and print
+jobs are accepted rather than printed. An item is checked once all of it is
 implemented, so only the finished ones are checked.
 
 ## Service (B1 — API)
 
-- [x] FastAPI application and `/v1` routing for the endpoints in API Section 8: every operation the section publishes is served except §8.9's printers resource (`GET /v1/printers`, `POST /v1/printers/discover`, `GET /v1/printers/{printer_id}` and `GET /v1/printers/{printer_id}/capabilities`), which waits for the CUPS/IPP discovery the Printing subsystem owns (Wave 5) and for a CUPS daemon or IPP printer to discover from, which neither development nor CI provides ([printing/README.md](printing/README.md) records both), and is the one set `tests/test_openapi_contract.py` still names as deferred
+- [x] FastAPI application and `/v1` routing for the endpoints in API Section 8: every operation the section publishes is served, including §8.9's printers resource (`GET /v1/printers`, `POST /v1/printers/discover`, `GET /v1/printers/{printer_id}` and `GET /v1/printers/{printer_id}/capabilities`), which reconciles the queues a CUPS server reports and the capabilities each publishes into the `printers` table and reads them back, so `tests/test_openapi_contract.py` defers no operation at all
 - [x] Request and response validation against the published OpenAPI contract (`tests/test_openapi_contract.py`: every served operation answers a status, media type and body the contract documents, and every published operation is served or named as deferred)
 - [x] RFC 9457 `application/problem+json` error model with the standard types (Section 5.2)
 - [x] Stateless `POST /v1/templates/{template_id}/validate` with the RFC-0001 `409` and the Section 5.3 `422` body, including its `errors` entries (`AP-104`, `AP-106`, `AQ-101`)
@@ -129,11 +130,11 @@ implemented, so only the finished ones are checked.
 - [x] Stocks and calibration profiles: paginated `GET /v1/stocks` and `GET /v1/calibrations` with the Section 6.2 envelope, the Section 6.1 bounds, `sort`, the stocks `filter` and the calibrations `printer_id`, and `POST`, `GET`, `PUT`, `PATCH` and `DELETE` with the Section 9.3 `document.metadata.id` identity, catalog uniqueness, the `422` before persistence and the `204` delete (`AR-104`)
 - [x] Stable business-rule codes (Section 5.4): all five are answered — `missing-template-or-document`, `stock-not-found`, `printer-not-found` and `stock-translation-failed` by `tests/test_print_jobs.py` and the render job tests, and `ambiguous-calibration-profile` with its RFC-0004 `context` compared whole with the published `ambiguous_calibration_error.json` (`AJ-108`) — while `stock-translation-failed` is reachable only from a stock stored before the resource validated its documents, because the v1.0 StockSpec and RenderSpec constraints on the mapped fields are identical (`AJ-103` stays open for that reason)
 - [x] Authentication: Bearer token, `X-API-Key`, and viewer/operator/admin roles (§4, configured by `OPENLABEL_AUTH`), with §4.3's password, API-key and refresh-token grants issuing access and single-use refresh tokens the `tokens` table holds, §4.4's key lifecycle under `/v1/auth/api-keys` storing only a digest and answering the secret once, and `GET /v1/auth/me` answering the §4.5 principal
-- [x] Pagination envelope on every collection (Section 8): the §6.2 envelope of every served collection — templates, stocks, calibrations, assets, render jobs and print jobs — is validated against the published list schemas
+- [x] Pagination envelope on every collection (Section 8): the §6.2 envelope of every served collection — templates, stocks, calibrations, assets, render jobs, print jobs and printers — is validated against the published list schemas
 
 ## Persistence (B2 — Storage)
 
-- [x] SQLAlchemy models for templates, stocks, calibrations, assets and jobs (`backend/models.py`)
+- [x] SQLAlchemy models for templates, stocks, calibrations, assets, jobs and printers (`backend/models.py`): a printer row carries what discovery reported — the identifier, name and state the `Printer` schema requires, the connection, the make-and-model string, the accepting flag and the capabilities as the document `PrinterCapabilities` publishes
 - [x] SQLite database (the file `OPENLABEL_DATABASE` names, process-local otherwise)
 - [x] Configuration loading for the database path and the credentials (`backend/config.py`, `tests/test_config.py`): `Settings.from_environment` reads `OPENLABEL_DATABASE` and `OPENLABEL_AUTH` once, when the application is built, and `create_app` takes both from the `Settings` it returns — an unset variable and an empty one both mean the default, and a value that is present but invalid stops the application with a message naming the variable and, for `OPENLABEL_AUTH`, the principal and field at fault — while the bind address, port and log level stay with `scripts/entrypoints/backend.sh` because no backend code reads them
 - [x] Configuration loading for the storage root: the storage root is the SQLite file `OPENLABEL_DATABASE` names, because the asset bytes are rows of it beside the catalog, token and job rows, so the location a deployment configures is that path and there is no directory setting to add while the assets live inside the database
@@ -164,6 +165,7 @@ implemented, so only the finished ones are checked.
 
 - [ ] `CP-API` conformance: protocol, resources, cross-specification behaviour and the RFC-0001 replay cases (`AP-*`, `AJ-*`, `AQ-*`)
 - [x] Ambiguous-profile rejection asserted against the published `context` (`AJ-108`: the `422` body compared whole with `specs/api/examples/ambiguous_calibration_error.json`)
+- [x] Printer discovery asserted against the published verification (`AR-112`): a discovery fixture's queue is listed, discoverable, retrievable by its id and answered with the capabilities it publishes, and a calibration profile stored against the same queue names the id the listing published, so the profile's `printer.identifier` and the printer's `id` are equal
 
 ---
 
@@ -207,21 +209,24 @@ than rasterized or approximated.
 
 # Printing
 
-`printing/` implements the CalibrationSpec engine only: the Section 7 transform,
-the Section 8 profile selection with the RFC-0004 ambiguity error, and the
-Section 9.6 recommended-range warnings (`CP-CE`). Printer discovery, CUPS/IPP,
-queue management, job history and raw PostScript submission are not yet
-implemented, as [printing/README.md](printing/README.md) records.
+`printing/` implements the CalibrationSpec engine — the Section 7 transform, the
+Section 8 profile selection with the RFC-0004 ambiguity error, and the Section 9.6
+recommended-range warnings (`CP-CE`) — and the CUPS/IPP discovery §8.9's printers
+come from: `ipp.py` is the RFC 8010 codec, `cups.py` the client that maps a queue and
+its capabilities onto the published fields, and `discovery.py` the pass that asks for
+every queue with its capabilities. Queue management, job history and raw PostScript
+submission are not yet implemented, as [printing/README.md](printing/README.md)
+records.
 
-- [ ] Printer Discovery
-- [ ] IPP
-- [ ] CUPS
+- [x] Printer Discovery
+- [x] IPP
+- [x] CUPS
 - [ ] Queue Management
 - [ ] Job History
 - [x] Calibration profile engine (CalibrationSpec Section 7 transform, Section 8 selection, Section 9.6 ranges)
 - [ ] Applying a calibration profile to a print job (Section 9.4: after layout, before submission)
 - [ ] Raw PostScript
-- [ ] Printer Capability Detection
+- [x] Printer Capability Detection
 
 ---
 
