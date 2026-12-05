@@ -119,13 +119,24 @@ scheduler accepting a job is verified there; the bytes and the `copies` omission
 pinned on any machine by a client whose transport records the request instead of
 posting it.
 
+## Print execution
+
+`backend/execution.py` runs the print queue over this transport. A `queued` job is
+claimed as `rendering`, its document is built the way a render job's is, and the
+CalibrationSpec Section 7 transform of the profile the submission settled is applied
+after layout and before emission: `calibration.matrix` is that transform as
+`[a, b, c, d, e, f]`, and `renderer.output.artifact` composes it into the page plan each
+writer emits, with `scope: "label"` read in each label cell's own frame. The document
+then goes to `submit_job`, which is the section's `printing` step; a scheduler that
+takes it finishes the job as `completed`, and a renderer or printer that refuses it
+ends `failed` with the §5.5 `error` the resource carries. A profile disabled since
+submission applies nothing (Section 9.8).
+
 ## What remains
 
-- **The print consumer.** A document can be submitted, but nothing produces one yet:
-  `backend/execution.py` leaves print jobs `queued`, so the step that renders a job,
-  applies the CalibrationSpec Section 7 transform after layout resolution and before
-  emission and moves it through §8.8's `rendering` and `printing` does not exist. That
-  is what makes this transport reachable from the API.
+- **Job tracking.** `completed` means the scheduler took the job, which is where this
+  service's part ends: §8.8 publishes no field for the printer's own job id, so a job
+  that fails at the device afterwards is not reported here.
 
 - **A printer.** The specification-test job starts `cupsd` and `ippeveprinter`, so
   discovery is verified against a real CUPS server, but that peer is a test

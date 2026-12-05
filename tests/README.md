@@ -76,6 +76,12 @@ the four §8.9 operations — reconcile, list, retrieve and capabilities — aga
 client everywhere and against that peer where it runs, including the `503` a server
 that cannot be asked earns.
 
+[test_printing_calibration.py](test_printing_calibration.py) checks the Section 7 map
+`printing.calibration.matrix` against `apply_transform` point by point, and
+[test_print_execution.py](test_print_execution.py) drives the print queue: the statuses
+it walks, the profile that reaches the renderer as that map, the media type and copies
+it submits, and the §5.5 failure each step earns.
+
 ## Status
 
 `scripts/test.sh` runs schema validation, OpenAPI validation, example/snippet

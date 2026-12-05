@@ -108,6 +108,9 @@ def _capabilities(
 @pytest.fixture()
 def client() -> Iterator[TestClient]:
     with TestClient(main.create_app()) as test_client:
+        # Submission only: a print job this file submits must hold `queued` and not be
+        # executed against the stub client discovery uses.
+        test_client.app.state.print_queue.stop()
         test_client.app.state.cups = StubCups((_printer(), _capabilities()))
         yield test_client
 

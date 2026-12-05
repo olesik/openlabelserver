@@ -1,24 +1,33 @@
-"""Rendering the queued render jobs (API §8.7, §9.1, §9.2.2 and §5.5).
+"""Executing the queued render jobs and print jobs (API §8.7, §8.8, §9.4).
 
-A render job is accepted as `queued` and this queue is what moves it on. One job at a
-time is claimed — `processing`, the status §8.7 gives a job the executor holds — its
-effective document is built in the order §9.2.2 states, and it is rendered with
+A render job is accepted as `queued` and the render queue is what moves it on. One job
+at a time is claimed — `processing`, the status §8.7 gives a job the executor holds —
+its effective document is built in the order §9.2.2 states, and it is rendered with
 `renderer.output.artifact` in the format the submission was accepted with; the artifact
 is stored where the output download serves it. The renderer validates the document
 before it draws anything (§9.1), so an effective document that fails the published
 schema raises there rather than being rendered anyway.
 
-A job that cannot be rendered becomes `failed` with the §5.5 `error` the job resource
-carries, and a job cancelled while it renders keeps `cancelled`: the lifecycle refuses
-the completion, and the cancellation that got there first is the answer.
+A print job takes the longer path §8.8 publishes. Its document is built the same way and
+rendered in the format it declares, with the CalibrationSpec Section 7 transform of the
+profile the submission settled composed into the plan after layout and before emission —
+`renderer.output.artifact` applies it where the artifact is written, so the emitted
+coordinates are the calibrated ones rather than a second pass over the bytes — and the
+document is then submitted to the printer's queue with IPP `Print-Job`
+(`printing/cups.py`). Its status follows the section: `rendering` while the document is
+produced, `printing` while the scheduler is asked to take it, and `completed` once the
+scheduler has. That is where this service's part ends: a print job holds no printer-side
+job id (§8.8 publishes no field for one), so nothing here follows the label onto paper.
 
-The queue belongs to the application. `create_app` starts it on startup and stops it on
-shutdown, so a served deployment executes what it accepts; nothing here is a route,
-because §8.7 publishes no operation that triggers a job. `run_once` renders one job
-without waiting on the thread, which is how the tests drive it.
+A job that cannot be rendered or submitted becomes `failed` with the §5.5 `error` the
+job resource carries, and a job cancelled while it runs keeps `cancelled`: the lifecycle
+refuses the completion, and the cancellation that got there first is the answer.
 
-Print jobs are not executed here: §8.8's `printing` step is the Printing subsystem's
-transport, so a print job stays `queued` until that exists.
+The queues belong to the application. `create_app` starts them on startup and stops them
+on shutdown, so a served deployment executes what it accepts; nothing here is a route,
+because neither section publishes an operation that triggers a job. `run_once` executes
+the oldest queued job of its own table without waiting on the thread, which is how the
+tests drive it.
 """
 
 from __future__ import annotations
@@ -33,6 +42,7 @@ from typing import Any
 import renderer.output
 from backend import jobs as construction
 from backend import storage
+from printing import calibration, cups, ipp
 
 # API §5.5: the error types a failed job carries, drawn from the §5.2 table so a job
 # reports a failure in the vocabulary the rest of the API answers with.
@@ -40,7 +50,12 @@ FAILURE_TYPES = {
     "not-found": "https://openlabelserver.org/errors/not-found",
     "validation-error": "https://openlabelserver.org/errors/validation-error",
     "internal-error": "https://openlabelserver.org/errors/internal-error",
+    "service-unavailable": "https://openlabelserver.org/errors/service-unavailable",
 }
+
+# API §8.7 and §8.8: the media type a job's output is served or submitted as. The
+# renderer's two formats are the API's two output formats, so one table names both.
+OUTPUT_MEDIA_TYPES = {"pdf": "application/pdf", "postscript": "application/postscript"}
 
 # API §9.5: the asset URI a stored template names an uploaded asset by — the path this
 # API serves it from, on whatever host the client uploaded through.
@@ -57,115 +72,26 @@ class JobFailure(Exception):
             self.error["detail"] = detail
 
 
-class RenderQueue:
-    """The `queued` render jobs, rendered in the order they were accepted."""
+class EffectiveDocument:
+    """What a job renders: the document §9.2.2 builds, with its §9.5 assets resolved.
+
+    The document is a copy: the stored template or the submission's body is what the
+    job was accepted with, and the effective document is a second one.
+    """
 
     def __init__(
         self,
-        jobs: storage.JobStore,
         templates: storage.DocumentStore,
         stocks: storage.DocumentStore,
         assets: storage.AssetStore,
-        *,
-        render: Callable[..., bytes] = renderer.output.artifact,
     ) -> None:
-        self._jobs = jobs
         self._templates = templates
         self._stocks = stocks
         self._assets = assets
-        self._render = render
-        self._wake = threading.Event()
-        self._stopping = threading.Event()
-        self._thread: threading.Thread | None = None
 
-    def run_once(self) -> bool:
-        """Render the oldest queued job; `False` when no job is queued.
+    def build(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Build the effective document for one job's stored `request`."""
 
-        The job is claimed before it is rendered, so a job another caller claimed is
-        left alone, and its terminal status is stored only if it was not cancelled
-        meanwhile.
-        """
-
-        queued = [job for job in self._jobs.all() if job.status == "queued"]
-        if not queued:
-            return False
-        job = min(queued, key=lambda stored: (stored.created_at, stored.id))
-        try:
-            claimed = self._jobs.transition(job.id, "processing")
-        except ValueError:
-            return False
-        if claimed is None:
-            return False
-        try:
-            artifact = self._render(
-                self._effective(claimed), format=claimed.request["output"]["format"]
-            )
-        except JobFailure as failure:
-            self._finished(job.id, "failed", error=failure.error)
-        except ValueError as refused:
-            # The renderer's own refusals — a document the schema rejects, an asset or a
-            # font it cannot read, an output the backend cannot carry — all subclass it.
-            self._finished(
-                job.id,
-                "failed",
-                error={
-                    "type": FAILURE_TYPES["validation-error"],
-                    "message": str(refused),
-                },
-            )
-        except Exception as error:  # noqa: BLE001 — §5.5 reports whatever stopped the job
-            self._finished(
-                job.id,
-                "failed",
-                error={
-                    "type": FAILURE_TYPES["internal-error"],
-                    "message": str(error) or type(error).__name__,
-                },
-            )
-        else:
-            self._finished(job.id, "completed", output=artifact)
-        return True
-
-    def start(self) -> None:
-        """Render accepted jobs in the background, until `stop`."""
-
-        if self._thread is not None:
-            return
-        self._stopping.clear()
-        self._thread = threading.Thread(target=self._loop, name="render-queue", daemon=True)
-        self._thread.start()
-
-    def stop(self) -> None:
-        """Stop the thread after the job it holds, if any."""
-
-        self._stopping.set()
-        self._wake.set()
-        if self._thread is not None:
-            self._thread.join()
-            self._thread = None
-
-    def wake(self) -> None:
-        """Ask the thread to look for work now: a job was just accepted."""
-
-        self._wake.set()
-
-    def _loop(self) -> None:
-        """Render whatever is queued, then wait to be woken."""
-
-        while not self._stopping.is_set():
-            self._wake.wait(timeout=0.5)
-            self._wake.clear()
-            while not self._stopping.is_set() and self.run_once():
-                pass
-
-    def _effective(self, job: storage.StoredJob) -> dict[str, Any]:
-        """The document §9.2.2 builds for `job`, with its §9.5 assets resolved.
-
-        The document is a copy: the stored template or the submission's body is what
-        the job was accepted with, and the effective document is a second one.
-        """
-
-        request = job.request
         template_id = request.get("template_id")
         if template_id is None:
             document = copy.deepcopy(request["document"])
@@ -212,12 +138,281 @@ class RenderQueue:
         encoded = base64.b64encode(stored.content).decode("ascii")
         return f"data:{stored.content_type};base64,{encoded}"
 
+
+class JobQueue:
+    """One job table's queue: its oldest `queued` job at a time, in a background thread."""
+
+    def __init__(self, jobs: storage.JobStore, *, name: str) -> None:
+        self._jobs = jobs
+        self._name = name
+        self._wake = threading.Event()
+        self._stopping = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def run_once(self) -> bool:
+        """Execute the oldest queued job; `False` when no job is queued."""
+
+        raise NotImplementedError
+
+    def start(self) -> None:
+        """Execute accepted jobs in the background, until `stop`."""
+
+        if self._thread is not None:
+            return
+        self._stopping.clear()
+        self._thread = threading.Thread(target=self._loop, name=self._name, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Stop the thread after the job it holds, if any."""
+
+        self._stopping.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join()
+            self._thread = None
+
+    def wake(self) -> None:
+        """Ask the thread to look for work now: a job was just accepted."""
+
+        self._wake.set()
+
+    def _loop(self) -> None:
+        """Execute whatever is queued, then wait to be woken."""
+
+        while not self._stopping.is_set():
+            self._wake.wait(timeout=0.5)
+            self._wake.clear()
+            while not self._stopping.is_set() and self.run_once():
+                pass
+
+    def _claimed(self, job_id: str, status: str) -> storage.StoredJob | None:
+        """Move a job to `status`, or `None` when its lifecycle or another claim refused."""
+
+        try:
+            return self._jobs.transition(job_id, status)
+        except ValueError:
+            return None
+
+    def _failed(self, job_id: str, error: Exception) -> None:
+        """Store `error` as the §5.5 failure it makes of the job.
+
+        A `JobFailure` already carries the body the resource exposes; the renderer's
+        own refusals subclass `ValueError` (§9.1's validation and the output backend's
+        limits), and anything else is reported as the internal failure it is.
+        """
+
+        if isinstance(error, JobFailure):
+            self._finished(job_id, "failed", error=error.error)
+        elif isinstance(error, ValueError):
+            self._finished(
+                job_id,
+                "failed",
+                error={"type": FAILURE_TYPES["validation-error"], "message": str(error)},
+            )
+        else:
+            self._finished(
+                job_id,
+                "failed",
+                error={
+                    "type": FAILURE_TYPES["internal-error"],
+                    "message": str(error) or type(error).__name__,
+                },
+            )
+
     def _finished(self, job_id: str, status: str, **outcome: Any) -> None:
-        """Store a job's terminal status, unless it was cancelled while it rendered."""
+        """Store a job's terminal status, unless it was cancelled while it ran."""
 
         try:
             self._jobs.transition(job_id, status, **outcome)
         except ValueError:
-            # §8.7 makes a terminal status final, so a job cancelled mid-render keeps
-            # `cancelled` rather than being completed by the executor that lost it.
+            # A terminal status is final (§8.7, §8.8), so a job cancelled mid-run keeps
+            # `cancelled` rather than being completed by the queue that lost it.
             pass
+
+
+class RenderQueue(JobQueue):
+    """The `queued` render jobs, rendered in the order they were accepted."""
+
+    def __init__(
+        self,
+        jobs: storage.JobStore,
+        templates: storage.DocumentStore,
+        stocks: storage.DocumentStore,
+        assets: storage.AssetStore,
+        *,
+        render: Callable[..., bytes] = renderer.output.artifact,
+    ) -> None:
+        super().__init__(jobs, name="render-queue")
+        self._documents = EffectiveDocument(templates, stocks, assets)
+        self._render = render
+
+    def run_once(self) -> bool:
+        """Render the oldest queued job; `False` when no job is queued.
+
+        The job is claimed before it is rendered, so a job another caller claimed is
+        left alone, and its terminal status is stored only if it was not cancelled
+        meanwhile.
+        """
+
+        queued = [job for job in self._jobs.all() if job.status == "queued"]
+        if not queued:
+            return False
+        job = min(queued, key=lambda stored: (stored.created_at, stored.id))
+        claimed = self._claimed(job.id, "processing")
+        if claimed is None:
+            return False
+        try:
+            artifact = self._render(
+                self._documents.build(claimed.request),
+                format=claimed.request["output"]["format"],
+            )
+        except Exception as error:  # noqa: BLE001 — §5.5 reports whatever stopped the job
+            self._failed(job.id, error)
+        else:
+            self._finished(job.id, "completed", output=artifact)
+        return True
+
+
+class PrintQueue(JobQueue):
+    """The `queued` print jobs: rendered with their profile, then submitted (§8.8)."""
+
+    def __init__(
+        self,
+        jobs: storage.JobStore,
+        templates: storage.DocumentStore,
+        stocks: storage.DocumentStore,
+        calibrations: storage.DocumentStore,
+        assets: storage.AssetStore,
+        *,
+        render: Callable[..., bytes] = renderer.output.artifact,
+        submit: Callable[..., None] | None = None,
+    ) -> None:
+        super().__init__(jobs, name="print-queue")
+        self._documents = EffectiveDocument(templates, stocks, assets)
+        self._calibrations = calibrations
+        self._render = render
+        self._submit = submit or _submit_to_environment
+
+    def run_once(self) -> bool:
+        """Print the oldest queued job; `False` when no job is queued.
+
+        The job is claimed as `rendering` before its document is produced, so a failed
+        render is a fact of that step, and `printing` is claimed before the scheduler
+        is asked, so the status says which step the job is in while it is in it.
+        """
+
+        queued = [job for job in self._jobs.all() if job.status == "queued"]
+        if not queued:
+            return False
+        job = min(queued, key=lambda stored: (stored.created_at, stored.id))
+        claimed = self._claimed(job.id, "rendering")
+        if claimed is None:
+            return False
+        try:
+            document, media_type = self._printable(claimed.request)
+        except Exception as error:  # noqa: BLE001 — §5.5 reports whatever stopped the job
+            self._failed(job.id, error)
+        else:
+            self._printing(job.id, document, media_type)
+        return True
+
+    def _printable(self, request: dict[str, Any]) -> tuple[bytes, str]:
+        """The calibrated document this job submits, and the media type it is.
+
+        The format is the effective document's own `output`, because §8.8's submission
+        publishes no `output` option to name one with — the render queue reads the
+        submission's, and this is the one place the two paths differ on purpose.
+
+        The calibration profile is the one the submission settled, applied as
+        CalibrationSpec Section 7 states: after layout resolution and before emission,
+        with its `scope` deciding whether the transform is read against the page or
+        against each label cell. A profile disabled since submission applies nothing
+        (Section 9.8), and one that is gone is the failure it is.
+        """
+
+        document = self._documents.build(request)
+        requested = str((document.get("output") or {}).get("format") or "pdf")
+        if requested not in OUTPUT_MEDIA_TYPES:
+            raise JobFailure(
+                "validation-error", f"output format {requested!r} is not one the API serves"
+            )
+        profile = self._profile(request.get("calibration_id"))
+        transform: tuple[float, ...] | None = None
+        per_label = False
+        if profile is not None and calibration.is_enabled(profile):
+            transform = calibration.matrix(profile.get("transform"))
+            per_label = (profile.get("scope") or "page") == "label"
+        artifact = self._render(
+            document, format=requested, transform=transform, per_label=per_label
+        )
+        return artifact, OUTPUT_MEDIA_TYPES[requested]
+
+    def _profile(self, calibration_id: str | None) -> dict[str, Any] | None:
+        """The stored CalibrationSpec profile a job prints with, or `None` for identity."""
+
+        if calibration_id is None:
+            return None
+        stored = self._calibrations.get(calibration_id)
+        if stored is None:
+            raise JobFailure(
+                "not-found", f'No calibration profile "{calibration_id}" is stored.'
+            )
+        return stored.document
+
+    def _printing(self, job_id: str, document: bytes, media_type: str) -> None:
+        """Ask the printer to take `document`, and finish the job once it has."""
+
+        claimed = self._claimed(job_id, "printing")
+        if claimed is None:
+            return
+        request = claimed.request
+        try:
+            self._submit(
+                request["printer_id"],
+                document,
+                document_format=media_type,
+                copies=request.get("copies"),
+            )
+        except Exception as error:  # noqa: BLE001 — §5.5 reports whatever stopped the job
+            self._finished(job_id, "failed", error=_printer_error(error))
+        else:
+            self._finished(job_id, "completed")
+
+
+def _printer_error(error: Exception) -> dict[str, Any]:
+    """The §5.5 error a printer that would not take the document earns.
+
+    A queue the scheduler no longer has is the `not-found` a submission naming an
+    unknown printer answers; anything else — nothing answering, or a document the
+    printer refuses — is the `service-unavailable` a dependency that did not take the
+    job earns (§5.2 names CUPS there).
+    """
+
+    if (
+        isinstance(error, cups.CupsStatusError)
+        and error.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND
+    ):
+        return {"type": FAILURE_TYPES["not-found"], "message": str(error)}
+    return {
+        "type": FAILURE_TYPES["service-unavailable"],
+        "message": str(error) or type(error).__name__,
+    }
+
+
+def _submit_to_environment(
+    printer_id: str,
+    document: bytes,
+    *,
+    document_format: str,
+    copies: int | None = None,
+) -> None:
+    """Submit with the client the deployment's `CUPS_SERVER` configures (§8.9).
+
+    A client per job rather than the one the routes ask for discovery: a client owns
+    the request id of its next message, and this runs on the queue's own thread.
+    """
+
+    cups.CupsClient.from_environment().submit_job(
+        printer_id, document, document_format=document_format, copies=copies
+    )
