@@ -54,6 +54,19 @@ API asset URI the upload published, and that URI serves the bytes, while the ext
 URL and base64 forms are stored as sent. `AP-108` and `AP-109` follow once `OPENLABEL_AUTH` configures
 principals: the former requires the anonymous `401` with its challenge, the viewer's
 read and the `403` its create earns, and the latter the Bearer-first rule.
+`AR-113` and `AR-114` follow from the print job resource's own rules: a `printer_id`
+discovery never reported is the `422` `printer-not-found` that queues nothing, and two
+profiles tied at the same precedence make an unnamed submission the `422`
+`ambiguous-calibration-profile` while the same body naming one of them is accepted with
+it, so no selection ran beside the explicit id. `AP-107` collects one fixture per §5.4
+business code — the two above, `missing-template-or-document` and `stock-not-found` from
+the submission rules, and `stock-translation-failed` from a stock the catalog holds from
+before its stored documents were validated, because the v1.0 section tables map
+StockSpec and RenderSpec field for field and so no valid stock document translates into
+invalid geometry (`AJ-103` stays open on exactly that). `AP-112` retrieves a resource of
+every kind the §8 routes publish, and the §4.4 key, requiring `id`, `object` and
+`created_at` on each and `updated_at` on the ones whose moment is known; `AP-115` asks
+for two errors with `Accept: application/json` and requires `application/problem+json`.
 """
 
 from __future__ import annotations
@@ -63,6 +76,7 @@ import os
 import re
 import sys
 import zlib
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -167,6 +181,18 @@ def _error_code(response) -> str:
 
     entries = _json_body(response).get("errors") or []
     return str(entries[0].get("code", "")) if entries else ""
+
+
+def _is_timestamp(value: object) -> bool:
+    """Whether `value` is one of the RFC 3339 instants the resources stamp (API §7.1)."""
+
+    if not isinstance(value, str):
+        return False
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
 
 
 def _accepted_render_job(client: TestClient) -> dict:
@@ -1734,6 +1760,219 @@ def printers_are_discovered_listed_and_retrievable_with_capabilities() -> tuple[
     )
 
 
+def print_job_printer_must_be_one_discovery_reported() -> tuple[bool, str]:
+    """AR-113: a `printer_id` discovery never reported is a `422` `printer-not-found`."""
+
+    client = _print_client()
+    before = _json_body(client.get(PRINT_JOB_COLLECTION)).get("pagination", {}).get(
+        "total_items"
+    )
+    unknown = client.post(PRINT_JOB_COLLECTION, json=_print_job_body(printer_id="no-such-queue"))
+    entry = (_json_body(unknown).get("errors") or [{}])[0]
+    after = _json_body(client.get(PRINT_JOB_COLLECTION)).get("pagination", {}).get(
+        "total_items"
+    )
+    accepted = client.post(PRINT_JOB_COLLECTION, json=_print_job_body())
+    accepted_body = _json_body(accepted)
+    checks = {
+        "an unknown printer_id answers 422": unknown.status_code == 422,
+        "the rejection names the printer_id field": entry.get("field") == "printer_id",
+        "the rejection carries printer-not-found": entry.get("code") == "printer-not-found",
+        # The rejection is the submission's answer, so nothing was queued for later.
+        "the rejection created no job": after == before,
+        "the printer discovery reported is accepted": accepted.status_code == 202,
+        "the accepted job names that printer": accepted_body.get("printer_id") == PRINT_PRINTER,
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "an unknown printer_id answered 422 with printer-not-found on printer_id and "
+        f"queued nothing, while the discovered {PRINT_PRINTER} was accepted "
+        f"{accepted.status_code}"
+    )
+
+
+def explicit_calibration_id_is_used_without_selection() -> tuple[bool, str]:
+    """AR-114: a named profile is used as given, and §8's selection is not run beside it."""
+
+    client = _print_client()
+    _ambiguous_print_setup(client)
+    automatic = client.post(PRINT_JOB_COLLECTION, json=_print_job_body())
+    named = AMBIGUOUS_PROFILES[1]
+    explicit = client.post(
+        PRINT_JOB_COLLECTION, json=_print_job_body(calibration_id=named)
+    )
+    body = _json_body(explicit)
+    checks = {
+        # The same submission without a profile is the tie selection cannot order, so
+        # the acceptance below is the explicit id deciding it rather than a lucky pick.
+        "the tied profiles answer automatic selection with 422": (
+            automatic.status_code == 422
+            and _error_code(automatic) == "ambiguous-calibration-profile"
+        ),
+        "naming one of them is accepted": explicit.status_code == 202,
+        "the job reports the profile it was given": body.get("calibration_id") == named,
+        "the accepted job is queued": body.get("status") == "queued",
+    }
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        f"the {len(AMBIGUOUS_PROFILES)} tied profiles answered 422 "
+        "ambiguous-calibration-profile without a profile, and naming "
+        f"{named} was accepted queued with it"
+    )
+
+
+def business_rule_failures_use_the_stable_codes() -> tuple[bool, str]:
+    """AP-107: §5.4's business codes, one fixture each, every one on a `422`."""
+
+    client = _print_client()
+    missing = client.post(JOB_COLLECTION, json={})
+    unknown_printer = client.post(
+        PRINT_JOB_COLLECTION, json=_print_job_body(printer_id="no-such-queue")
+    )
+    unknown_stock = client.post(
+        PRINT_JOB_COLLECTION, json=_print_job_body(stock_id="no-such-stock")
+    )
+    # The translation code is reached by a stock the catalog holds from before §9.1's
+    # validation ran: the v1.0 section tables map the two schemas field for field, so no
+    # valid StockSpec document translates into geometry RenderSpec rejects (AJ-103 stays
+    # open on exactly that, and the catalog is written here because no route would take
+    # this stock).
+    untranslatable = _stock_document("conformance-untranslatable")
+    untranslatable["margins"]["left"] = -5
+    stored = client.app.state.catalogs["stocks"].insert(
+        "conformance-untranslatable", untranslatable
+    )
+    translated = client.post(
+        PRINT_JOB_COLLECTION, json=_print_job_body(stock_id="conformance-untranslatable")
+    )
+    # A second application, because the tie below would decide the profile of every
+    # print submission the first one accepts.
+    ambiguous_client = _print_client()
+    _ambiguous_print_setup(ambiguous_client)
+    ambiguous = ambiguous_client.post(PRINT_JOB_COLLECTION, json=_print_job_body())
+    fixtures = {
+        "missing-template-or-document": missing,
+        "printer-not-found": unknown_printer,
+        "stock-not-found": unknown_stock,
+        "stock-translation-failed": translated,
+        "ambiguous-calibration-profile": ambiguous,
+    }
+    checks = {"the untranslatable stock was stored": stored is not None}
+    checks.update(
+        {
+            f"{code} answers 422": response.status_code == 422
+            for code, response in fixtures.items()
+        }
+    )
+    checks.update(
+        {
+            f"{code} is the code the response carries": _error_code(response) == code
+            for code, response in fixtures.items()
+        }
+    )
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "one fixture per business code answered 422 with it: " + ", ".join(fixtures)
+    )
+
+
+def resource_objects_carry_identity_and_timestamps() -> tuple[bool, str]:
+    """AP-112: `id`, `object` and `created_at` on every resource, `updated_at` when known."""
+
+    client = _print_client()
+    template_id = "conformance-members"
+    client.post(COLLECTION_PATH, json=_template_document(template_id))
+    client.post(STOCK_COLLECTION, json=_stock_document("conformance-members-stock"))
+    client.post(CALIBRATION_COLLECTION, json=_calibration_document("conformance-members-profile"))
+    png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"\x00" * 16
+    upload = _json_body(
+        client.post(ASSET_COLLECTION, files={"file": ("conformance.png", png, "image/png")})
+    )
+    render_job = _accepted_render_job(client)
+    print_job = _json_body(client.post(PRINT_JOB_COLLECTION, json=_print_job_body()))
+    retrieved = {
+        "template": client.get(f"{COLLECTION_PATH}/{template_id}"),
+        "stock": client.get(f"{STOCK_COLLECTION}/conformance-members-stock"),
+        "calibration": client.get(f"{CALIBRATION_COLLECTION}/conformance-members-profile"),
+        "asset": client.get(f"{ASSET_COLLECTION}/{upload.get('id')}"),
+        "render job": client.get(f"{JOB_COLLECTION}/{render_job.get('id')}"),
+        "print job": client.get(f"{PRINT_JOB_COLLECTION}/{print_job.get('id')}"),
+        "printer": client.get(f"{PRINTER_COLLECTION}/{PRINT_PRINTER}"),
+    }
+    checks: dict[str, bool] = {}
+    for name, response in retrieved.items():
+        body = _json_body(response)
+        checks[f"the {name} was retrieved"] = response.status_code == 200
+        checks[f"the {name} carries id"] = bool(body.get("id"))
+        checks[f"the {name} names its object"] = bool(body.get("object"))
+        checks[f"the {name} carries created_at"] = _is_timestamp(body.get("created_at"))
+    # "when known": a document the service has replaced and a job the print queue has
+    # claimed both have a moment to report, and both report it.
+    client.put(f"{COLLECTION_PATH}/{template_id}", json=_template_document(template_id))
+    client.app.state.print_jobs.transition(print_job.get("id"), "rendering")
+    replaced = _json_body(client.get(f"{COLLECTION_PATH}/{template_id}"))
+    claimed = _json_body(client.get(f"{PRINT_JOB_COLLECTION}/{print_job.get('id')}"))
+    checks["a replaced template reports updated_at"] = _is_timestamp(replaced.get("updated_at"))
+    checks["a claimed print job reports updated_at"] = _is_timestamp(claimed.get("updated_at"))
+    # §4.4's key is a resource too, and the credential cases show how it is configured.
+    administrator = TestClient(_authenticated_app())
+    created_key = _json_body(
+        administrator.post("/v1/auth/api-keys", json={"name": "conformance"}, headers=ADMIN)
+    )
+    checks["the api_key resource carries id, object and created_at"] = (
+        bool(created_key.get("id"))
+        and bool(created_key.get("object"))
+        and _is_timestamp(created_key.get("created_at"))
+    )
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        f"{len(retrieved)} retrieved resources and the §4.4 key carried id, object and "
+        "created_at, and the replaced template and the claimed print job reported "
+        "updated_at"
+    )
+
+
+def errors_are_problem_documents_whatever_the_client_accepts() -> tuple[bool, str]:
+    """AP-115: `Accept: application/json` does not change an error's media type."""
+
+    client = _print_client()
+    accepts = {"Accept": "application/json"}
+    responses = {
+        "404": client.get(f"{PRINT_JOB_COLLECTION}/prt_absent", headers=accepts),
+        "422": client.post(
+            PRINT_JOB_COLLECTION,
+            json=_print_job_body(printer_id="no-such-queue"),
+            headers=accepts,
+        ),
+    }
+    checks: dict[str, bool] = {}
+    for named, response in responses.items():
+        body = _json_body(response)
+        checks[f"the {named} is application/problem+json"] = response.headers.get(
+            "content-type", ""
+        ).startswith("application/problem+json")
+        checks[f"the {named} carries type, title and its status"] = (
+            bool(body.get("type"))
+            and bool(body.get("title"))
+            and body.get("status") == response.status_code
+        )
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "a 404 and a 422 asked for application/json were answered as "
+        "application/problem+json with type, title and their status"
+    )
+
+
 CHECKS = {
     "resource_uris_are_versioned": resource_uris_are_versioned,
     "api_version_is_reported": api_version_is_reported,
@@ -1804,5 +2043,20 @@ CHECKS = {
     ),
     "printers_are_discovered_listed_and_retrievable_with_capabilities": (
         printers_are_discovered_listed_and_retrievable_with_capabilities
+    ),
+    "print_job_printer_must_be_one_discovery_reported": (
+        print_job_printer_must_be_one_discovery_reported
+    ),
+    "explicit_calibration_id_is_used_without_selection": (
+        explicit_calibration_id_is_used_without_selection
+    ),
+    "business_rule_failures_use_the_stable_codes": (
+        business_rule_failures_use_the_stable_codes
+    ),
+    "resource_objects_carry_identity_and_timestamps": (
+        resource_objects_carry_identity_and_timestamps
+    ),
+    "errors_are_problem_documents_whatever_the_client_accepts": (
+        errors_are_problem_documents_whatever_the_client_accepts
     ),
 }

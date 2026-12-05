@@ -587,6 +587,16 @@
       "check": "printers_are_discovered_listed_and_retrievable_with_capabilities"
     },
     {
+      "requirement": "AR-113",
+      "description": "a print job naming a printer_id discovery never reported answers 422 with printer-not-found on that field and queues nothing, while the discovered printer is accepted",
+      "check": "print_job_printer_must_be_one_discovery_reported"
+    },
+    {
+      "requirement": "AR-114",
+      "description": "two profiles tied at the same precedence make automatic selection a 422, and the same submission naming one of them is accepted queued with it, so no selection ran beside the explicit id",
+      "check": "explicit_calibration_id_is_used_without_selection"
+    },
+    {
       "requirement": "AR-115",
       "description": "a completed render job's output downloads as the media type of the format it was accepted with, and a job whose output has not been produced answers no file",
       "check": "render_job_output_is_served_once_the_job_completes"
@@ -650,6 +660,21 @@
       "requirement": "AP-111",
       "description": "a paginated response carries RFC 8288 Link relations for next and first, and each target answers the page it names at the same page size",
       "check": "pagination_links_name_the_first_and_next_pages"
+    },
+    {
+      "requirement": "AP-107",
+      "description": "each of the five business-rule failures answers 422 carrying its stable code: missing-template-or-document, printer-not-found, stock-not-found, stock-translation-failed and ambiguous-calibration-profile",
+      "check": "business_rule_failures_use_the_stable_codes"
+    },
+    {
+      "requirement": "AP-112",
+      "description": "a template, a stock, a calibration profile, an asset, a render job, a print job, a printer and an API key each carry id, object and created_at, and the replaced template and the claimed print job carry updated_at",
+      "check": "resource_objects_carry_identity_and_timestamps"
+    },
+    {
+      "requirement": "AP-115",
+      "description": "a 404 and a 422 are answered as application/problem+json carrying type, title and their status even when the client sends Accept: application/json",
+      "check": "errors_are_problem_documents_whatever_the_client_accepts"
     },
     {
       "requirement": "CN-102",
