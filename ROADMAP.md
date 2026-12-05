@@ -10,7 +10,7 @@ This document tracks planned work and current status. It complements [MILESTONES
 
 **Phase:** Waves 0–2 complete — specifications, platform scaffolding and CI are in place. Wave 3 (Renderer) in progress.
 
-OpenLabelServer is in early development. The public specifications are published and stable enough for conformance-driven implementation, and the renderer implements them for text, shapes, images, barcodes, QR codes and SVG artwork; the backend, printing and frontend have not started.
+OpenLabelServer is in early development. The public specifications are published and stable enough for conformance-driven implementation, and the renderer implements them for text, shapes, images, barcodes, QR codes and SVG artwork. The backend serves every operation API §8 publishes and executes the render and print jobs it accepts; printing discovers CUPS queues, applies the CalibrationSpec Section 7 transform and submits and reads back jobs over IPP; the frontend has not started.
 
 | Area | Status |
 |------|--------|
@@ -21,7 +21,7 @@ OpenLabelServer is in early development. The public specifications are published
 | REST API v1.0 | Published (v1.0 draft) |
 | Conformance specification | Published (v1.0 draft) |
 | Conformance suite | Executable for `CP-RS`, `CP-ST` and `CP-CAL`; `CP-RND` and `CP-API` pending — see [Tech Debt and Follow-Up Work](#tech-debt-and-follow-up-work) |
-| Reference implementation | Renderer implemented for text, shapes, images, barcodes, QR codes and SVG artwork (`renderer/`); backend, printing and frontend not started |
+| Reference implementation | Renderer implemented for text, shapes, images, barcodes, QR codes and SVG artwork (`renderer/`); backend serves API §8 and executes render and print jobs (`backend/`); printing discovers CUPS queues, applies calibration profiles and submits and reads back jobs over IPP (`printing/`); frontend not started |
 | Docker / CI | Platform scaffolding complete; release pipeline pending |
 
 See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
