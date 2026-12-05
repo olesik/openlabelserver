@@ -93,7 +93,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 - [x] IPP printer discovery
 - [x] Calibration profile application (CalibrationSpec)
 - [ ] Queue management
-- [ ] Job history
+- [x] Job history
 - [ ] Physical print conformance tests (registration, scaling)
 
 ### v0.5 — Web Interface
