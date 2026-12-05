@@ -121,9 +121,13 @@ def test_info_reports_the_published_versions(client: TestClient) -> None:
     assert body["api_version"] == "1.0"
     assert body["specifications"] == SPECIFICATIONS
     assert isinstance(body["server_version"], str) and body["server_version"]
-    # The service offers no rendering, printing or authentication, so it must not
-    # report a capability it cannot honour.
-    assert body["capabilities"] == {"rendering": [], "printing": False, "authentication": False}
+    # Both output formats render and the print queue submits to a printer, so both
+    # capabilities are claimed; authentication is claimed only when it is configured.
+    assert body["capabilities"] == {
+        "rendering": ["pdf", "postscript"],
+        "printing": True,
+        "authentication": False,
+    }
     _validator("InfoResponse").validate(body)
 
 
