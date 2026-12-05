@@ -150,6 +150,27 @@ No API operation serves this. §8.8's job resources report the jobs this service
 accepted, and the section publishes no operation for the printer's own job list, so
 the history is read by the subsystem and not reported on a resource.
 
+## Queue management
+
+`CupsClient.pause_printer` and `CupsClient.resume_printer` stop and start a queue with
+RFC 8011's standard `Pause-Printer` (4.2.7) and `Resume-Printer` (4.2.8) operations. A
+paused queue keeps the jobs it holds: they stay queued and the scheduler prints them once
+the queue is resumed, so a misbehaving device is taken out of service without losing the
+jobs already taken. Both answer `False` when the server has no such queue — the same
+"nothing there" a read of it reports — and any other refusal is the IPP status
+`CupsStatusError` carries; a scheduler treats queue management as administrative, so a
+client with no credential for it is refused rather than obeyed.
+
+Two things this does not do, because the standards do not offer them here. `Purge-Jobs`
+is deprecated in RFC 8011, which says a new implementation should not support it, and it
+destroys the history `get_jobs` reads. Whether a queue accepts new jobs is the
+`printer-is-accepting-jobs` attribute, which RFC 3380 makes read-only; CUPS changes it
+through its own accept and reject operations, and this module speaks no vendor operation
+beyond the queue listing `CUPS-Get-Printers` that discovery already needs.
+
+No API operation serves this. §8.9 publishes reads of a printer and its capabilities,
+not a way to change its state, so queue management is a capability of the subsystem.
+
 ## What remains
 
 - **Job tracking.** `completed` means the scheduler took the job, and `get_jobs` reads

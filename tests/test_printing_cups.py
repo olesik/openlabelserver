@@ -314,6 +314,59 @@ def test_a_scheduler_that_refuses_the_document_is_an_error() -> None:
     assert raised.value.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND
 
 
+@pytest.mark.parametrize(
+    ("method", "operation"),
+    [
+        ("pause_printer", ipp.OPERATION_PAUSE_PRINTER),
+        ("resume_printer", ipp.OPERATION_RESUME_PRINTER),
+    ],
+)
+def test_a_queue_is_stopped_and_started_by_the_standard_operation(
+    method: str, operation: int
+) -> None:
+    client = _Recorder()
+
+    assert getattr(client, method)(QUEUE) is True
+
+    path, message = _sent(client)
+    group = message.group(ipp.GROUP_OPERATION)
+
+    # RFC 8011 4.2.7 and 4.2.8: the queue is named the way every other request
+    # names it, the operation asks for no attributes back, and it carries no
+    # document.
+    assert path == f"/printers/{QUEUE}"
+    assert message.code == operation
+    assert message.data == b""
+    assert group is not None
+    assert group.names() == (
+        "attributes-charset",
+        "attributes-natural-language",
+        "printer-uri",
+    )
+    assert group.get("printer-uri") == f"ipp://printer.example:631/printers/{QUEUE}"
+
+
+@pytest.mark.parametrize("method", ["pause_printer", "resume_printer"])
+def test_managing_a_queue_the_server_does_not_have_is_not_a_failure(method: str) -> None:
+    client = _Recorder(ipp.STATUS_CLIENT_ERROR_NOT_FOUND)
+
+    # A queue that is not there has nothing to stop or start; reading it answers None
+    # for the same reason.
+    assert getattr(client, method)(QUEUE) is False
+
+
+@pytest.mark.parametrize("method", ["pause_printer", "resume_printer"])
+def test_a_scheduler_that_will_not_be_managed_is_an_error(method: str) -> None:
+    client = _Recorder(ipp.STATUS_CLIENT_ERROR_FORBIDDEN)
+
+    # Managing a queue is an administrative request, so a client with no credential
+    # for the scheduler is refused rather than told the queue is absent.
+    with pytest.raises(cups.CupsStatusError) as raised:
+        getattr(client, method)(QUEUE)
+
+    assert raised.value.status_code == ipp.STATUS_CLIENT_ERROR_FORBIDDEN
+
+
 def test_an_endpoint_with_no_server_is_reported_as_unavailable() -> None:
     # A closed loopback port: nothing answers, which is what discovery must say
     # rather than reporting an empty printer list.

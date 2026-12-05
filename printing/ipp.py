@@ -59,20 +59,25 @@ TEXT_TAGS = frozenset({
 # the message carries no bytes for them.
 OUT_OF_BAND = frozenset(range(0x10, 0x20))
 
-# Operations this subsystem calls: three standard ones and one CUPS extension
-# (RFC 8011 4.2). The numbering runs Print-Job 0x0002 to Hold-Job 0x000C, so
-# Get-Jobs is 0x000A, Get-Job-Attributes 0x0009 and Get-Printer-Attributes 0x000B; a
-# server answers the wrong one with "printer-uri but no job-id" rather than an
-# unknown operation. Print-Job creates a job from the document the message carries
-# after its attributes, and Get-Jobs lists the jobs a queue holds.
+# Operations this subsystem calls: five standard ones and one CUPS extension
+# (RFC 8011 4.2). Print-Job 0x0002 creates a job from the document the message
+# carries after its attributes, Get-Jobs 0x000A lists the jobs a queue holds, and
+# Get-Printer-Attributes 0x000B answers one queue's attributes; Pause-Printer 0x0010
+# and Resume-Printer 0x0011 stop and start that queue's printing (RFC 8011 4.2.7 and
+# 4.2.8). CUPS-Get-Printers 0x4002 is the CUPS extension that lists the server's
+# queues.
 OPERATION_PRINT_JOB = 0x0002
 OPERATION_GET_JOBS = 0x000A
 OPERATION_GET_PRINTER_ATTRIBUTES = 0x000B
+OPERATION_PAUSE_PRINTER = 0x0010
+OPERATION_RESUME_PRINTER = 0x0011
 OPERATION_CUPS_GET_PRINTERS = 0x4002
 
-# Status codes: the successful answer, and the one discovery reads as "no such
-# printer" rather than a failure (RFC 8011 Appendix B).
+# Status codes: the successful answer, the one discovery reads as "no such printer"
+# rather than a failure, and the one a scheduler answers a client it will not let
+# manage a queue (RFC 8011 Appendix B).
 STATUS_SUCCESSFUL_OK = 0x0000
+STATUS_CLIENT_ERROR_FORBIDDEN = 0x0401
 STATUS_CLIENT_ERROR_NOT_FOUND = 0x0406
 
 
