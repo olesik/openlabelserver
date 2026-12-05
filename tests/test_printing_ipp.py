@@ -20,6 +20,8 @@ PRINT_JOB = 0x0002
 # Its number is pinned, because 0x0009 is Get-Job-Attributes and a server answers
 # that with "printer-uri but no job-id" instead of failing to route the operation.
 GET_PRINTER_ATTRIBUTES = 0x000B
+# Get-Jobs: the standard operation that lists the jobs a queue holds.
+GET_JOBS = 0x000A
 
 
 def _u16(value: int) -> bytes:
@@ -305,6 +307,55 @@ def test_a_delimiter_that_opens_no_group_is_rejected() -> None:
 def test_a_request_id_outside_the_protocol_range_is_rejected() -> None:
     with pytest.raises(ipp.IppError, match="request id"):
         ipp.encode_request(1, [], request_id=0)
+
+
+def test_get_jobs_is_numbered_tenth_and_names_the_queue_and_the_selection() -> None:
+    payload = ipp.encode_request(
+        ipp.OPERATION_GET_JOBS,
+        [
+            ipp.Attribute(
+                "printer-uri", ipp.VALUE_URI, ("ipp://printer.example:631/printers/ols-test",)
+            ),
+            ipp.Attribute("which-jobs", ipp.VALUE_KEYWORD, ("completed",)),
+        ],
+        request_id=9,
+    )
+
+    # RFC 8011 4.2.6 numbers Get-Jobs 0x000A, one below Get-Printer-Attributes.
+    assert ipp.OPERATION_GET_JOBS == GET_JOBS
+    assert payload[2:4] == b"\x00\x0a"
+    group = ipp.decode_message(payload).group(ipp.GROUP_OPERATION)
+    assert group is not None
+    assert group.get("printer-uri") == "ipp://printer.example:631/printers/ols-test"
+    assert group.get("which-jobs") == "completed"
+
+
+def test_a_job_listing_decodes_one_group_for_each_job() -> None:
+    payload = b"".join(
+        [
+            b"\x01\x01",
+            _u16(ipp.STATUS_SUCCESSFUL_OK),
+            _u32(12),
+            bytes([ipp.GROUP_OPERATION]),
+            _attribute(ipp.VALUE_CHARSET, "attributes-charset", b"utf-8"),
+            bytes([ipp.GROUP_JOB]),
+            _attribute(ipp.VALUE_INTEGER, "job-id", _u32(7)),
+            _attribute(ipp.VALUE_ENUM, "job-state", _u32(9)),
+            bytes([ipp.GROUP_JOB]),
+            _attribute(ipp.VALUE_INTEGER, "job-id", _u32(8)),
+            _attribute(ipp.VALUE_ENUM, "job-state", _u32(7)),
+            bytes([ipp.END_OF_ATTRIBUTES]),
+        ]
+    )
+
+    message = ipp.decode_message(payload)
+
+    # RFC 8011 4.2.6.2 answers one job group per job, so a history is the groups the
+    # message carries and not one attribute set that repeats itself.
+    jobs = message.groups_of(ipp.GROUP_JOB)
+    assert [job.get("job-id") for job in jobs] == [7, 8]
+    assert [job.get("job-state") for job in jobs] == [9, 7]
+    assert message.group(ipp.GROUP_PRINTER) is None
 
 
 def test_a_boolean_and_a_resolution_encode_from_their_tags() -> None:

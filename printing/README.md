@@ -132,11 +132,30 @@ takes it finishes the job as `completed`, and a renderer or printer that refuses
 ends `failed` with the §5.5 `error` the resource carries. A profile disabled since
 submission applies nothing (Section 9.8).
 
+## Job history
+
+`CupsClient.get_jobs` reads a queue's jobs with the standard `Get-Jobs` operation
+(RFC 8011 4.2.6). `which-jobs` is the selection the section defines: `completed` —
+the default — is the scheduler's finished history, which covers `completed`,
+`canceled` and `aborted` jobs rather than `completed` alone, while `all` asks for the
+queue's whole list. Each job group becomes a `PrinterJob`: `job-id` is the
+`identifier`, `job-name` the `name`, `job-state` the keyword RFC 8011 4.3.7 numbers
+(`pending` through `completed`, and `unknown` for a number outside that vocabulary),
+and `time-at-completed` the UTC moment it states, absent when the answer states none.
+The records are ordered by id, newest first, so a history reads the way a queue fills.
+A queue the server does not have is the IPP status `CupsStatusError` carries, the same
+refusal a submission to it earns.
+
+No API operation serves this. §8.8's job resources report the jobs this service
+accepted, and the section publishes no operation for the printer's own job list, so
+the history is read by the subsystem and not reported on a resource.
+
 ## What remains
 
-- **Job tracking.** `completed` means the scheduler took the job, which is where this
-  service's part ends: §8.8 publishes no field for the printer's own job id, so a job
-  that fails at the device afterwards is not reported here.
+- **Job tracking.** `completed` means the scheduler took the job, and `get_jobs` reads
+  the queue's finished jobs from the scheduler afterwards, but §8.8 publishes no field
+  for the printer's own job id and no operation that serves that history, so a job that
+  fails at the device is not reported on its resource here.
 
 - **A printer.** The specification-test job starts `cupsd` and `ippeveprinter`, so
   discovery is verified against a real CUPS server, but that peer is a test
