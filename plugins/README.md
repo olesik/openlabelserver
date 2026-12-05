@@ -13,7 +13,10 @@ Plugins must not bypass RenderSpec or introduce undocumented public APIs. Any ca
 
 ## Status
 
-The plugin system is planned for post-v1.0. See [CHECKLIST.md](../CHECKLIST.md) and [ROADMAP.md](../ROADMAP.md).
+The plugin system will not be started for the time being: it was planned for
+post-v1.0, but no milestone schedules it now, so the plugin items in
+[CHECKLIST.md](../CHECKLIST.md) stay open. [ROADMAP.md](../ROADMAP.md) records the
+work that is planned.
 
 ## Ownership
 
