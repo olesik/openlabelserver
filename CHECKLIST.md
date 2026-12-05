@@ -116,9 +116,9 @@ stocks, calibrations, assets, render job and print job resources, the stateless
 assets are stored in SQLite (`backend/storage.py`), and `OPENLABEL_AUTH` enables the
 Bearer-token and API-key credential layer (`backend/auth.py`) that issues the §4.3
 tokens and §4.4 keys it is configured for; §8.9's printers are the queues the Printing
-subsystem discovers over CUPS/IPP and reconciles into the `printers` table, and print
-jobs are accepted rather than printed. An item is checked once all of it is
-implemented, so only the finished ones are checked.
+subsystem discovers over CUPS/IPP and reconciles into the `printers` table, and a
+submitted print job is executed through the §8.8 `rendering` and `printing` steps. An
+item is checked once all of it is implemented, so only the finished ones are checked.
 
 ## Service (B1 — API)
 
