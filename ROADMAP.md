@@ -92,7 +92,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 - [x] CUPS integration
 - [x] IPP printer discovery
 - [x] Calibration profile application (CalibrationSpec)
-- [ ] Queue management
+- [x] Queue management
 - [x] Job history
 - [ ] Physical print conformance tests (registration, scaling)
 

@@ -36,6 +36,13 @@ defines — `completed` is the finished history, covering `completed`, `canceled
 the moment it ended. API §8.8 publishes no operation that serves a printer's job
 list, so the history is read here rather than reported on a resource.
 
+A queue is stopped and started with the standard `Pause-Printer` and `Resume-Printer`
+operations (RFC 8011 4.2.7 and 4.2.8). A paused queue keeps the jobs it holds and stops
+printing them; resuming lets the scheduler print them again. Nothing here clears a
+queue: `Purge-Jobs` is deprecated in RFC 8011 and destroys the history `get_jobs` reads,
+and whether new jobs are accepted is the read-only `printer-is-accepting-jobs`
+attribute RFC 3380 defines, which only a CUPS extension sets.
+
 IPP over HTTP (RFC 8010, RFC 8011) is the protocol, spoken with the standard
 library, so there is no CUPS binding and no vendor SDK (AGENTS.md).
 """
@@ -412,6 +419,41 @@ class CupsClient:
                 reverse=True,
             )
         )
+
+    def pause_printer(self, identifier: str) -> bool:
+        """Stop the queue `identifier` printing, `False` when the server has none.
+
+        RFC 8011 4.2.7's `Pause-Printer` holds the jobs the queue already contains:
+        they stay queued, and the scheduler prints them once `resume_printer` lets it.
+        """
+
+        return self._manage(ipp.OPERATION_PAUSE_PRINTER, identifier)
+
+    def resume_printer(self, identifier: str) -> bool:
+        """Start the queue `identifier` again, `False` when the server has none."""
+
+        return self._manage(ipp.OPERATION_RESUME_PRINTER, identifier)
+
+    def _manage(self, operation_id: int, identifier: str) -> bool:
+        """Send one queue-management operation, answering whether the queue exists.
+
+        A server that does not have the queue answers RFC 8011's
+        `client-error-not-found`, which is the `False` a read of that queue returns
+        rather than a failure; every other refusal — an unauthenticated client, for
+        one, since a scheduler treats queue management as administrative — is the IPP
+        status `CupsStatusError` carries.
+        """
+
+        message = self._request(
+            operation_id,
+            f"/printers/{identifier}",
+            (ipp.Attribute("printer-uri", ipp.VALUE_URI, (self._printer_uri(identifier),)),),
+            requested=(),
+        )
+        if message.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND:
+            return False
+        self._expect_ok(message, operation_id)
+        return True
 
     def submit_job(
         self,

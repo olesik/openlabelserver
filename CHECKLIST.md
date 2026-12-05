@@ -215,14 +215,14 @@ recommended-range warnings (`CP-CE`) — and the CUPS/IPP discovery §8.9's prin
 come from: `ipp.py` is the RFC 8010 codec, `cups.py` the client that maps a queue and
 its capabilities onto the published fields, and `discovery.py` the pass that asks for
 every queue with its capabilities. Beyond `CUPS-Get-Printers`,
-`Get-Printer-Attributes`, `Get-Jobs` and `Print-Job`, the client speaks no operation:
-queue management and raw PostScript submission are not implemented, and
-[printing/README.md](printing/README.md) records what remains.
+`Get-Printer-Attributes`, `Get-Jobs`, `Print-Job`, `Pause-Printer` and
+`Resume-Printer`, the client speaks no operation: raw PostScript submission is not
+implemented, and [printing/README.md](printing/README.md) records what remains.
 
 - [x] Printer Discovery
 - [x] IPP
 - [x] CUPS
-- [ ] Queue Management
+- [x] Queue Management (`printing/cups.py`): `CupsClient.pause_printer` and `resume_printer` stop and start a queue with RFC 8011's standard `Pause-Printer` (4.2.7) and `Resume-Printer` (4.2.8), a paused queue keeping the jobs it already holds; a queue the server does not have is `False` and any other refusal is the IPP status the error carries. `Purge-Jobs` is deprecated in RFC 8011 and `printer-is-accepting-jobs` is read-only under RFC 3380, so neither is implemented; §8.9 publishes no operation that changes a printer, so this is a capability of the subsystem (`tests/test_printing_cups.py`)
 - [x] Job History (`printing/cups.py`): `CupsClient.get_jobs` asks a queue with `Get-Jobs`, `which-jobs: "completed"` being the scheduler's finished history — `completed`, `canceled` and `aborted` — and `all` the queue's whole list, and maps each job group to a `PrinterJob` of id, name, state and completion time, newest first; §8.8 publishes no operation that serves it, so it is read by the subsystem rather than reported on a resource (`tests/test_printing_cups.py`, `tests/test_printing_ipp.py`)
 - [x] Calibration profile engine (CalibrationSpec Section 7 transform, Section 8 selection, Section 9.6 ranges)
 - [x] Applying a calibration profile to a print job (Section 9.4: after layout, before submission): `printing.calibration.matrix` is the Section 7 transform, `renderer.output.artifact` composes it into the page plan after layout and before emission (`tests/test_renderer_output.py`), and the print queue passes the profile the submission settled to that renderer (`tests/test_print_execution.py`)
