@@ -88,11 +88,12 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 
 **Goal:** Print from the platform through standards-based paths.
 
-- [ ] REST API reference implementation (render jobs)
-- [ ] CUPS integration
-- [ ] IPP printer discovery
-- [ ] Calibration profile application (CalibrationSpec)
-- [ ] Print queue and job history
+- [x] REST API reference implementation (render jobs)
+- [x] CUPS integration
+- [x] IPP printer discovery
+- [x] Calibration profile application (CalibrationSpec)
+- [ ] Queue management
+- [ ] Job history
 - [ ] Physical print conformance tests (registration, scaling)
 
 ### v0.5 — Web Interface
