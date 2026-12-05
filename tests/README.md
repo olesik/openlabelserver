@@ -81,7 +81,8 @@ that cannot be asked earns.
 `printing.calibration.matrix` against `apply_transform` point by point, and
 [test_print_execution.py](test_print_execution.py) drives the print queue: the statuses
 it walks, the profile that reaches the renderer as that map, the media type and copies
-it submits, and the §5.5 failure each step earns.
+it submits, the PostScript artifact it hands the printer unchanged, and the §5.5
+failure each step earns.
 
 ## Status
 
