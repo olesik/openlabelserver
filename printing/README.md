@@ -119,6 +119,17 @@ scheduler accepting a job is verified there; the bytes and the `copies` omission
 pinned on any machine by a client whose transport records the request instead of
 posting it.
 
+## Raw PostScript
+
+A job that renders to PostScript is submitted as the artifact the renderer emitted,
+byte for byte: `Print-Job` states `application/postscript` and carries exactly those
+bytes, so nothing converts, wraps or re-encodes the document on its way to the queue.
+Which media type a document is sent as is the caller's to state, so the same transport
+can put those bytes on a queue as `application/vnd.cups-raw`, the CUPS media type that
+asks a scheduler to pass a document to the device without filtering; a served print job
+states the artifact's own media type, because §8.8 publishes no field that would select
+a raw path, and this module adds no operation to guess at one.
+
 ## Print execution
 
 `backend/execution.py` runs the print queue over this transport. A `queued` job is

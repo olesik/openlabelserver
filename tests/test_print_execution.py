@@ -4,7 +4,8 @@ The queue renders an accepted print job with the calibration profile its submiss
 settled, submits the document to the printer's queue, and finishes the job once the
 scheduler has taken it — so it walks §8.8's `rendering` and `printing` on the way. These
 tests drive one job at a time with the queue thread stopped, and stand in for the
-renderer and the CUPS client so what they assert does not depend on either.
+renderer and the CUPS client so what they assert does not depend on either — except
+where a test renders for real to pin the bytes that reach the printer.
 """
 
 from __future__ import annotations
@@ -22,11 +23,17 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import renderer.output  # noqa: E402
 from backend import execution, main  # noqa: E402
 from printing import cups, ipp  # noqa: E402
 
 RENDER_DOCUMENT = (
     ROOT / "tests" / "conformance" / "fixtures" / "renderspec" / "valid" / "minimal_valid.json"
+)
+# The published valid fixture that renders to PostScript: the minimal one carries an
+# opacity, which PostScript cannot draw.
+POSTSCRIPT_DOCUMENT = (
+    ROOT / "tests" / "conformance" / "fixtures" / "renderspec" / "valid" / "golden_label.json"
 )
 PRINTER_ID = "warehouse-zebra"
 PRINT_JOBS = "/v1/print-jobs"
@@ -231,6 +238,26 @@ def test_a_postscript_document_is_submitted_as_postscript(client: TestClient) ->
     assert queue.run_once() is True
 
     assert printed.calls[0]["document_format"] == "application/postscript"
+
+
+def test_a_postscript_job_submits_the_rendered_bytes_unchanged(
+    client: TestClient,
+) -> None:
+    printed = _Printed()
+    queue, _ = _queue(client, render=renderer.output.artifact, submit=printed)
+    document = json.loads(POSTSCRIPT_DOCUMENT.read_text(encoding="utf-8"))
+    document["output"] = {**(document.get("output") or {}), "format": "postscript"}
+    _submit(client, document=document)
+
+    assert queue.run_once() is True
+
+    # The artifact is the document: nothing converts, wraps or re-encodes the
+    # PostScript between the renderer and the queue the printer reads from.
+    assert printed.calls[0]["document_format"] == "application/postscript"
+    assert printed.calls[0]["document"] == renderer.output.artifact(
+        document, format="postscript"
+    )
+    assert printed.calls[0]["document"].startswith(b"%!PS-Adobe")
 
 
 def test_a_document_that_cannot_render_fails_with_its_reason(client: TestClient) -> None:
