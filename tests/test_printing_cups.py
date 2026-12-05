@@ -19,6 +19,7 @@ is what says a scheduler accepts the job.
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 from typing import NoReturn
 
 import pytest
@@ -98,6 +99,27 @@ def _capability_group(**values: object) -> ipp.Group:
                 _CAPABILITY_TAGS[name],
                 value if isinstance(value, tuple) else (value,),
             )
+            for name, value in values.items()
+        ),
+    )
+
+
+# The value tags a job group's history attributes carry.
+_JOB_TAGS = {
+    "job_id": ipp.VALUE_INTEGER,
+    "job_name": ipp.VALUE_NAME,
+    "job_state": ipp.VALUE_ENUM,
+    "time_at_completed": ipp.VALUE_INTEGER,
+}
+
+
+def _job_group(**values: object) -> ipp.Group:
+    """A job group as a server sends it, with the history attributes named."""
+
+    return ipp.Group(
+        ipp.GROUP_JOB,
+        tuple(
+            ipp.Attribute(name.replace("_", "-"), _JOB_TAGS[name], (value,))
             for name, value in values.items()
         ),
     )
@@ -392,5 +414,171 @@ def test_a_queue_the_server_does_not_have_refuses_the_document(
     # the status `get_printer` reads as "no such printer".
     with pytest.raises(cups.CupsStatusError) as raised:
         client.submit_job("no-such-queue", DOCUMENT, document_format=DOCUMENT_FORMAT)
+
+    assert raised.value.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND
+
+
+def test_a_finished_job_maps_onto_the_record_its_history_states() -> None:
+    job = cups.job_from_attributes(
+        _job_group(job_id=7, job_name="Label", job_state=9, time_at_completed=1_700_000_000)
+    )
+
+    # `job-state` 9 is RFC 8011 4.3.7's `completed`, and the time it states is the
+    # UTC moment of the integral seconds the attribute carries.
+    assert job == cups.PrinterJob(
+        identifier=7,
+        name="Label",
+        state="completed",
+        completed_at=datetime(2023, 11, 14, 22, 13, 20, tzinfo=timezone.utc),
+    )
+
+
+def test_a_job_group_without_a_whole_number_id_is_not_a_record() -> None:
+    # A record is referred to by its id, so a group that names none, or names one
+    # that is not a whole number, is not a job a history can report.
+    assert cups.job_from_attributes(_job_group(job_state=9)) is None
+    assert cups.job_from_attributes(_job_group(job_id=True, job_state=9)) is None
+
+
+def test_a_state_and_a_time_outside_the_vocabulary_decide_nothing() -> None:
+    known = cups.job_from_attributes(_job_group(job_id=3, job_state=7))
+    beyond = cups.job_from_attributes(_job_group(job_id=4, job_state=10))
+    absent = cups.job_from_attributes(_job_group(job_id=5))
+
+    assert known is not None and known.state == "canceled"
+    # 10 is outside RFC 8011 4.3.7's vocabulary, and an absent attribute is the same
+    # "nothing said" answer rather than a state invented here.
+    assert beyond is not None and beyond.state == "unknown"
+    assert absent is not None
+    assert absent.state == "unknown"
+    assert absent.name is None
+    assert absent.completed_at is None
+
+
+def test_an_out_of_band_completion_time_is_no_time() -> None:
+    job = cups.job_from_attributes(
+        ipp.Group(
+            ipp.GROUP_JOB,
+            (
+                ipp.Attribute("job-id", ipp.VALUE_INTEGER, (4,)),
+                # RFC 8011 4.1.5: an out-of-band value carries no bytes and says the
+                # printer cannot supply one, which is not a moment.
+                ipp.Attribute("time-at-completed", 0x13, (None,)),
+            ),
+        )
+    )
+
+    assert job is not None
+    assert job.completed_at is None
+
+
+class _History(cups.CupsClient):
+    """A client whose transport answers with the job groups it was given."""
+
+    def __init__(self, groups: tuple[ipp.Group, ...]) -> None:
+        super().__init__("printer.example:631")
+        self._groups = groups
+
+    def _send(self, path: str, payload: bytes) -> ipp.Message:
+        return ipp.Message((2, 0), ipp.STATUS_SUCCESSFUL_OK, 1, self._groups)
+
+
+def test_a_history_query_asks_for_the_queue_and_its_finished_jobs() -> None:
+    client = _Recorder()
+
+    client.get_jobs(QUEUE)
+
+    path, message = _sent(client)
+    group = message.group(ipp.GROUP_OPERATION)
+
+    # RFC 8011 4.2.6: Get-Jobs names the queue, the selection and the attributes the
+    # answer should describe; `completed` is the finished history, not every job.
+    assert path == f"/printers/{QUEUE}"
+    assert message.code == ipp.OPERATION_GET_JOBS
+    assert group is not None
+    assert group.get("printer-uri") == f"ipp://printer.example:631/printers/{QUEUE}"
+    assert group.get("which-jobs") == cups.WHICH_JOBS_COMPLETED
+    assert group.all("requested-attributes") == cups.JOB_ATTRIBUTES
+
+
+def test_a_history_query_can_ask_for_every_job_the_queue_holds() -> None:
+    client = _Recorder()
+
+    client.get_jobs(QUEUE, which_jobs="all")
+
+    _, message = _sent(client)
+    group = message.group(ipp.GROUP_OPERATION)
+
+    assert group is not None
+    assert group.get("which-jobs") == "all"
+
+
+def test_a_job_selection_the_rfc_does_not_name_is_refused() -> None:
+    with pytest.raises(ValueError, match="which-jobs"):
+        cups.CupsClient("printer.example:631").get_jobs(QUEUE, which_jobs="everything")
+
+
+def test_a_history_is_newest_first_and_leaves_out_what_is_not_a_job() -> None:
+    client = _History(
+        (
+            _job_group(job_id=4),
+            # An operation group is not a job, however it arrives.
+            ipp.Group(
+                ipp.GROUP_OPERATION,
+                (ipp.Attribute("status-message", ipp.VALUE_TEXT, ("ok",)),),
+            ),
+            _job_group(job_id=9),
+            _job_group(job_id=1),
+        )
+    )
+
+    jobs = client.get_jobs(QUEUE)
+
+    # A history reads the way a queue fills: the newest job first.
+    assert [job.identifier for job in jobs] == [9, 4, 1]
+
+
+def test_a_history_query_for_a_queue_the_server_does_not_have_is_an_error() -> None:
+    client = _Recorder(ipp.STATUS_CLIENT_ERROR_NOT_FOUND)
+
+    with pytest.raises(cups.CupsStatusError) as raised:
+        client.get_jobs(QUEUE)
+
+    assert raised.value.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND
+
+
+def test_the_peer_queue_answers_a_job_history_query(client: cups.CupsClient) -> None:
+    jobs = client.get_jobs(QUEUE)
+
+    # `completed` is the scheduler's finished history, so every record it answers is
+    # a job that ended and carries an id the scheduler assigned.
+    assert isinstance(jobs, tuple)
+    for job in jobs:
+        assert isinstance(job.identifier, int)
+        assert job.state in {"completed", "canceled", "aborted"}, job
+        if job.completed_at is not None:
+            assert job.completed_at.tzinfo is not None
+
+
+def test_a_submitted_job_appears_in_the_peer_queue_history(
+    client: cups.CupsClient,
+) -> None:
+    before = client.get_jobs(QUEUE, which_jobs="all")
+
+    client.submit_job(QUEUE, DOCUMENT, document_format=DOCUMENT_FORMAT)
+
+    after = client.get_jobs(QUEUE, which_jobs="all")
+    known = {job.identifier for job in before}
+
+    # The history is the scheduler's own list, so the job this submission created is
+    # in it, whatever state the device has reached by the time it is asked.
+    assert any(job.identifier not in known for job in after), after
+
+
+def test_a_queue_the_server_does_not_have_has_no_history(
+    client: cups.CupsClient,
+) -> None:
+    with pytest.raises(cups.CupsStatusError) as raised:
+        client.get_jobs("no-such-queue")
 
     assert raised.value.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND

@@ -59,12 +59,14 @@ TEXT_TAGS = frozenset({
 # the message carries no bytes for them.
 OUT_OF_BAND = frozenset(range(0x10, 0x20))
 
-# Operations this subsystem calls: the two standard ones and one CUPS extension
+# Operations this subsystem calls: three standard ones and one CUPS extension
 # (RFC 8011 4.2). The numbering runs Print-Job 0x0002 to Hold-Job 0x000C, so
-# Get-Job-Attributes is 0x0009 and Get-Printer-Attributes 0x000B; a server answers
-# the wrong one with "printer-uri but no job-id" rather than an unknown operation.
-# Print-Job creates a job from the document the message carries after its attributes.
+# Get-Jobs is 0x000A, Get-Job-Attributes 0x0009 and Get-Printer-Attributes 0x000B; a
+# server answers the wrong one with "printer-uri but no job-id" rather than an
+# unknown operation. Print-Job creates a job from the document the message carries
+# after its attributes, and Get-Jobs lists the jobs a queue holds.
 OPERATION_PRINT_JOB = 0x0002
+OPERATION_GET_JOBS = 0x000A
 OPERATION_GET_PRINTER_ATTRIBUTES = 0x000B
 OPERATION_CUPS_GET_PRINTERS = 0x4002
 

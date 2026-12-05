@@ -29,6 +29,13 @@ which is all the published `PrintJob` can hold, so the job id it names is not re
 back. The media type the protocol requires a client to state is the caller's to know:
 reading a document to guess one would be a guess, and nothing here renders one.
 
+A queue's history is the jobs it has held, read with the standard `Get-Jobs`
+operation. `CupsClient.get_jobs` asks one queue for the selection RFC 8011 4.2.6.1.1
+defines — `completed` is the finished history, covering `completed`, `canceled` and
+`aborted` jobs — and maps each job group onto a `PrinterJob`: its id, name, state and
+the moment it ended. API §8.8 publishes no operation that serves a printer's job
+list, so the history is read here rather than reported on a resource.
+
 IPP over HTTP (RFC 8010, RFC 8011) is the protocol, spoken with the standard
 library, so there is no CUPS binding and no vendor SDK (AGENTS.md).
 """
@@ -39,6 +46,7 @@ import http.client
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from printing import ipp
 
@@ -71,6 +79,37 @@ CAPABILITY_ATTRIBUTES = (
     "color-supported",
     "sides-supported",
 )
+
+# The job attributes a history record is read from, asked for on their own so one
+# answer carries the record and nothing beside it.
+JOB_ATTRIBUTES = ("job-id", "job-name", "job-state", "time-at-completed")
+
+# RFC 8011 4.2.6.1.1 names every selection `Get-Jobs` accepts, and this module sends
+# no other. `completed` is the scheduler's finished history, which covers `completed`,
+# `canceled` and `aborted` jobs rather than `completed` alone.
+WHICH_JOBS_COMPLETED = "completed"
+WHICH_JOBS = (
+    WHICH_JOBS_COMPLETED,
+    "aborted",
+    "all",
+    "canceled",
+    "not-completed",
+    "pending",
+    "pending-held",
+    "processing",
+    "processing-stopped",
+)
+
+# RFC 8011 4.3.7 numbers the states the `job-state` keyword names.
+JOB_STATES = {
+    3: "pending",
+    4: "pending-held",
+    5: "processing",
+    6: "processing-stopped",
+    7: "canceled",
+    8: "aborted",
+    9: "completed",
+}
 
 # §8.9 publishes the state vocabulary; IPP numbers the same three states.
 STATES = {3: "idle", 4: "processing", 5: "stopped"}
@@ -187,6 +226,16 @@ def media_size(name: str) -> MediaSize:
     )
 
 
+@dataclass(frozen=True)
+class PrinterJob:
+    """One job a queue reports, in the fields its history can state."""
+
+    identifier: int
+    name: str | None = None
+    state: str = "unknown"
+    completed_at: datetime | None = None
+
+
 def capabilities_from_attributes(printer_id: str, group: ipp.Group) -> PrinterCapabilities:
     """Map one IPP printer group onto the capabilities §8.9 publishes.
 
@@ -220,6 +269,45 @@ def capabilities_from_attributes(printer_id: str, group: ipp.Group) -> PrinterCa
         color_supported=color if isinstance(color, bool) else None,
         duplex_supported=duplex,
     )
+
+
+def job_from_attributes(group: ipp.Group) -> PrinterJob | None:
+    """Map one IPP job group onto a job record, or `None` when it names no job.
+
+    `job-id` is what a record is referred to by, so a group without a whole-number
+    id is not one. The state is RFC 8011 4.3.7's keyword for the number the group
+    carries, and a number outside that vocabulary is `unknown` rather than a guess;
+    `time-at-completed` becomes the UTC moment it states, and a group that omits it
+    reports no time instead of inventing one.
+    """
+
+    identifier = group.get("job-id")
+    # A bool is an int in Python and never a job id.
+    if isinstance(identifier, bool) or not isinstance(identifier, int):
+        return None
+    name = group.get("job-name")
+    return PrinterJob(
+        identifier=identifier,
+        name=name if isinstance(name, str) and name else None,
+        state=JOB_STATES.get(group.get("job-state"), "unknown"),
+        completed_at=_completed_at(group.get("time-at-completed")),
+    )
+
+
+def _completed_at(value: object) -> datetime | None:
+    """The UTC moment a `time-at-completed` value states, or `None` for none.
+
+    The attribute is integral seconds since 1970-01-01T00:00:00Z (RFC 8011
+    4.3.14.6), so the moment is that timestamp in UTC; an out-of-band value, or one
+    no clock can carry, states no time at all.
+    """
+
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    try:
+        return datetime.fromtimestamp(value, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 class CupsClient:
@@ -291,6 +379,39 @@ class CupsClient:
         self._expect_ok(message, ipp.OPERATION_GET_PRINTER_ATTRIBUTES)
         group = message.group(ipp.GROUP_PRINTER)
         return None if group is None else capabilities_from_attributes(identifier, group)
+
+    def get_jobs(
+        self, identifier: str, *, which_jobs: str = WHICH_JOBS_COMPLETED
+    ) -> tuple[PrinterJob, ...]:
+        """The jobs the queue `identifier` reports, newest first.
+
+        `which_jobs` is RFC 8011 4.2.6.1.1's selection: `completed` — the default —
+        is the scheduler's finished history, covering `completed`, `canceled` and
+        `aborted` jobs, while `all` asks for the queue's whole list. A queue the
+        server does not have is the IPP status `CupsStatusError` carries, the same
+        refusal a submission to it earns.
+        """
+
+        if which_jobs not in WHICH_JOBS:
+            raise ValueError(f"which-jobs {which_jobs!r} is not one RFC 8011 defines")
+        message = self._request(
+            ipp.OPERATION_GET_JOBS,
+            f"/printers/{identifier}",
+            (
+                ipp.Attribute("printer-uri", ipp.VALUE_URI, (self._printer_uri(identifier),)),
+                ipp.Attribute("which-jobs", ipp.VALUE_KEYWORD, (which_jobs,)),
+            ),
+            requested=JOB_ATTRIBUTES,
+        )
+        self._expect_ok(message, ipp.OPERATION_GET_JOBS)
+        jobs = (job_from_attributes(group) for group in message.groups_of(ipp.GROUP_JOB))
+        return tuple(
+            sorted(
+                (job for job in jobs if job is not None),
+                key=lambda job: job.identifier,
+                reverse=True,
+            )
+        )
 
     def submit_job(
         self,
