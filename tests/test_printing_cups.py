@@ -19,6 +19,7 @@ is what says a scheduler accepts the job.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import NoReturn
 
@@ -241,13 +242,25 @@ def test_a_queue_name_the_identifier_pattern_rejects_is_not_a_printer() -> None:
 class _Recorder(cups.CupsClient):
     """A client whose transport records the request and answers with a status."""
 
-    def __init__(self, status: int = ipp.STATUS_SUCCESSFUL_OK) -> None:
-        super().__init__("printer.example:631")
+    def __init__(
+        self,
+        status: int = ipp.STATUS_SUCCESSFUL_OK,
+        *,
+        timeout: float = cups.DEFAULT_TIMEOUT,
+        submission_timeout: float = cups.DEFAULT_SUBMISSION_TIMEOUT,
+    ) -> None:
+        super().__init__(
+            "printer.example:631",
+            timeout=timeout,
+            submission_timeout=submission_timeout,
+        )
         self._status = status
         self.sent: list[tuple[str, bytes]] = []
+        self.timeouts: list[float] = []
 
-    def _send(self, path: str, payload: bytes) -> ipp.Message:
+    def _send(self, path: str, payload: bytes, timeout: float) -> ipp.Message:
         self.sent.append((path, payload))
+        self.timeouts.append(timeout)
         return ipp.Message((2, 0), self._status, 1, ())
 
 
@@ -365,6 +378,53 @@ def test_a_scheduler_that_will_not_be_managed_is_an_error(method: str) -> None:
         getattr(client, method)(QUEUE)
 
     assert raised.value.status_code == ipp.STATUS_CLIENT_ERROR_FORBIDDEN
+
+
+def test_a_submission_waits_on_the_document_for_its_own_timeout() -> None:
+    # A query answers an attribute list; a submission carries the document, so the
+    # scheduler is allowed the longer wait and a read is not made to share it.
+    client = _Recorder(timeout=5.0, submission_timeout=90.0)
+
+    client.get_printers()
+    client.submit_job(QUEUE, DOCUMENT, document_format=DOCUMENT_FORMAT)
+
+    assert client.timeouts == [5.0, 90.0]
+
+
+# Names the published `Printer.identifier` pattern rejects, and one that is not a
+# string at all: every one of them would otherwise be interpolated into the request.
+_REFUSED_IDENTIFIERS: tuple[object, ...] = ("my printer", "a/b", "", "../queues", 7)
+
+_QUEUE_CALLS: list[Callable[[cups.CupsClient, str], object]] = [
+    lambda client, identifier: client.get_printer(identifier),
+    lambda client, identifier: client.get_capabilities(identifier),
+    lambda client, identifier: client.get_jobs(identifier),
+    lambda client, identifier: client.pause_printer(identifier),
+    lambda client, identifier: client.resume_printer(identifier),
+    lambda client, identifier: client.submit_job(
+        identifier, DOCUMENT, document_format=DOCUMENT_FORMAT
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "call",
+    _QUEUE_CALLS,
+    ids=["get_printer", "get_capabilities", "get_jobs", "pause", "resume", "submit"],
+)
+@pytest.mark.parametrize("identifier", _REFUSED_IDENTIFIERS)
+def test_a_queue_identifier_the_schema_rejects_is_refused_before_a_request(
+    call: Callable[[cups.CupsClient, str], object], identifier: object
+) -> None:
+    client = _Recorder()
+
+    # The name becomes the request path and the printer-uri, so a value the published
+    # pattern rejects would ask about another resource; naming the caller's mistake
+    # beats sending it.
+    with pytest.raises(ValueError, match="identifier"):
+        call(client, identifier)
+
+    assert client.sent == []
 
 
 def test_an_endpoint_with_no_server_is_reported_as_unavailable() -> None:
@@ -532,7 +592,7 @@ class _History(cups.CupsClient):
         super().__init__("printer.example:631")
         self._groups = groups
 
-    def _send(self, path: str, payload: bytes) -> ipp.Message:
+    def _send(self, path: str, payload: bytes, timeout: float) -> ipp.Message:
         return ipp.Message((2, 0), ipp.STATUS_SUCCESSFUL_OK, 1, self._groups)
 
 

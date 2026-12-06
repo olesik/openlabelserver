@@ -63,6 +63,10 @@ SERVER_VARIABLE = "CUPS_SERVER"
 DEFAULT_SERVER = "localhost:631"
 DEFAULT_PORT = 631
 DEFAULT_TIMEOUT = 10.0
+# A submission carries a whole document rather than an attribute list, so the answer
+# takes as long as the scheduler needs to read it; ten seconds is a query's patience,
+# not a print job's.
+DEFAULT_SUBMISSION_TIMEOUT = 60.0
 
 # IPP over HTTP: one resource, one POST, the message as the body (RFC 8011 4).
 IPP_PATH = "/"
@@ -317,6 +321,23 @@ def _completed_at(value: object) -> datetime | None:
         return None
 
 
+def _identifier(identifier: str) -> str:
+    """`identifier` when it is a name a queue can have, else `ValueError`.
+
+    A queue's name is both the request path and the `printer-uri` the request states,
+    so a value the published `Printer.identifier` pattern rejects would build a request
+    for some other resource. `printer_from_attributes` drops such a queue from a
+    listing for the same reason; here the caller named it, so the mistake is reported
+    rather than ignored.
+    """
+
+    if not isinstance(identifier, str) or IDENTIFIER_PATTERN.match(identifier) is None:
+        raise ValueError(
+            f"printer identifier {identifier!r} is not one the Printer schema publishes"
+        )
+    return identifier
+
+
 class CupsClient:
     """The CUPS server `CUPS_SERVER` names, asked for its queues over IPP.
 
@@ -324,10 +345,17 @@ class CupsClient:
     conversation with the server; a request id is not shared between threads.
     """
 
-    def __init__(self, server: str | None = None, *, timeout: float = DEFAULT_TIMEOUT) -> None:
+    def __init__(
+        self,
+        server: str | None = None,
+        *,
+        timeout: float = DEFAULT_TIMEOUT,
+        submission_timeout: float = DEFAULT_SUBMISSION_TIMEOUT,
+    ) -> None:
         named = server if server is not None else os.environ.get(SERVER_VARIABLE)
         self._server = (named or "").strip() or DEFAULT_SERVER
         self._timeout = timeout
+        self._submission_timeout = submission_timeout
         self._host, self._port = _endpoint(self._server)
         self._request_id = 0
 
@@ -361,6 +389,7 @@ class CupsClient:
     def get_printer(self, identifier: str) -> DiscoveredPrinter | None:
         """The queue named `identifier`, or `None` when the server has none."""
 
+        identifier = _identifier(identifier)
         message = self._request(
             ipp.OPERATION_GET_PRINTER_ATTRIBUTES,
             f"/printers/{identifier}",
@@ -375,6 +404,7 @@ class CupsClient:
     def get_capabilities(self, identifier: str) -> PrinterCapabilities | None:
         """The capabilities of the queue `identifier`, or `None` when there is none."""
 
+        identifier = _identifier(identifier)
         message = self._request(
             ipp.OPERATION_GET_PRINTER_ATTRIBUTES,
             f"/printers/{identifier}",
@@ -399,6 +429,7 @@ class CupsClient:
         refusal a submission to it earns.
         """
 
+        identifier = _identifier(identifier)
         if which_jobs not in WHICH_JOBS:
             raise ValueError(f"which-jobs {which_jobs!r} is not one RFC 8011 defines")
         message = self._request(
@@ -444,6 +475,7 @@ class CupsClient:
         status `CupsStatusError` carries.
         """
 
+        identifier = _identifier(identifier)
         message = self._request(
             operation_id,
             f"/printers/{identifier}",
@@ -473,6 +505,7 @@ class CupsClient:
         refuses are both the IPP status `CupsStatusError` carries.
         """
 
+        identifier = _identifier(identifier)
         attributes = [
             ipp.Attribute("printer-uri", ipp.VALUE_URI, (self._printer_uri(identifier),)),
             ipp.Attribute("document-format", ipp.VALUE_MIME_MEDIA_TYPE, (document_format,)),
@@ -485,6 +518,7 @@ class CupsClient:
             tuple(attributes),
             requested=(),
             data=document,
+            timeout=self._submission_timeout,
         )
         self._expect_ok(message, ipp.OPERATION_PRINT_JOB)
 
@@ -499,12 +533,15 @@ class CupsClient:
         *,
         requested: tuple[str, ...] = REQUESTED_ATTRIBUTES,
         data: bytes = b"",
+        timeout: float | None = None,
     ) -> ipp.Message:
         """Send one operation and decode the answer, whatever its status says.
 
         `requested` names the attributes the answer should describe; an operation
         that creates something names none, so `()` leaves the attribute out rather
-        than asking a job creation for a printer listing.
+        than asking a job creation for a printer listing. `timeout` overrides the
+        client's own for this request, which is how a submission waits on its
+        document rather than on an attribute answer.
         """
 
         attributes = [
@@ -519,12 +556,12 @@ class CupsClient:
         payload = ipp.encode_request(
             operation_id, attributes, request_id=self._next_request_id(), data=data
         )
-        return self._send(path, payload)
+        return self._send(path, payload, self._timeout if timeout is None else timeout)
 
-    def _send(self, path: str, payload: bytes) -> ipp.Message:
+    def _send(self, path: str, payload: bytes, timeout: float) -> ipp.Message:
         """Post one encoded request and decode the answer, whatever its status says."""
 
-        connection = http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
+        connection = http.client.HTTPConnection(self._host, self._port, timeout=timeout)
         try:
             connection.request(
                 "POST", path, body=payload, headers={"Content-Type": IPP_CONTENT_TYPE}
