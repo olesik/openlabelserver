@@ -71,14 +71,15 @@ one queue's attributes, for its capabilities and for its job history through
 `printing.cups`, has the peer accept a submitted document, shows it in the history it
 reports and follows it by the job id the answer names until the scheduler reports it
 `completed`, and pins the §8.9 field mappings, the `Print-Job` request bytes, the
-`Get-Job-Attributes` request, the `Get-Jobs` selection and the
+`Get-Job-Attributes` and `Cancel-Job` requests, the `Get-Jobs` selection and the
 `Pause-Printer`/`Resume-Printer` requests, the wait each request is given and the queue
 names it refuses, on any machine;
 its peer tests skip or fail the same way, under the same variable. The job also makes a
 scheduler administrator and exports its Basic credential as `OPENLABEL_CUPS_USERNAME`
 and `OPENLABEL_CUPS_PASSWORD`; the peer test pauses the queue with it, submits a
 document, requires the job to stay unprinted, then resumes the queue and waits for the
-job to complete.
+job to complete; a second peer test cancels a job the paused queue holds and waits for
+the scheduler to report it `canceled`.
 [test_printing_geometry.py](test_printing_geometry.py) measures the printed geometry
 on a second peer that declares its Letter media and 300 dpi: the published Avery 5160
 stock is rendered with a mark at every label frame's origin, submitted through a raw
@@ -94,8 +95,9 @@ that cannot be asked earns.
 `printing.calibration.matrix` against `apply_transform` point by point, and
 [test_print_execution.py](test_print_execution.py) drives the print queue: the statuses
 it walks, the profile that reaches the renderer as that map, the media type and copies
-it submits, the PostScript artifact it hands the printer unchanged, and the §5.5
-failure each step earns.
+it submits, the PostScript artifact it hands the printer unchanged, the cancellation
+that reaches the printer and the one it cannot make, and the §5.5 failure each step
+earns.
 
 ## Status
 

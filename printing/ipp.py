@@ -59,15 +59,16 @@ TEXT_TAGS = frozenset({
 # the message carries no bytes for them.
 OUT_OF_BAND = frozenset(range(0x10, 0x20))
 
-# Operations this subsystem calls: six standard ones and one CUPS extension
+# Operations this subsystem calls: seven standard ones and one CUPS extension
 # (RFC 8011 4.2). Print-Job 0x0002 creates a job from the document the message
-# carries after its attributes, Get-Jobs 0x000A lists the jobs a queue holds,
-# Get-Job-Attributes 0x0009 answers for one job the scheduler holds, and
-# Get-Printer-Attributes 0x000B answers one queue's attributes; Pause-Printer 0x0010
-# and Resume-Printer 0x0011 stop and start that queue's printing (RFC 8011 4.2.7 and
-# 4.2.8). CUPS-Get-Printers 0x4002 is the CUPS extension that lists the server's
-# queues.
+# carries after its attributes, Cancel-Job 0x0008 stops a job the scheduler holds
+# (4.3.3), Get-Jobs 0x000A lists the jobs a queue holds, Get-Job-Attributes 0x0009
+# answers for one job the scheduler holds, and Get-Printer-Attributes 0x000B answers
+# one queue's attributes; Pause-Printer 0x0010 and Resume-Printer 0x0011 stop and
+# start that queue's printing (4.2.7 and 4.2.8). CUPS-Get-Printers 0x4002 is the CUPS
+# extension that lists the server's queues.
 OPERATION_PRINT_JOB = 0x0002
+OPERATION_CANCEL_JOB = 0x0008
 OPERATION_GET_JOB_ATTRIBUTES = 0x0009
 OPERATION_GET_JOBS = 0x000A
 OPERATION_GET_PRINTER_ATTRIBUTES = 0x000B
@@ -75,11 +76,13 @@ OPERATION_PAUSE_PRINTER = 0x0010
 OPERATION_RESUME_PRINTER = 0x0011
 OPERATION_CUPS_GET_PRINTERS = 0x4002
 
-# Status codes: the successful answer, the one discovery reads as "no such printer"
-# rather than a failure, and the one a scheduler answers a client it will not let
-# manage a queue (RFC 8011 Appendix B).
+# Status codes: the successful answer, the two a scheduler answers a job it cannot
+# act on — no such job, and one it will not stop — the one discovery reads as "no such
+# printer" rather than a failure, and the one a scheduler answers a client it will not
+# let manage a queue (RFC 8011 Appendix B).
 STATUS_SUCCESSFUL_OK = 0x0000
 STATUS_CLIENT_ERROR_FORBIDDEN = 0x0401
+STATUS_CLIENT_ERROR_NOT_POSSIBLE = 0x0404
 STATUS_CLIENT_ERROR_NOT_FOUND = 0x0406
 
 

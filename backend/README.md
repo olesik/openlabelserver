@@ -226,7 +226,11 @@ values (`processing` is a render job's, so it is a `400` here), and `GET
 lifecycle decides which statuses reach `cancelled`, so `queued`, `rendering` and
 `printing` do — while a job that already `completed`, `failed` or `cancelled` is the
 §5.2 `409` AR-111 leaves to the implementation, which is the status OpenAPI publishes
-for the operation.
+for the operation. A job the scheduler had already taken is cancelled there too with
+RFC 8011's `Cancel-Job`, named by the id the `print_job_tracking` table holds; a job
+that never reached the printer has no id, so nothing is sent, and a scheduler that
+refuses or cannot be reached leaves the stored `cancelled` because §8.8 publishes no
+answer for it.
 
 The catalogs are a SQLite database whose tables `backend/models.py` declares as
 SQLAlchemy models (B2 — Storage). `OPENLABEL_DATABASE` names the file, which is

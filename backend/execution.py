@@ -23,7 +23,13 @@ percentage this service would have to invent.
 
 A job that cannot be rendered or submitted becomes `failed` with the §5.5 `error` the
 job resource carries, and a job cancelled while it runs keeps `cancelled`: the lifecycle
-refuses the completion, and the cancellation that got there first is the answer.
+refuses the completion, and the cancellation that got there first is the answer. The
+cancellation reaches the printer too: `PrintQueue.cancel` stores §8.8's terminal status
+and then asks the scheduler to cancel the job `print_job_tracking` names, so a job the
+printer had already taken stops there rather than only here. A job that had not reached
+the printer yet has no id to name, so nothing is sent; a scheduler that refuses or
+cannot be reached leaves the stored cancellation alone, because §8.8 publishes no answer
+for it.
 
 The queues belong to the application. `create_app` starts them on startup and stops them
 on shutdown, so a served deployment executes what it accepts; nothing here is a route,
@@ -290,6 +296,7 @@ class PrintQueue(JobQueue):
         render: Callable[..., bytes] = renderer.output.artifact,
         submit: Callable[..., int | None] | None = None,
         track: Callable[[int], cups.PrinterJob | None] | None = None,
+        cancel: Callable[[int], bool] | None = None,
     ) -> None:
         super().__init__(jobs, name="print-queue")
         self._documents = EffectiveDocument(templates, stocks, assets)
@@ -297,6 +304,7 @@ class PrintQueue(JobQueue):
         self._render = render
         self._submit = submit or _submit_to_environment
         self._track_printer = track or _track_to_environment
+        self._cancel_printer = cancel or _cancel_to_environment
 
     def run_once(self) -> bool:
         """Advance what the scheduler holds, or start the oldest queued job.
@@ -395,8 +403,42 @@ class PrintQueue(JobQueue):
                 # A scheduler that names no job leaves nothing to follow, so the
                 # submission is the last fact this service has.
                 self._finished(job_id, "completed")
-            else:
-                self._jobs.identify(job_id, printer_job_id)
+            elif self._jobs.identify(job_id, printer_job_id) is None:
+                # The job was cancelled while its submission was in flight, so the id
+                # arrived after it stopped and was not recorded; the job the scheduler
+                # just created is the one that cancellation had no way to name.
+                self._stop_printer(printer_job_id)
+
+    def cancel(self, job_id: str) -> storage.StoredJob | None:
+        """Cancel a job here and, when the scheduler holds it, there too (§8.8).
+
+        The lifecycle decides first, and the status it stores is the one the route
+        publishes; the scheduler is then asked to cancel the job `print_job_tracking`
+        names. A job that had not been accepted by the printer has no id to name, so
+        nothing is sent, and a scheduler that refuses or cannot be reached leaves the
+        stored cancellation because §8.8 publishes no answer for it.
+        """
+
+        printer_job_id = self._jobs.tracked(job_id)
+        cancelled = self._jobs.transition(job_id, "cancelled")
+        if cancelled is None:
+            return None
+        if printer_job_id is not None:
+            self._stop_printer(printer_job_id)
+        return cancelled
+
+    def _stop_printer(self, printer_job_id: int) -> None:
+        """Ask the scheduler to cancel a job it holds, without failing the caller.
+
+        §8.8 publishes no answer for a scheduler that will not stop the job, so the
+        cancellation this service already stored is what the resource reports; the
+        printer keeps the job when the scheduler is unreachable or refuses.
+        """
+
+        try:
+            self._cancel_printer(printer_job_id)
+        except (cups.CupsError, ipp.IppError):
+            pass
 
     def _track(self, job: storage.StoredJob) -> None:
         """Follow one `printing` job on the scheduler, and finish it when it ends."""
@@ -508,3 +550,9 @@ def _track_to_environment(printer_job_id: int) -> cups.PrinterJob | None:
     """Ask the configured scheduler for the job it holds; `None` when it has none."""
 
     return cups.CupsClient.from_environment().get_job(printer_job_id)
+
+
+def _cancel_to_environment(printer_job_id: int) -> bool:
+    """Ask the configured scheduler to stop a job it holds; `False` when it cannot."""
+
+    return cups.CupsClient.from_environment().cancel_job(printer_job_id)

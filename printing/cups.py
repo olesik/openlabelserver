@@ -38,6 +38,12 @@ defines — `completed` is the finished history, covering `completed`, `canceled
 the moment it ended. API §8.8 publishes no operation that serves a printer's job
 list, so the history is read here rather than reported on a resource.
 
+A job the scheduler holds is stopped with the standard `Cancel-Job` operation
+(RFC 8011 4.3.3), which names the job by its URI the way `Get-Job-Attributes` reads
+it. The answer decides whether anything was left to stop: a job the scheduler no
+longer has, and one it will not cancel because it has already finished, are both
+`False` rather than failures, since nothing prints after either.
+
 A queue is stopped and started with the standard `Pause-Printer` and `Resume-Printer`
 operations (RFC 8011 4.2.7 and 4.2.8). A paused queue keeps the jobs it holds and stops
 printing them; resuming lets the scheduler print them again. Nothing here clears a
@@ -621,6 +627,32 @@ class CupsClient:
         self._expect_ok(message, ipp.OPERATION_GET_JOB_ATTRIBUTES)
         group = message.group(ipp.GROUP_JOB)
         return None if group is None else job_from_attributes(group)
+
+    def cancel_job(self, job_id: int) -> bool:
+        """Ask the scheduler to stop the job `job_id`; `False` when nothing is left.
+
+        RFC 8011 4.3.3's `Cancel-Job` names the job by its URI, the way
+        `Get-Job-Attributes` does. A scheduler that no longer has the job answers
+        `client-error-not-found`, and one that will not cancel it — because it has
+        already finished — answers `client-error-not-possible`; both mean there is
+        nothing left to stop, which is the `False` a missing queue answers elsewhere.
+        Any other refusal is the IPP status `CupsStatusError` carries.
+        """
+
+        identifier = _job_identifier(job_id)
+        message = self._request(
+            ipp.OPERATION_CANCEL_JOB,
+            f"/jobs/{identifier}",
+            (ipp.Attribute("job-uri", ipp.VALUE_URI, (self._job_uri(identifier),)),),
+            requested=(),
+        )
+        if message.status_code in (
+            ipp.STATUS_CLIENT_ERROR_NOT_FOUND,
+            ipp.STATUS_CLIENT_ERROR_NOT_POSSIBLE,
+        ):
+            return False
+        self._expect_ok(message, ipp.OPERATION_CANCEL_JOB)
+        return True
 
     def _printer_uri(self, identifier: str) -> str:
         return f"ipp://{self._host}:{self._port}/printers/{identifier}"
