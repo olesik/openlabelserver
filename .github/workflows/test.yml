@@ -121,9 +121,19 @@ jobs:
             sudo tail -n 50 /var/log/cups/error_log >&2 || true
             exit 1
           fi
+          # Pause-Printer and Resume-Printer are operator operations (RFC 8011
+          # 4.2.7, 4.2.8) and CUPS asks an administrator to authenticate for them.
+          # The test's account has a password and is in the scheduler's SystemGroup,
+          # which is what CUPS checks a Basic credential against.
+          admin_password="$(openssl rand -hex 16)"
+          sudo useradd --no-create-home --groups lpadmin ols-admin
+          printf 'ols-admin:%s\n' "${admin_password}" | sudo chpasswd
+          echo "::add-mask::${admin_password}"
           {
             echo "CUPS_SERVER=localhost:631"
             echo "OPENLABEL_CUPS_REQUIRED=1"
+            echo "OPENLABEL_CUPS_USERNAME=ols-admin"
+            echo "OPENLABEL_CUPS_PASSWORD=${admin_password}"
             echo "OPENLABEL_CUPS_GEOMETRY_QUEUE=ols-geometry"
             echo "OPENLABEL_IPP_GEOMETRY=localhost:8632"
             echo "OPENLABEL_CUPS_GEOMETRY_SPOOL=${geometry_spool}"

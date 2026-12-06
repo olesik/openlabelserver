@@ -179,6 +179,14 @@ jobs already taken. Both answer `False` when the server has no such queue — th
 `CupsStatusError` carries; a scheduler treats queue management as administrative, so a
 client with no credential for it is refused rather than obeyed.
 
+A scheduler asks the caller to authenticate for those two operations. `CupsClient`
+accepts an optional HTTP Basic username and password (RFC 7617) and sends the
+`Authorization` header on every request it makes; without them it sends none. A
+credential is one whole pair or absent, because half of one would state a secret the
+caller did not give, and a username cannot contain the colon that joins the pair. Basic
+credentials travel unencrypted, so they belong on the loopback or another trusted link,
+which is where the specification-test peer runs.
+
 Two things this does not do, because the standards do not offer them here. `Purge-Jobs`
 is deprecated in RFC 8011, which says a new implementation should not support it, and it
 destroys the history `get_jobs` reads. Whether a queue accepts new jobs is the
@@ -238,6 +246,13 @@ without a server. [tests/test_printing_discovery.py](../tests/test_printing_disc
 runs the discovery pass and [tests/test_printers.py](../tests/test_printers.py) the four
 operations, against a stub client everywhere and against this peer where it runs, so
 the reconciliation is checked on a host with no CUPS as well as on one with a queue.
+
+The job also creates a password-bearing account in the scheduler's `SystemGroup` and
+exports it as `OPENLABEL_CUPS_USERNAME` and `OPENLABEL_CUPS_PASSWORD`, which a pause
+requires. [tests/test_printing_cups.py](../tests/test_printing_cups.py) pauses
+`ols-test` with that credential, submits a document, requires the job to stay unprinted
+(`pending` or `pending-held`, never `processing`), resumes the queue inside a `finally`,
+and waits for the scheduler to report the job `completed`.
 
 ## Ownership
 
