@@ -38,9 +38,10 @@ tests/
 python3 tests/conformance/runner.py
 ```
 
-It currently covers the common rules and the RenderSpec, StockSpec and
-CalibrationSpec document requirements; renderer, API and physical checks follow
-with their profiles. See [tests/conformance/README.md](conformance/README.md).
+It covers the common rules, the RenderSpec, StockSpec and CalibrationSpec document
+requirements, the calibration engine and the REST API, whose profiles are claimed
+in [CONFORMANCE.md](../CONFORMANCE.md); renderer and physical checks follow with
+their profiles. See [tests/conformance/README.md](conformance/README.md).
 
 ## Regression artifacts
 

@@ -112,8 +112,9 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 **Goal:** Production-ready reference implementation and stable public contracts.
 
 - [ ] All specifications versioned with published schemas and examples
-- [ ] Conformance specification and compliance test suite (document profiles
-  `CP-RS`, `CP-ST`, `CP-CAL` covered; `CP-RND` and `CP-API` pending)
+- [ ] Conformance specification and compliance test suite (profiles `CP-RS`,
+  `CP-ST`, `CP-CAL`, `CP-CE` and `CP-API` claimed in [CONFORMANCE.md](CONFORMANCE.md);
+  `CP-RND` pending)
 - [ ] Deterministic rendering verified across environments
 - [ ] Stable REST API with documented versioning and migration policy
 - [ ] Complete user and developer documentation

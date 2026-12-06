@@ -375,10 +375,9 @@ def validation_errors_carry_field_and_message() -> tuple[bool, str]:
 def error_types_name_their_condition() -> tuple[bool, str]:
     """AP-105: each error's `type` is the §5.2 URI for the status it answers.
 
-    The service reaches `400`, `404`, `409` and `422` today. `401`, `403`, `429`,
-    `500` and `503` need the authentication, rate-limiting or rendering layers
-    `GET /v1/info` still reports as absent, so this case asserts the four it can
-    reach instead of claiming the rest.
+    The requirement names six statuses, so all six are asked. `401` and `403` need
+    the §4.2 credential layer, which `_authenticated_app` configures the way
+    `AP-108` does: an anonymous read is refused, and a viewer may read but not write.
     """
 
     valid = json.loads(VALID_RENDERSPEC.read_text(encoding="utf-8"))
@@ -386,10 +385,13 @@ def error_types_name_their_condition() -> tuple[bool, str]:
     del invalid["page"]
 
     client = TestClient(create_app())
-    # API §5.2: one fixture per status the service can answer, with the type slug
+    authenticated = TestClient(_authenticated_app())
+    # API §5.2: one fixture per status the requirement names, with the type slug
     # §5.2 publishes for it.
     fixtures = {
         400: (client.post(VALIDATE_PATH, content=b"{"), "bad-request"),
+        401: (authenticated.get(COLLECTION_PATH), "unauthorized"),
+        403: (authenticated.post(COLLECTION_PATH, json=valid, headers=VIEWER), "forbidden"),
         404: (client.get(MISSING_PATH), "not-found"),
         409: (client.post("/v1/templates/another-template/validate", json=valid), "conflict"),
         422: (client.post(VALIDATE_PATH, json=invalid), "validation-error"),
@@ -404,7 +406,9 @@ def error_types_name_their_condition() -> tuple[bool, str]:
     broken = [name for name, passed in checks.items() if not passed]
     if broken:
         return False, "failed: " + ", ".join(broken)
-    return True, "400, 404, 409 and 422 each carried the §5.2 type URI for its status"
+    return True, (
+        "400, 401, 403, 404, 409 and 422 each carried the §5.2 type URI for its status"
+    )
 
 
 def template_resource_supports_every_operation() -> tuple[bool, str]:
@@ -919,6 +923,46 @@ def idempotency_key_replays_the_accepted_job() -> tuple[bool, str]:
         "a repeated render and print key replayed the original 202 with the same id and "
         "left one job each, another body under either key answered 409 conflict, and the "
         "same body without a key stored a second job"
+    )
+
+
+def job_submission_without_a_key_stores_a_second_job() -> tuple[bool, str]:
+    """AQ-104: the same submission without an `Idempotency-Key` is a second job.
+
+    RFC-0001's negative control: replay is key-driven rather than deduplication that
+    happens to look like it. Both job kinds are asked, because both honour the header.
+    """
+
+    client = _print_client()
+    client.post(COLLECTION_PATH, json=_template_document("conformance-unkeyed"))
+    submissions = {
+        "render": (JOB_COLLECTION, {"template_id": "conformance-unkeyed"}),
+        "print": (
+            PRINT_JOB_COLLECTION,
+            {"template_id": "conformance-unkeyed", "printer_id": PRINT_PRINTER},
+        ),
+    }
+    checks = {}
+    for kind, (collection, body) in submissions.items():
+        first = client.post(collection, json=body)
+        second = client.post(collection, json=body)
+        listing = _json_body(client.get(collection)) or {}
+        checks[f"both {kind} submissions answer 202"] = (
+            first.status_code == 202 and second.status_code == 202
+        )
+        # No key was sent, so nothing may identify the two submissions.
+        checks[f"the two {kind} jobs are told apart"] = (
+            _json_body(first).get("id") != _json_body(second).get("id")
+        )
+        checks[f"both {kind} jobs are stored"] = (
+            (listing.get("pagination") or {}).get("total_items") == 2
+        )
+    broken = [name for name, passed in checks.items() if not passed]
+    if broken:
+        return False, "failed: " + ", ".join(broken)
+    return True, (
+        "a render and a print submission sent twice without a key stored two jobs "
+        "each, with different ids"
     )
 
 
@@ -2005,6 +2049,9 @@ CHECKS = {
         idempotency_key_replays_the_original_upload
     ),
     "idempotency_key_replays_the_accepted_job": idempotency_key_replays_the_accepted_job,
+    "job_submission_without_a_key_stores_a_second_job": (
+        job_submission_without_a_key_stores_a_second_job
+    ),
     "asset_references_in_stored_templates_use_the_published_forms": (
         asset_references_in_stored_templates_use_the_published_forms
     ),
