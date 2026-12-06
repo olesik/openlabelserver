@@ -73,7 +73,8 @@ def _profile(
 class _Printed:
     """What the queue asked the printer to take, in order."""
 
-    def __init__(self) -> None:
+    def __init__(self, printer_job_id: int | None = None) -> None:
+        self.printer_job_id = printer_job_id
         self.calls: list[dict[str, Any]] = []
 
     def __call__(
@@ -83,7 +84,7 @@ class _Printed:
         *,
         document_format: str,
         copies: int | None = None,
-    ) -> None:
+    ) -> int | None:
         self.calls.append(
             {
                 "printer_id": printer_id,
@@ -91,6 +92,34 @@ class _Printed:
                 "document_format": document_format,
                 "copies": copies,
             }
+        )
+        return self.printer_job_id
+
+
+class _Tracked:
+    """What the scheduler reports for a printer job, in order."""
+
+    def __init__(
+        self,
+        *states: str | None,
+        impressions: int | None = None,
+        impressions_completed: int | None = None,
+    ) -> None:
+        self.states = list(states)
+        self.impressions = impressions
+        self.impressions_completed = impressions_completed
+        self.asked: list[int] = []
+
+    def __call__(self, printer_job_id: int) -> cups.PrinterJob | None:
+        self.asked.append(printer_job_id)
+        state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+        if state is None:
+            return None
+        return cups.PrinterJob(
+            identifier=printer_job_id,
+            state=state,
+            impressions=self.impressions,
+            impressions_completed=self.impressions_completed,
         )
 
 
@@ -110,6 +139,7 @@ def _queue(
     *,
     render: Any = None,
     submit: Any = None,
+    track: Any = None,
 ) -> tuple[execution.PrintQueue, list[dict[str, Any]]]:
     """A print queue over the application's stores, with the steps it takes recorded."""
 
@@ -128,6 +158,7 @@ def _queue(
         app.state.assets,
         render=render or record_render,
         submit=submit or _Printed(),
+        track=track,
     )
     return queue, calls
 
@@ -352,6 +383,145 @@ def test_a_job_cancelled_while_it_renders_keeps_cancelled(client: TestClient) ->
     # §8.8 makes a terminal status final: the cancellation that got there first is the
     # answer, whatever the queue was about to finish.
     assert app.state.print_jobs.get(job["id"]).status == "cancelled"
+
+
+def test_a_job_the_printer_took_is_followed_instead_of_completed(
+    client: TestClient,
+) -> None:
+    printed = _Printed(printer_job_id=41)
+    tracked = _Tracked("processing", "completed")
+    queue, _ = _queue(client, submit=printed, track=tracked)
+    job = _submit(client)
+
+    assert queue.run_once() is True
+
+    # The scheduler took the document, so the job is `printing` there rather than
+    # already completed here; the printer's id is kept beside the resource, which
+    # publishes no field for it (§8.8).
+    stored = client.get(f"{PRINT_JOBS}/{job['id']}").json()
+    assert stored["status"] == "printing"
+    assert "printer_job_id" not in stored
+    assert client.app.state.print_jobs.tracked(job["id"]) == 41
+
+    assert queue.run_once() is False
+    assert client.get(f"{PRINT_JOBS}/{job['id']}").json()["status"] == "printing"
+    assert tracked.asked == [41]
+
+    assert queue.run_once() is False
+    stored = client.get(f"{PRINT_JOBS}/{job['id']}").json()
+    assert stored["status"] == "completed"
+    assert stored["progress"] == 100
+    assert stored["completed_at"] is not None
+    assert tracked.asked == [41, 41]
+
+
+def test_progress_follows_the_impressions_the_scheduler_states(
+    client: TestClient,
+) -> None:
+    tracked = _Tracked("processing", impressions=4, impressions_completed=1)
+    queue, _ = _queue(client, submit=_Printed(printer_job_id=41), track=tracked)
+    job = _submit(client)
+
+    assert queue.run_once() is True
+    assert queue.run_once() is False
+
+    stored = client.get(f"{PRINT_JOBS}/{job['id']}").json()
+    assert (stored["status"], stored["progress"]) == ("printing", 25)
+
+
+def test_progress_is_not_made_up_without_a_stated_total(client: TestClient) -> None:
+    tracked = _Tracked("processing", impressions=4, impressions_completed=None)
+    queue, _ = _queue(client, submit=_Printed(printer_job_id=41), track=tracked)
+    job = _submit(client)
+
+    assert queue.run_once() is True
+    assert queue.run_once() is False
+
+    # RFC 8011 5.3.17.2 makes `job-impressions` the total a percentage needs; a
+    # scheduler that states only the completed counter states no share.
+    stored = client.get(f"{PRINT_JOBS}/{job['id']}").json()
+    assert (stored["status"], stored["progress"]) == ("printing", 0)
+
+
+def test_a_job_the_printer_aborts_fails_as_unavailable(client: TestClient) -> None:
+    tracked = _Tracked("aborted")
+    queue, _ = _queue(client, submit=_Printed(printer_job_id=41), track=tracked)
+    job = _submit(client)
+
+    assert queue.run_once() is True
+    assert queue.run_once() is False
+
+    stored = client.get(f"{PRINT_JOBS}/{job['id']}").json()
+    assert stored["status"] == "failed"
+    assert stored["error"]["type"] == execution.FAILURE_TYPES["service-unavailable"]
+    assert stored["completed_at"] is not None
+
+
+def test_a_job_the_printer_cancels_keeps_cancelled(client: TestClient) -> None:
+    tracked = _Tracked("canceled")
+    queue, _ = _queue(client, submit=_Printed(printer_job_id=41), track=tracked)
+    job = _submit(client)
+
+    assert queue.run_once() is True
+    assert queue.run_once() is False
+
+    assert client.get(f"{PRINT_JOBS}/{job['id']}").json()["status"] == "cancelled"
+
+
+def test_a_job_the_scheduler_no_longer_reports_fails_as_not_found(
+    client: TestClient,
+) -> None:
+    tracked = _Tracked(None)
+    queue, _ = _queue(client, submit=_Printed(printer_job_id=41), track=tracked)
+    job = _submit(client)
+
+    assert queue.run_once() is True
+    assert queue.run_once() is False
+
+    stored = client.get(f"{PRINT_JOBS}/{job['id']}").json()
+    assert stored["status"] == "failed"
+    assert stored["error"]["type"] == execution.FAILURE_TYPES["not-found"]
+    assert "printer job 41" in stored["error"]["message"]
+
+
+def test_a_scheduler_that_is_not_answering_leaves_the_job_printing(
+    client: TestClient,
+) -> None:
+    def track(printer_job_id: int) -> cups.PrinterJob | None:
+        raise cups.CupsUnavailable("no CUPS server answered")
+
+    queue, _ = _queue(client, submit=_Printed(printer_job_id=41), track=track)
+    job = _submit(client)
+
+    assert queue.run_once() is True
+    assert queue.run_once() is False
+
+    # A scheduler that is briefly unreachable has not finished the job, so the job
+    # keeps the status the printer last gave it rather than failing.
+    stored = client.get(f"{PRINT_JOBS}/{job['id']}").json()
+    assert stored["status"] == "printing"
+    assert "error" not in stored
+
+
+def test_a_second_job_waits_until_the_printer_finishes_the_first(
+    client: TestClient,
+) -> None:
+    tracked = _Tracked("processing", "completed")
+    queue, _ = _queue(client, submit=_Printed(printer_job_id=41), track=tracked)
+    first = _submit(client)
+    second = _submit(client)
+
+    assert queue.run_once() is True
+    assert queue.run_once() is False
+
+    # One queue prints in the order it accepted jobs, so the second stays queued
+    # while the scheduler still holds the first.
+    assert client.get(f"{PRINT_JOBS}/{second['id']}").json()["status"] == "queued"
+    assert client.get(f"{PRINT_JOBS}/{first['id']}").json()["status"] == "printing"
+
+    assert queue.run_once() is True
+    assert client.get(f"{PRINT_JOBS}/{first['id']}").json()["status"] == "completed"
+    assert client.get(f"{PRINT_JOBS}/{second['id']}").json()["status"] == "printing"
 
 
 def test_the_queue_stops_when_nothing_is_queued(client: TestClient) -> None:

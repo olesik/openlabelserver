@@ -15,9 +15,11 @@ profile the submission settled composed into the plan after layout and before em
 coordinates are the calibrated ones rather than a second pass over the bytes — and the
 document is then submitted to the printer's queue with IPP `Print-Job`
 (`printing/cups.py`). Its status follows the section: `rendering` while the document is
-produced, `printing` while the scheduler is asked to take it, and `completed` once the
-scheduler has. That is where this service's part ends: a print job holds no printer-side
-job id (§8.8 publishes no field for one), so nothing here follows the label onto paper.
+produced, `printing` while the scheduler holds it, and `completed`, `failed` or
+`cancelled` once the scheduler reports how it ended. The scheduler's job id is kept
+beside the job (`print_job_tracking`), because §8.8 publishes no field for it, and
+progress follows the share of the impressions the scheduler states rather than a
+percentage this service would have to invent.
 
 A job that cannot be rendered or submitted becomes `failed` with the §5.5 `error` the
 job resource carries, and a job cancelled while it runs keeps `cancelled`: the lifecycle
@@ -275,7 +277,7 @@ class RenderQueue(JobQueue):
 
 
 class PrintQueue(JobQueue):
-    """The `queued` print jobs: rendered with their profile, then submitted (§8.8)."""
+    """The `queued` print jobs: rendered, submitted, then followed on the printer."""
 
     def __init__(
         self,
@@ -286,23 +288,35 @@ class PrintQueue(JobQueue):
         assets: storage.AssetStore,
         *,
         render: Callable[..., bytes] = renderer.output.artifact,
-        submit: Callable[..., None] | None = None,
+        submit: Callable[..., int | None] | None = None,
+        track: Callable[[int], cups.PrinterJob | None] | None = None,
     ) -> None:
         super().__init__(jobs, name="print-queue")
         self._documents = EffectiveDocument(templates, stocks, assets)
         self._calibrations = calibrations
         self._render = render
         self._submit = submit or _submit_to_environment
+        self._track_printer = track or _track_to_environment
 
     def run_once(self) -> bool:
-        """Print the oldest queued job; `False` when no job is queued.
+        """Advance what the scheduler holds, or start the oldest queued job.
 
-        The job is claimed as `rendering` before its document is produced, so a failed
-        render is a fact of that step, and `printing` is claimed before the scheduler
-        is asked, so the status says which step the job is in while it is in it.
+        A job the scheduler has is followed before another is started, so a queue's
+        jobs print in the order they were accepted. The job is claimed as `rendering`
+        before its document is produced, so a failed render is a fact of that step,
+        and `printing` is claimed before the scheduler is asked, so the status says
+        which step the job is in while it is in it.
         """
 
-        queued = [job for job in self._jobs.all() if job.status == "queued"]
+        jobs = self._jobs.all()
+        printing = [job for job in jobs if job.status == "printing"]
+        for job in printing:
+            self._track(job)
+        if printing:
+            jobs = self._jobs.all()
+            if any(job.status == "printing" for job in jobs):
+                return False
+        queued = [job for job in jobs if job.status == "queued"]
         if not queued:
             return False
         job = min(queued, key=lambda stored: (stored.created_at, stored.id))
@@ -368,7 +382,7 @@ class PrintQueue(JobQueue):
             return
         request = claimed.request
         try:
-            self._submit(
+            printer_job_id = self._submit(
                 request["printer_id"],
                 document,
                 document_format=media_type,
@@ -377,7 +391,62 @@ class PrintQueue(JobQueue):
         except Exception as error:  # noqa: BLE001 — §5.5 reports whatever stopped the job
             self._finished(job_id, "failed", error=_printer_error(error))
         else:
-            self._finished(job_id, "completed")
+            if printer_job_id is None:
+                # A scheduler that names no job leaves nothing to follow, so the
+                # submission is the last fact this service has.
+                self._finished(job_id, "completed")
+            else:
+                self._jobs.identify(job_id, printer_job_id)
+
+    def _track(self, job: storage.StoredJob) -> None:
+        """Follow one `printing` job on the scheduler, and finish it when it ends."""
+
+        printer_job_id = self._jobs.tracked(job.id)
+        if printer_job_id is None:
+            self._finished(
+                job.id,
+                "failed",
+                error={
+                    "type": FAILURE_TYPES["internal-error"],
+                    "message": "the print queue holds no printer-side job to follow",
+                },
+            )
+            return
+        try:
+            tracked = self._track_printer(printer_job_id)
+        except cups.CupsUnavailable:
+            # The scheduler is not answering for the moment; the job it holds is still
+            # printing there, so the next pass asks again.
+            return
+        except (cups.CupsError, ipp.IppError) as error:
+            self._finished(job.id, "failed", error=_printer_error(error))
+            return
+        if tracked is None:
+            self._finished(
+                job.id,
+                "failed",
+                error={
+                    "type": FAILURE_TYPES["not-found"],
+                    "message": f"the scheduler no longer reports printer job {printer_job_id}",
+                },
+            )
+            return
+        progress = _tracked_progress(tracked)
+        if progress is not None:
+            self._jobs.advance(job.id, progress=progress)
+        if tracked.state == "completed":
+            self._finished(job.id, "completed")
+        elif tracked.state == "canceled":
+            self._finished(job.id, "cancelled")
+        elif tracked.state == "aborted":
+            self._finished(
+                job.id,
+                "failed",
+                error={
+                    "type": FAILURE_TYPES["service-unavailable"],
+                    "message": "the printer aborted the job",
+                },
+            )
 
 
 def _printer_error(error: Exception) -> dict[str, Any]:
@@ -400,19 +469,42 @@ def _printer_error(error: Exception) -> dict[str, Any]:
     }
 
 
+def _tracked_progress(job: cups.PrinterJob) -> int | None:
+    """The percentage the scheduler's counts state, or `None` when it states no total.
+
+    RFC 8011 5.3.17.2 makes `job-impressions` the job's total size and
+    `job-impressions-completed` its progress counter; a percentage needs both, and a
+    printer need not report the total. A total that is absent or not positive states
+    no share, so progress is left where it was rather than manufactured. The counter
+    is held below 100 until the job itself reports `completed`.
+    """
+
+    total = job.impressions
+    completed = job.impressions_completed
+    if total is None or completed is None or total <= 0:
+        return None
+    return max(0, min(99, completed * 100 // total))
+
+
 def _submit_to_environment(
     printer_id: str,
     document: bytes,
     *,
     document_format: str,
     copies: int | None = None,
-) -> None:
+) -> int | None:
     """Submit with the client the deployment's `CUPS_SERVER` configures (§8.9).
 
     A client per job rather than the one the routes ask for discovery: a client owns
     the request id of its next message, and this runs on the queue's own thread.
     """
 
-    cups.CupsClient.from_environment().submit_job(
+    return cups.CupsClient.from_environment().submit_job(
         printer_id, document, document_format=document_format, copies=copies
     )
+
+
+def _track_to_environment(printer_job_id: int) -> cups.PrinterJob | None:
+    """Ask the configured scheduler for the job it holds; `None` when it has none."""
+
+    return cups.CupsClient.from_environment().get_job(printer_job_id)

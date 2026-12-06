@@ -52,6 +52,7 @@ from backend.models import (
     IdempotencyRecord,
     JobOutputRecord,
     PrintJobRecord,
+    PrintJobTrackingRecord,
     PrinterRecord,
     RenderJobRecord,
     StockRecord,
@@ -99,6 +100,8 @@ class JobLifecycle:
     kind: str
     transitions: dict[str, tuple[str, ...]]
     published: tuple[str, ...]
+    # The table holding the scheduler's id for a job, where the lifecycle has one.
+    tracking: type[PrintJobTrackingRecord] | None = None
 
 
 # API §8.7: a render job's lifecycle, which has no `rendering` or `printing` step.
@@ -129,6 +132,7 @@ PRINT_JOB = JobLifecycle(
         "cancelled": (),
     },
     ("template_id", "stock_id", "printer_id", "calibration_id", "copies"),
+    PrintJobTrackingRecord,
 )
 
 
@@ -819,6 +823,56 @@ class JobStore:
             )
             session.commit()
         return job
+
+    def identify(self, job_id: str, printer_job_id: int) -> StoredJob | None:
+        """Record the scheduler's id for a print job the scheduler now holds.
+
+        Only a job still `printing` takes an id: a job that ended while it was being
+        submitted keeps the status that ended it, and a render job table has no
+        tracking to write.
+        """
+
+        record = self._lifecycle.tracking
+        if record is None:
+            raise ValueError("this job table has no printer-side tracking")
+        with self._database.lock, self._database.session() as session:
+            row = session.get(self._lifecycle.record, job_id)
+            if row is None or row.status != "printing":
+                return None
+            tracking = session.get(record, job_id)
+            if tracking is None:
+                session.add(record(job_id=job_id, printer_job_id=printer_job_id))
+            else:
+                tracking.printer_job_id = printer_job_id
+            session.commit()
+            return self._job(row)
+
+    def tracked(self, job_id: str) -> int | None:
+        """The scheduler's id for `job_id`, when one was recorded, else `None`."""
+
+        record = self._lifecycle.tracking
+        if record is None:
+            raise ValueError("this job table has no printer-side tracking")
+        with self._database.lock, self._database.session() as session:
+            row = session.get(record, job_id)
+            return None if row is None else row.printer_job_id
+
+    def advance(self, job_id: str, *, progress: int | None = None) -> StoredJob | None:
+        """Record progress on a running job without moving its status.
+
+        A job that ended while the scheduler was being asked keeps the terminal
+        status that ended it, so an answer that arrives late cannot reopen it.
+        """
+
+        with self._database.lock, self._database.session() as session:
+            row = session.get(self._lifecycle.record, job_id)
+            if row is None or row.status in JOB_TERMINAL_STATUSES:
+                return None
+            stored = self._job(row)
+            row.progress = stored.progress if progress is None else max(0, min(100, progress))
+            row.updated_at = _now()
+            session.commit()
+            return self._job(row)
 
     def discard(self, job_id: str) -> None:
         """Drop a job this request stored but does not keep, so one §10 key names one job.

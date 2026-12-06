@@ -24,6 +24,12 @@ GET_PRINTER_ATTRIBUTES = 0x000B
 GET_JOBS = 0x000A
 
 
+def test_get_job_attributes_is_the_operation_for_one_job() -> None:
+    # RFC 8011 4.3.4: 0x0009 asks for one job the scheduler holds; 0x000B is the
+    # printer's own attributes, and a server answers it with no job group.
+    assert ipp.OPERATION_GET_JOB_ATTRIBUTES == 0x0009
+
+
 def _u16(value: int) -> bytes:
     return value.to_bytes(2, "big")
 

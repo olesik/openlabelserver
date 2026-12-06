@@ -25,9 +25,11 @@ so the size is read from the name instead of a table kept beside it.
 API §8.8's print jobs go to one of those queues. `CupsClient.submit_job` sends a
 rendered document with the standard `Print-Job` operation, which carries the file in
 the message body after the attributes; the answer says whether the scheduler took it,
-which is all the published `PrintJob` can hold, so the job id it names is not read
-back. The media type the protocol requires a client to state is the caller's to know:
-reading a document to guess one would be a guess, and nothing here renders one.
+and it answers the printer's job id too, which `submit_job` returns. That id is the
+scheduler's, not a member of §8.8's resource, so it is the caller's to keep beside the
+job rather than publish. The media type the protocol requires a client to state is the
+caller's to know: reading a document to guess one would be a guess, and nothing here
+renders one.
 
 A queue's history is the jobs it has held, read with the standard `Get-Jobs`
 operation. `CupsClient.get_jobs` asks one queue for the selection RFC 8011 4.2.6.1.1
@@ -102,6 +104,15 @@ CAPABILITY_ATTRIBUTES = (
 # The job attributes a history record is read from, asked for on their own so one
 # answer carries the record and nothing beside it.
 JOB_ATTRIBUTES = ("job-id", "job-name", "job-state", "time-at-completed")
+# The attributes one scheduler-held job is followed by: its state, and the counts
+# RFC 8011 5.3.17.2 defines as a job's total impressions and those completed.
+JOB_TRACK_ATTRIBUTES = (
+    "job-id",
+    "job-state",
+    "job-impressions",
+    "job-impressions-completed",
+    "time-at-completed",
+)
 
 # RFC 8011 4.2.6.1.1 names every selection `Get-Jobs` accepts, and this module sends
 # no other. `completed` is the scheduler's finished history, which covers `completed`,
@@ -247,12 +258,16 @@ def media_size(name: str) -> MediaSize:
 
 @dataclass(frozen=True)
 class PrinterJob:
-    """One job a queue reports, in the fields its history can state."""
+    """One job a queue reports, in the fields its history or tracking can state."""
 
     identifier: int
     name: str | None = None
     state: str = "unknown"
     completed_at: datetime | None = None
+    # RFC 8011 5.3.17.2: the job's total in impressions and the completed counter.
+    # A queue that states neither leaves both empty rather than supplying a guess.
+    impressions: int | None = None
+    impressions_completed: int | None = None
 
 
 def capabilities_from_attributes(printer_id: str, group: ipp.Group) -> PrinterCapabilities:
@@ -310,7 +325,22 @@ def job_from_attributes(group: ipp.Group) -> PrinterJob | None:
         name=name if isinstance(name, str) and name else None,
         state=JOB_STATES.get(group.get("job-state"), "unknown"),
         completed_at=_completed_at(group.get("time-at-completed")),
+        impressions=_count(group.get("job-impressions")),
+        impressions_completed=_count(group.get("job-impressions-completed")),
     )
+
+
+def _count(value: object) -> int | None:
+    """The whole non-negative count `value` states, or `None` when it is not one.
+
+    `job-impressions` and `job-impressions-completed` are integer(0:MAX) (RFC 8011
+    5.3.17.2 and 5.3.18.1), so a bool, a negative number or another type states no
+    count this module can report.
+    """
+
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
 
 
 def _completed_at(value: object) -> datetime | None:
@@ -345,6 +375,19 @@ def _basic_authorization(username: str | None, password: str | None) -> str | No
         raise ValueError("an HTTP Basic username cannot contain a colon")
     pair = f"{username}:{password}".encode("utf-8")
     return "Basic " + base64.b64encode(pair).decode("ascii")
+
+
+def _job_identifier(job_id: int) -> int:
+    """`job_id` when it is the positive whole number RFC 8011 5.3.1 states.
+
+    The id becomes the `/jobs/{id}` path and the `job-uri`, so a value that is not a
+    job number would ask for a resource no scheduler has; the caller named it, so the
+    mistake is reported rather than sent.
+    """
+
+    if isinstance(job_id, bool) or not isinstance(job_id, int) or job_id <= 0:
+        raise ValueError(f"job id {job_id!r} is not one RFC 8011 publishes")
+    return job_id
 
 
 def _identifier(identifier: str) -> str:
@@ -523,15 +566,17 @@ class CupsClient:
         *,
         document_format: str,
         copies: int | None = None,
-    ) -> None:
+    ) -> int | None:
         """Submit `document` to the queue `identifier`, raising when it is refused.
 
         `document_format` is the media type of the bytes, which RFC 8011 4.2.1
         requires the client to state, and `copies` is sent only when the caller has
-        one to state. Success means the scheduler took the job for the queue, and
-        nothing is read back from it: §8.8's `PrintJob` publishes no field for the
-        printer's job id, so a queue the server no longer has and a document it
-        refuses are both the IPP status `CupsStatusError` carries.
+        one to state. Success means the scheduler took the job for the queue, and the
+        answer's `job-id` (RFC 8011 4.2.1.2 requires it) is returned for the caller to
+        follow; a scheduler that somehow names none answers `None`. §8.8's `PrintJob`
+        publishes no field for that id, so it is the printing subsystem's to keep
+        beside the job. A queue the server no longer has and a document it refuses are
+        both the IPP status `CupsStatusError` carries.
         """
 
         identifier = _identifier(identifier)
@@ -550,9 +595,38 @@ class CupsClient:
             timeout=self._submission_timeout,
         )
         self._expect_ok(message, ipp.OPERATION_PRINT_JOB)
+        group = message.group(ipp.GROUP_JOB)
+        job = None if group is None else job_from_attributes(group)
+        return None if job is None else job.identifier
+
+    def get_job(self, job_id: int) -> PrinterJob | None:
+        """The scheduler-held job `job_id`, or `None` when the scheduler has none.
+
+        RFC 8011 4.3.4's `Get-Job-Attributes` asks the job by its URI. The id is the
+        scheduler's, so the URI is built here from the endpoint this client asks
+        rather than from anything the published `PrintJob` carries. The answer is the
+        same `PrinterJob` a history record is, with the state and, when the scheduler
+        states them, the impression counts tracking reports progress from.
+        """
+
+        identifier = _job_identifier(job_id)
+        message = self._request(
+            ipp.OPERATION_GET_JOB_ATTRIBUTES,
+            f"/jobs/{identifier}",
+            (ipp.Attribute("job-uri", ipp.VALUE_URI, (self._job_uri(identifier),)),),
+            requested=JOB_TRACK_ATTRIBUTES,
+        )
+        if message.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND:
+            return None
+        self._expect_ok(message, ipp.OPERATION_GET_JOB_ATTRIBUTES)
+        group = message.group(ipp.GROUP_JOB)
+        return None if group is None else job_from_attributes(group)
 
     def _printer_uri(self, identifier: str) -> str:
         return f"ipp://{self._host}:{self._port}/printers/{identifier}"
+
+    def _job_uri(self, job_id: int) -> str:
+        return f"ipp://{self._host}:{self._port}/jobs/{job_id}"
 
     def _request(
         self,

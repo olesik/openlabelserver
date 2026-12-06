@@ -189,9 +189,12 @@ builds is rendered, the CalibrationSpec Section 7 transform of the profile the
 submission settled is composed into the page plan after layout and before emission, and
 the document is submitted to the printer with IPP `Print-Job` (`printing/cups.py`). Its
 status names the step it is in — `rendering` while the document is produced, `printing`
-while the scheduler is asked, and `completed` once it has taken the job — and that is
-where this service's part ends, because §8.8 publishes no field for the printer's own
-job id. A job that cannot be rendered ends `failed` with a `validation-error`; a profile
+while the scheduler holds it — and the queue then follows the scheduler's job with
+`Get-Job-Attributes`: `completed`, `cancelled` or `failed` when the scheduler reports
+that ending, and progress from the impression counts the scheduler states. The
+scheduler's job id is kept in the `print_job_tracking` table beside the job, because
+§8.8 publishes no field for it. A job that cannot be rendered ends `failed` with a
+`validation-error`; a profile
 or asset that is gone is `not-found`; and a printer that would not take the document is
 `service-unavailable`, or `not-found` when the scheduler no longer has the queue.
 
@@ -233,8 +236,9 @@ process. Only the identity, the document and the §7.1 timestamps are stored for
 catalog row — `object` is derived, because the catalog is the resource type — and an
 asset row carries the metadata above with the file beside it. A render job row keeps
 the submission, the status it has reached, its progress and, once it fails, the §5.5
-error; a print job row keeps the same columns under §8.8's own lifecycle, and a
-`printers` row what discovery reported: the identifier, name and state, the connection,
+error; a print job row keeps the same columns under §8.8's own lifecycle, the
+scheduler's id of a job it is printing sits in the `print_job_tracking` table beside
+it, and a `printers` row carries what discovery reported: the identifier, name and state, the connection,
 the make-and-model string, the accepting flag and the capabilities as the
 `PrinterCapabilities` document.
 
