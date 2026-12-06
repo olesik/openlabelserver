@@ -548,7 +548,7 @@
     },
     {
       "requirement": "AJ-107",
-      "description": "a stored template names an uploaded asset by the API asset URI the upload published, whatever host the client sent, keeps an external HTTPS URL and a base64 data URI as sent, and that URI serves the uploaded bytes",
+      "description": "a stored template names an uploaded asset by the API asset URI the upload published, whatever host the client sent, keeps an external HTTPS URL and a base64 data URI as sent, that URI serves the uploaded bytes, and a render job of a template drawing the upload completes with the picture in its artifact",
       "check": "asset_references_in_stored_templates_use_the_published_forms"
     },
     {
