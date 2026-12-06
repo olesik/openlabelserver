@@ -50,8 +50,9 @@ the resource validated its documents.
 the same store once uploads honour `Idempotency-Key`: a repeated key replays the stored
 `201` and a changed body under it is a `409`. `AJ-107` follows from the same store once
 templates keep their asset references: an upload named on another host is stored as the
-API asset URI the upload published, and that URI serves the bytes, while the external
-URL and base64 forms are stored as sent. `AP-108` and `AP-109` follow once `OPENLABEL_AUTH` configures
+API asset URI the upload published, that URI serves the bytes, and a render job of a
+template that draws the upload completes with the picture in its artifact, while the
+external URL and base64 forms are stored as sent. `AP-108` and `AP-109` follow once `OPENLABEL_AUTH` configures
 principals: the former requires the anonymous `401` with its challenge, the viewer's
 read and the `403` its create earns, and the latter the Bearer-first rule.
 `AR-113` and `AR-114` follow from the print job resource's own rules: a `printer_id`
@@ -967,10 +968,20 @@ def job_submission_without_a_key_stores_a_second_job() -> tuple[bool, str]:
 
 
 def asset_references_in_stored_templates_use_the_published_forms() -> tuple[bool, str]:
-    """AJ-107: a stored template names an uploaded asset by the API asset URI it serves."""
+    """AJ-107: an uploaded asset is stored as its API URI, and rendering it draws it.
+
+    The requirement has two halves. Storage is the first: all three documented
+    reference forms survive a store, and the upload's URI is rewritten to the one this
+    host serves. The second is a render of a template naming that URI, which must
+    succeed with the picture in its artifact while the URI serves the bytes that were
+    uploaded. The upload is the published 2 x 2 indexed PNG the golden raster document
+    uses, so an artifact carrying a 2 x 2 image XObject can only have decoded the
+    picture the template names.
+    """
 
     client = TestClient(create_app())
-    png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"\x00" * 16
+    assets = ROOT / "tests" / "conformance" / "fixtures" / "renderspec" / "assets"
+    png = (assets / "palette.png").read_bytes()
     upload = _json_body(
         client.post(ASSET_COLLECTION, files={"file": ("logo.png", png, "image/png")})
     )
@@ -1013,14 +1024,64 @@ def asset_references_in_stored_templates_use_the_published_forms() -> tuple[bool
             sources.get("inline") == "data:image/png;base64,iVBORw0KGgo="
         ),
     }
+
+    # The second half: a template that draws the upload. Its one asset is the API URI,
+    # so a render that skipped the picture would carry no image XObject at all.
+    drawn = _template_document("conformance-drawn-asset")
+    drawn["assets"] = [
+        {
+            "id": "uploaded",
+            "type": "png",
+            "source": f"https://uploads.example/v1/assets/{asset_id}/content",
+        }
+    ]
+    drawn["layers"][0]["objects"].append(
+        {
+            "id": "logo",
+            "type": "image",
+            "x": 40.0,
+            "y": 10.0,
+            "asset_id": "uploaded",
+            "width": 6.0,
+            "height": 6.0,
+        }
+    )
+    # Compression off keeps the content stream readable, so the paint operator is
+    # evidence rather than something inferred from the XObject's presence.
+    drawn["output"] = {"format": "pdf", "compress": False}
+    drawn_stored = client.post(COLLECTION_PATH, json=drawn)
+    job = _json_body(
+        client.post(JOB_COLLECTION, json={"template_id": "conformance-drawn-asset"})
+    )
+    # §8.7 publishes no operation that starts a job, so the application's queue is
+    # driven here rather than left to the thread a served deployment starts.
+    client.app.state.render_queue.run_once()
+    finished = _json_body(client.get(f"{JOB_COLLECTION}/{job.get('id')}"))
+    output = client.get(f"{JOB_COLLECTION}/{job.get('id')}/output")
+    artifact = output.content
+    checks.update(
+        {
+            "storing the drawn template answers 201": drawn_stored.status_code == 201,
+            "the render job completed": finished.get("status") == "completed",
+            "the artifact is a PDF": (
+                output.status_code == 200 and artifact.startswith(b"%PDF-")
+            ),
+            # The uploaded fixture is 2 x 2, so this XObject is the picture the
+            # template's API asset URI names, decoded and drawn.
+            "the artifact carries the uploaded picture": (
+                b"/Width 2 /Height 2" in artifact
+            ),
+            "the artifact paints it": b" Do" in artifact,
+        }
+    )
     broken = [name for name, passed in checks.items() if not passed]
     if broken:
         return False, "failed: " + ", ".join(broken)
     return True, (
         "a template stored with an upload named on another host kept the API asset URI "
-        "the upload published and that URI served the uploaded bytes, while an external "
-        "URL and a data URI were stored as sent; AJ-107's render half is not asserted "
-        "by this case"
+        "the upload published, that URI served the uploaded bytes, and an external URL "
+        "and a data URI were stored as sent; a render job of a template drawing that "
+        "upload completed with the 2 x 2 picture embedded and painted in its artifact"
     )
 
 
