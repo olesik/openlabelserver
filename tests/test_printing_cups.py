@@ -14,11 +14,17 @@ The mapping and submission tests need no server: they feed the group a server se
 through a client whose transport records the bytes instead of posting them, so what
 §8.9's fields mean and what a `Print-Job` carries are pinned on any machine. The peer
 is what says a scheduler accepts the job.
+
+Queue management is pinned the same way, and the peer says it for real: the job creates
+an administrator the scheduler accepts a Basic credential for, pauses `ols-test`,
+submits a document, requires the job to stay unprinted, and resumes the queue until
+the scheduler reports the job completed.
 """
 
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import NoReturn
@@ -32,15 +38,47 @@ from printing import cups, ipp
 REQUIRED_VARIABLE = "OPENLABEL_CUPS_REQUIRED"
 # The queue the specification-test job creates.
 QUEUE = "ols-test"
+# The administrator the specification-test job creates in the scheduler's SystemGroup;
+# queue management is an operator operation (RFC 8011 4.2.7), so the peer asks for it.
+USERNAME_VARIABLE = "OPENLABEL_CUPS_USERNAME"
+PASSWORD_VARIABLE = "OPENLABEL_CUPS_PASSWORD"
 # The peer printer's make and model; `lpadmin -m everywhere` builds a driverless
 # queue from it and CUPS appends the driver it picked, so the queue reports more.
 MAKE_AND_MODEL = "OLS Test Printer"
 # What a submission sends: a media type a driverless queue converts from, and a
-# document this test only asks a scheduler to accept.
+# document the queue's filters can rasterize, which printing a job requires.
 DOCUMENT_FORMAT = "application/pdf"
-DOCUMENT = (
-    b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
-)
+
+
+def _pdf() -> bytes:
+    """A minimal one-page PDF, with the cross-reference table a filter reads.
+
+    A driverless queue rasterizes the document before it can send it to the device,
+    so a job that is to print needs a document the filters accept; a PDF that only
+    starts and ends like one is accepted by the scheduler and then goes nowhere.
+    """
+
+    objects = (
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+    )
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n" % (len(objects) + 1)
+    out += b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\n" % (len(objects) + 1)
+    out += b"startxref\n%d\n%%%%EOF\n" % xref
+    return bytes(out)
+
+
+DOCUMENT = _pdf()
 
 
 def _required() -> bool:
@@ -54,6 +92,26 @@ def _skip_or_fail(reason: str) -> NoReturn:
     if _required():
         pytest.fail(f"{reason} ({REQUIRED_VARIABLE} is set)")
     pytest.skip(f"{reason}; set {REQUIRED_VARIABLE} to fail instead")
+
+
+@pytest.fixture
+def administrator() -> cups.CupsClient:
+    """A client carrying the administrator credential the peer was given."""
+
+    server = os.environ.get(cups.SERVER_VARIABLE, "").strip() or cups.DEFAULT_SERVER
+    username = os.environ.get(USERNAME_VARIABLE, "")
+    password = os.environ.get(PASSWORD_VARIABLE, "")
+    if not username or not password:
+        _skip_or_fail(
+            f"the peer's administrator is not configured ({USERNAME_VARIABLE}, "
+            f"{PASSWORD_VARIABLE})"
+        )
+    instance = cups.CupsClient(server, timeout=10.0, username=username, password=password)
+    try:
+        instance.get_printers()
+    except cups.CupsUnavailable as error:
+        _skip_or_fail(f"no CUPS server answered at {server}: {error}")
+    return instance
 
 
 @pytest.fixture
@@ -448,6 +506,78 @@ def test_the_client_names_the_endpoint_the_variable_holds() -> None:
     assert cups.CupsClient("printer.example:631").server == "printer.example:631"
 
 
+class _FakeResponse:
+    """The successful, empty answer a server would send to a listing request."""
+
+    def read(self) -> bytes:
+        return b"\x02\x00\x00\x00\x00\x00\x00\x01\x03"
+
+
+class _FakeConnection:
+    """A connection that records the headers that would go on the wire."""
+
+    instance: _FakeConnection | None = None
+
+    def __init__(self, host: str, port: int, timeout: float) -> None:
+        self.headers: dict[str, str] = {}
+        _FakeConnection.instance = self
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: bytes | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self.headers = dict(headers or {})
+
+    def getresponse(self) -> _FakeResponse:
+        return _FakeResponse()
+
+    def close(self) -> None:
+        pass
+
+
+def test_a_client_sends_the_basic_credential_it_was_given(monkeypatch) -> None:
+    monkeypatch.setattr(cups.http.client, "HTTPConnection", _FakeConnection)
+    client = cups.CupsClient("printer.example:631", username="admin", password="secret")
+
+    client.get_printers()
+
+    connection = _FakeConnection.instance
+    assert connection is not None
+    # RFC 7617: the user-id and password travel as one base64 pair on every request.
+    assert connection.headers["Authorization"] == "Basic YWRtaW46c2VjcmV0"
+    assert connection.headers["Content-Type"] == cups.IPP_CONTENT_TYPE
+
+
+def test_a_client_without_credentials_sends_no_credential(monkeypatch) -> None:
+    monkeypatch.setattr(cups.http.client, "HTTPConnection", _FakeConnection)
+    client = cups.CupsClient("printer.example:631")
+
+    client.get_printers()
+
+    connection = _FakeConnection.instance
+    assert connection is not None
+    # Without a credential of its own the client states none, rather than inventing
+    # an anonymous one the caller never gave it.
+    assert "Authorization" not in connection.headers
+
+
+def test_a_credential_must_be_a_whole_pair() -> None:
+    with pytest.raises(ValueError, match="both"):
+        cups.CupsClient("printer.example:631", username="admin")
+    with pytest.raises(ValueError, match="both"):
+        cups.CupsClient("printer.example:631", password="secret")
+
+
+def test_a_username_cannot_carry_the_pair_separator() -> None:
+    # RFC 7617 joins the two with a colon, so a user-id containing one would state a
+    # different credential than the caller gave.
+    with pytest.raises(ValueError, match="colon"):
+        cups.CupsClient("printer.example:631", username="ad:min", password="secret")
+
+
 def test_discovery_lists_the_peer_queue(client: cups.CupsClient) -> None:
     identifiers = [printer.identifier for printer in client.get_printers()]
 
@@ -695,3 +825,79 @@ def test_a_queue_the_server_does_not_have_has_no_history(
         client.get_jobs("no-such-queue")
 
     assert raised.value.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND
+
+
+def _wait_for_new_job(
+    client: cups.CupsClient, known: set[int], *, timeout: float = 30.0
+) -> cups.PrinterJob | None:
+    """The newest job the queue reports beyond `known`, or `None` before `timeout`."""
+
+    deadline = time.monotonic() + timeout
+    while True:
+        jobs = client.get_jobs(QUEUE, which_jobs="all")
+        fresh = [job for job in jobs if job.identifier not in known]
+        if fresh:
+            return fresh[0]
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.5)
+
+
+def _wait_for_job_state(
+    client: cups.CupsClient, identifier: int, states: set[str], *, timeout: float
+) -> cups.PrinterJob | None:
+    """The job `identifier` once it reports one of `states`, or `None` in time."""
+
+    deadline = time.monotonic() + timeout
+    while True:
+        jobs = client.get_jobs(QUEUE, which_jobs="all")
+        job = next((job for job in jobs if job.identifier == identifier), None)
+        if job is not None and job.state in states:
+            return job
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.5)
+
+
+def test_a_paused_queue_holds_a_job_until_it_resumes(
+    administrator: cups.CupsClient,
+) -> None:
+    # RFC 8011 4.2.7: a paused printer still accepts new jobs but must keep them out
+    # of `processing`; 4.2.8 lets them print once the queue resumes. The job is
+    # identified by the id the scheduler assigned, since no name is sent with it.
+    assert administrator.pause_printer(QUEUE) is True
+    try:
+        paused = administrator.get_printer(QUEUE)
+        assert paused is not None and paused.state == "stopped", paused
+        known = {job.identifier for job in administrator.get_jobs(QUEUE, which_jobs="all")}
+        administrator.submit_job(QUEUE, DOCUMENT, document_format=DOCUMENT_FORMAT)
+        held = _wait_for_new_job(administrator, known)
+        assert held is not None, "the paused queue did not take the job"
+        assert held.state in {"pending", "pending-held"}, held
+        # A scheduler that had not really stopped would start it within a moment;
+        # a second read says the job stayed where the pause left it.
+        time.sleep(1.0)
+        still = next(
+            (
+                job
+                for job in administrator.get_jobs(QUEUE, which_jobs="all")
+                if job.identifier == held.identifier
+            ),
+            None,
+        )
+        assert still is not None, "the job left the paused queue's history"
+        assert still.state in {"pending", "pending-held"}, still
+    finally:
+        assert administrator.resume_printer(QUEUE) is True
+
+    printed = _wait_for_job_state(administrator, held.identifier, {"completed"}, timeout=60.0)
+    if printed is None:
+        remaining = next(
+            (
+                job
+                for job in administrator.get_jobs(QUEUE, which_jobs="all")
+                if job.identifier == held.identifier
+            ),
+            None,
+        )
+        pytest.fail(f"the resumed queue did not print the job: {remaining}")

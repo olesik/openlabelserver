@@ -72,7 +72,11 @@ one queue's attributes, for its capabilities and for its job history through
 it reports, and pins the §8.9 field mappings, the `Print-Job` request bytes, the
 `Get-Jobs` selection and the `Pause-Printer`/`Resume-Printer` requests, the wait each
 request is given and the queue names it refuses, on any machine;
-its peer tests skip or fail the same way, under the same variable.
+its peer tests skip or fail the same way, under the same variable. The job also makes a
+scheduler administrator and exports its Basic credential as `OPENLABEL_CUPS_USERNAME`
+and `OPENLABEL_CUPS_PASSWORD`; the peer test pauses the queue with it, submits a
+document, requires the job to stay unprinted, then resumes the queue and waits for the
+job to complete.
 [test_printing_geometry.py](test_printing_geometry.py) measures the printed geometry
 on a second peer that declares its Letter media and 300 dpi: the published Avery 5160
 stock is rendered with a mark at every label frame's origin, submitted through a raw

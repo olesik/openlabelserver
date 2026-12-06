@@ -43,12 +43,20 @@ queue: `Purge-Jobs` is deprecated in RFC 8011 and destroys the history `get_jobs
 and whether new jobs are accepted is the read-only `printer-is-accepting-jobs`
 attribute RFC 3380 defines, which only a CUPS extension sets.
 
+A scheduler may require the caller to authenticate. RFC 8011 makes Pause-Printer and
+Resume-Printer operator operations (4.2.7, 4.2.8), so CUPS asks for an administrator's
+credential before it pauses or resumes a queue. `CupsClient` takes an optional HTTP
+Basic username and password (RFC 7617) and sends that credential on every request, and
+sends none when it was given neither; a Basic credential travels unencrypted, so it
+belongs on a trusted link such as the loopback the tests use.
+
 IPP over HTTP (RFC 8010, RFC 8011) is the protocol, spoken with the standard
 library, so there is no CUPS binding and no vendor SDK (AGENTS.md).
 """
 
 from __future__ import annotations
 
+import base64
 import http.client
 import os
 import re
@@ -321,6 +329,24 @@ def _completed_at(value: object) -> datetime | None:
         return None
 
 
+def _basic_authorization(username: str | None, password: str | None) -> str | None:
+    """The `Authorization` value for optional HTTP Basic credentials, or `None`.
+
+    RFC 7617 carries the pair as `user-id:password` in base64, and a user-id cannot
+    contain the colon that joins them. A credential is whole or absent: half of one
+    would state a secret the caller did not give.
+    """
+
+    if username is None and password is None:
+        return None
+    if username is None or password is None:
+        raise ValueError("HTTP Basic credentials need both a username and a password")
+    if ":" in username:
+        raise ValueError("an HTTP Basic username cannot contain a colon")
+    pair = f"{username}:{password}".encode("utf-8")
+    return "Basic " + base64.b64encode(pair).decode("ascii")
+
+
 def _identifier(identifier: str) -> str:
     """`identifier` when it is a name a queue can have, else `ValueError`.
 
@@ -351,11 +377,14 @@ class CupsClient:
         *,
         timeout: float = DEFAULT_TIMEOUT,
         submission_timeout: float = DEFAULT_SUBMISSION_TIMEOUT,
+        username: str | None = None,
+        password: str | None = None,
     ) -> None:
         named = server if server is not None else os.environ.get(SERVER_VARIABLE)
         self._server = (named or "").strip() or DEFAULT_SERVER
         self._timeout = timeout
         self._submission_timeout = submission_timeout
+        self._authorization = _basic_authorization(username, password)
         self._host, self._port = _endpoint(self._server)
         self._request_id = 0
 
@@ -561,11 +590,12 @@ class CupsClient:
     def _send(self, path: str, payload: bytes, timeout: float) -> ipp.Message:
         """Post one encoded request and decode the answer, whatever its status says."""
 
+        headers = {"Content-Type": IPP_CONTENT_TYPE}
+        if self._authorization is not None:
+            headers["Authorization"] = self._authorization
         connection = http.client.HTTPConnection(self._host, self._port, timeout=timeout)
         try:
-            connection.request(
-                "POST", path, body=payload, headers={"Content-Type": IPP_CONTENT_TYPE}
-            )
+            connection.request("POST", path, body=payload, headers=headers)
             body = connection.getresponse().read()
         except OSError as error:
             raise CupsUnavailable(
