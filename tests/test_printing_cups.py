@@ -46,11 +46,39 @@ PASSWORD_VARIABLE = "OPENLABEL_CUPS_PASSWORD"
 # queue from it and CUPS appends the driver it picked, so the queue reports more.
 MAKE_AND_MODEL = "OLS Test Printer"
 # What a submission sends: a media type a driverless queue converts from, and a
-# document this test only asks a scheduler to accept.
+# document the queue's filters can rasterize, which printing a job requires.
 DOCUMENT_FORMAT = "application/pdf"
-DOCUMENT = (
-    b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
-)
+
+
+def _pdf() -> bytes:
+    """A minimal one-page PDF, with the cross-reference table a filter reads.
+
+    A driverless queue rasterizes the document before it can send it to the device,
+    so a job that is to print needs a document the filters accept; a PDF that only
+    starts and ends like one is accepted by the scheduler and then goes nowhere.
+    """
+
+    objects = (
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+    )
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n" % (len(objects) + 1)
+    out += b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\n" % (len(objects) + 1)
+    out += b"startxref\n%d\n%%%%EOF\n" % xref
+    return bytes(out)
+
+
+DOCUMENT = _pdf()
 
 
 def _required() -> bool:
@@ -863,4 +891,13 @@ def test_a_paused_queue_holds_a_job_until_it_resumes(
         assert administrator.resume_printer(QUEUE) is True
 
     printed = _wait_for_job_state(administrator, held.identifier, {"completed"}, timeout=60.0)
-    assert printed is not None, "the resumed queue did not print the job"
+    if printed is None:
+        remaining = next(
+            (
+                job
+                for job in administrator.get_jobs(QUEUE, which_jobs="all")
+                if job.identifier == held.identifier
+            ),
+            None,
+        )
+        pytest.fail(f"the resumed queue did not print the job: {remaining}")
