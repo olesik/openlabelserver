@@ -53,6 +53,13 @@ printer. `CUPS_SERVER` is the endpoint a deployment already supplies, so discove
 adds no setting of its own, and IPP over HTTP is spoken with the standard library:
 no CUPS binding and no vendor SDK.
 
+Every request that names a queue gives it as the `identifier` the published pattern
+accepts, because the name becomes both the request path and the `printer-uri`: a value
+the pattern rejects is a `ValueError` before anything is sent, rather than a request
+against another resource. A query waits `timeout` (ten seconds) for its answer; a
+submission, which carries a whole document rather than an attribute list, waits
+`submission_timeout` (sixty), so a slow link does not turn a large job into a failure.
+
 ## Capabilities
 
 `CupsClient.get_capabilities` asks one queue the four attributes §8.9's
