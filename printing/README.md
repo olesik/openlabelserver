@@ -116,10 +116,11 @@ file; `printer-uri` names the queue the way discovery does, and `copies` is sent
 when the caller has one to state, because an omitted one is the printer's own default.
 `document-format` is required: the protocol requires the client to state the media type
 of the bytes it sends, and this module does not read a document to guess one. Success
-means the scheduler took the job for the queue, and nothing is read back from it —
-§8.8's `PrintJob` publishes no field for the printer's job id, so the answer's job group
-is not kept, and a queue the server no longer has is the same refusal as a document the
-printer rejects, an IPP status `CupsStatusError` carries.
+means the scheduler took the job for the queue, and its answer names the job the
+scheduler created (RFC 8011 4.2.1.2), which `submit_job` returns so the queue can
+follow it; §8.8's `PrintJob` publishes no field for that id, so it stays in the
+subsystem rather than on the resource. A queue the server no longer has is the same
+refusal as a document the printer rejects, an IPP status `CupsStatusError` carries.
 
 The specification-test job submits a document to its `ols-test` queue, so a real
 scheduler accepting a job is verified there; the bytes and the `copies` omission are
@@ -145,10 +146,11 @@ CalibrationSpec Section 7 transform of the profile the submission settled is app
 after layout and before emission: `calibration.matrix` is that transform as
 `[a, b, c, d, e, f]`, and `renderer.output.artifact` composes it into the page plan each
 writer emits, with `scope: "label"` read in each label cell's own frame. The document
-then goes to `submit_job`, which is the section's `printing` step; a scheduler that
-takes it finishes the job as `completed`, and a renderer or printer that refuses it
-ends `failed` with the §5.5 `error` the resource carries. A profile disabled since
-submission applies nothing (Section 9.8).
+then goes to `submit_job`, which is the section's `printing` step; the scheduler's job
+id is recorded beside the job, and the job stays `printing` until the scheduler reports
+how it ended, which the queue reads with `Get-Job-Attributes` on each pass. A renderer
+or printer that refuses the submission ends `failed` with the §5.5 `error` the resource
+carries. A profile disabled since submission applies nothing (Section 9.8).
 
 ## Job history
 
@@ -167,6 +169,25 @@ refusal a submission to it earns.
 No API operation serves this. §8.8's job resources report the jobs this service
 accepted, and the section publishes no operation for the printer's own job list, so
 the history is read by the subsystem and not reported on a resource.
+
+## Printer-side job tracking
+
+`CupsClient.get_job` follows one scheduler-held job with the standard
+`Get-Job-Attributes` operation (RFC 8011 4.3.4). The decision §8.8 leaves open is
+narrower than it looks: the section publishes `printing` as a status and `progress` as a
+number from 0 to 100, but neither the printer's job id nor a progress value of its own,
+so the scheduler may say how the job is doing and not what to call it. The queue
+therefore records the job id `Print-Job` answers with — in the `print_job_tracking`
+table, beside the resource, because the published `PrintJob` has no field for it — and
+reads the scheduler's `job-state` on each pass: the job stays `printing` while the
+scheduler holds it, and becomes `completed`, `cancelled` or `failed` when the scheduler
+reports it finished, was cancelled, or was aborted. A job the scheduler no longer
+reports at all is `failed` as `not-found`. Progress is read from
+`job-impressions`/`job-impressions-completed` (RFC 8011 5.3.17.2) only when the
+scheduler states both, because a percentage without a stated total would have to be
+invented; otherwise it stays where the job left it, and completion sets it to 100. One
+queue prints its jobs in order, so a second submission waits while the first is still
+`printing`.
 
 ## Queue management
 
@@ -199,10 +220,10 @@ not a way to change its state, so queue management is a capability of the subsys
 
 ## What remains
 
-- **Job tracking.** `completed` means the scheduler took the job, and `get_jobs` reads
-  the queue's finished jobs from the scheduler afterwards, but §8.8 publishes no field
-  for the printer's own job id and no operation that serves that history, so a job that
-  fails at the device is not reported on its resource here.
+- **Cancelling at the printer.** `DELETE /v1/print-jobs/{job_id}` cancels the job in
+  this service; the scheduler is not sent RFC 8011's `Cancel-Job`, so a job that had
+  already reached `printing` may still print after the resource reports `cancelled`.
+  That operation is a separate change rather than part of following the job.
 
 - **A printer.** The specification-test job starts `cupsd` and `ippeveprinter`, so
   discovery is verified against a real CUPS server, but that peer is a test
@@ -246,6 +267,9 @@ without a server. [tests/test_printing_discovery.py](../tests/test_printing_disc
 runs the discovery pass and [tests/test_printers.py](../tests/test_printers.py) the four
 operations, against a stub client everywhere and against this peer where it runs, so
 the reconciliation is checked on a host with no CUPS as well as on one with a queue.
+The same tests follow a submitted document by the job id the scheduler's answer names
+and require the scheduler to report it `completed`, which is the printer-side tracking
+`backend/execution.py` uses for a print job.
 
 The job also creates a password-bearing account in the scheduler's `SystemGroup` and
 exports it as `OPENLABEL_CUPS_USERNAME` and `OPENLABEL_CUPS_PASSWORD`, which a pause

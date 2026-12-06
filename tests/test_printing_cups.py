@@ -169,6 +169,8 @@ _JOB_TAGS = {
     "job_name": ipp.VALUE_NAME,
     "job_state": ipp.VALUE_ENUM,
     "time_at_completed": ipp.VALUE_INTEGER,
+    "job_impressions": ipp.VALUE_INTEGER,
+    "job_impressions_completed": ipp.VALUE_INTEGER,
 }
 
 
@@ -306,6 +308,7 @@ class _Recorder(cups.CupsClient):
         *,
         timeout: float = cups.DEFAULT_TIMEOUT,
         submission_timeout: float = cups.DEFAULT_SUBMISSION_TIMEOUT,
+        groups: tuple[ipp.Group, ...] = (),
     ) -> None:
         super().__init__(
             "printer.example:631",
@@ -313,13 +316,14 @@ class _Recorder(cups.CupsClient):
             submission_timeout=submission_timeout,
         )
         self._status = status
+        self._groups = groups
         self.sent: list[tuple[str, bytes]] = []
         self.timeouts: list[float] = []
 
     def _send(self, path: str, payload: bytes, timeout: float) -> ipp.Message:
         self.sent.append((path, payload))
         self.timeouts.append(timeout)
-        return ipp.Message((2, 0), self._status, 1, ())
+        return ipp.Message((2, 0), self._status, 1, self._groups)
 
 
 def _sent(client: _Recorder) -> tuple[str, ipp.Message]:
@@ -372,6 +376,20 @@ def test_a_submission_states_copies_only_when_it_has_them() -> None:
         "printer-uri",
         "document-format",
     )
+
+
+def test_a_submission_answers_the_scheduler_job_id() -> None:
+    client = _Recorder(groups=(_job_group(job_id=12, job_state=3),))
+
+    job_id = client.submit_job(QUEUE, DOCUMENT, document_format=DOCUMENT_FORMAT)
+
+    # RFC 8011 4.2.1.2: the Print-Job answer names the job the scheduler created, and
+    # that id is what the queue follows while the printer holds it.
+    assert job_id == 12
+
+
+def test_a_submission_a_scheduler_does_not_name_is_not_tracked() -> None:
+    assert _Recorder().submit_job(QUEUE, DOCUMENT, document_format=DOCUMENT_FORMAT) is None
 
 
 def test_a_scheduler_that_refuses_the_document_is_an_error() -> None:
@@ -781,6 +799,66 @@ def test_a_history_is_newest_first_and_leaves_out_what_is_not_a_job() -> None:
     assert [job.identifier for job in jobs] == [9, 4, 1]
 
 
+def test_a_tracked_job_is_asked_for_by_its_uri() -> None:
+    client = _Recorder(groups=(_job_group(job_id=7, job_state=5),))
+
+    job = client.get_job(7)
+
+    path, message = _sent(client)
+    group = message.group(ipp.GROUP_OPERATION)
+
+    # RFC 8011 4.3.4: Get-Job-Attributes names the job by its own URI, and asks for
+    # the state and the impression counts the queue reports progress from.
+    assert job is not None and job.identifier == 7 and job.state == "processing"
+    assert path == "/jobs/7"
+    assert message.code == ipp.OPERATION_GET_JOB_ATTRIBUTES
+    assert group is not None
+    assert group.get("job-uri") == "ipp://printer.example:631/jobs/7"
+    assert group.all("requested-attributes") == cups.JOB_TRACK_ATTRIBUTES
+
+
+def test_a_job_the_scheduler_does_not_have_is_not_a_record() -> None:
+    client = _Recorder(ipp.STATUS_CLIENT_ERROR_NOT_FOUND)
+
+    assert client.get_job(7) is None
+
+
+@pytest.mark.parametrize("job_id", [0, -1, True, "7"])
+def test_a_job_id_that_is_not_a_job_number_is_refused(job_id: object) -> None:
+    client = _Recorder()
+
+    with pytest.raises(ValueError, match="job id"):
+        client.get_job(job_id)
+
+    assert client.sent == []
+
+
+def test_a_tracked_job_carries_the_counts_progress_is_read_from() -> None:
+    job = cups.job_from_attributes(
+        _job_group(job_id=7, job_state=5, job_impressions=4, job_impressions_completed=1)
+    )
+
+    assert job is not None
+    assert (job.impressions, job.impressions_completed) == (4, 1)
+
+
+def test_an_impression_count_that_is_not_a_count_states_none() -> None:
+    job = cups.job_from_attributes(
+        ipp.Group(
+            ipp.GROUP_JOB,
+            (
+                ipp.Attribute("job-id", ipp.VALUE_INTEGER, (7,)),
+                ipp.Attribute("job-impressions", ipp.VALUE_INTEGER, (-1,)),
+                ipp.Attribute("job-impressions-completed", ipp.VALUE_BOOLEAN, (True,)),
+            ),
+        )
+    )
+
+    assert job is not None
+    assert job.impressions is None
+    assert job.impressions_completed is None
+
+
 def test_a_history_query_for_a_queue_the_server_does_not_have_is_an_error() -> None:
     client = _Recorder(ipp.STATUS_CLIENT_ERROR_NOT_FOUND)
 
@@ -825,6 +903,34 @@ def test_a_queue_the_server_does_not_have_has_no_history(
         client.get_jobs("no-such-queue")
 
     assert raised.value.status_code == ipp.STATUS_CLIENT_ERROR_NOT_FOUND
+
+
+def _wait_for_printer_job(
+    client: cups.CupsClient, identifier: int, states: set[str], *, timeout: float
+) -> cups.PrinterJob | None:
+    """The scheduler-held job `identifier` once it reports one of `states`."""
+
+    deadline = time.monotonic() + timeout
+    while True:
+        job = client.get_job(identifier)
+        if job is not None and job.state in states:
+            return job
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.5)
+
+
+def test_the_peer_reports_a_submitted_job_until_it_completes(
+    client: cups.CupsClient,
+) -> None:
+    printer_job_id = client.submit_job(QUEUE, DOCUMENT, document_format=DOCUMENT_FORMAT)
+    assert printer_job_id is not None, "the scheduler named no job for the submission"
+
+    tracked = _wait_for_printer_job(client, printer_job_id, {"completed"}, timeout=60.0)
+    if tracked is None:
+        last = client.get_job(printer_job_id)
+        pytest.fail(f"the scheduler did not finish printer job {printer_job_id}: {last}")
+    assert tracked.identifier == printer_job_id
 
 
 def _wait_for_new_job(

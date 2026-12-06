@@ -167,6 +167,21 @@ class PrintJobRecord(Base):
     completed_at: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
+class PrintJobTrackingRecord(Base):
+    """The `print_job_tracking` table: the scheduler job a print job became (API §8.8).
+
+    The printer's job id is the scheduler's, and §8.8 publishes no field for it, so it
+    is kept beside the job rather than in its row: the resource cannot expose it by
+    accident, and a database an earlier version wrote gains the table without a
+    migration.
+    """
+
+    __tablename__ = "print_job_tracking"
+
+    job_id: Mapped[str] = mapped_column(String, primary_key=True)
+    printer_job_id: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class JobOutputRecord(Base):
     """The `job_outputs` table: the rendered file a completed job serves (API §8.7).
 

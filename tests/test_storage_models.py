@@ -59,6 +59,7 @@ COLUMNS = {
         "completed_at",
     ],
     "job_outputs": ["job_id", "content"],
+    "print_job_tracking": ["job_id", "printer_job_id"],
     "printers": [
         "identifier",
         "name",

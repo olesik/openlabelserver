@@ -68,10 +68,12 @@ the bytes a request starts with, the attributes a response decodes to, the `Prin
 request whose document follows the end tag, and the messages the codec must reject.
 [test_printing_cups.py](test_printing_cups.py) asks that peer for its queues, for
 one queue's attributes, for its capabilities and for its job history through
-`printing.cups`, has the peer accept a submitted document and shows it in the history
-it reports, and pins the §8.9 field mappings, the `Print-Job` request bytes, the
-`Get-Jobs` selection and the `Pause-Printer`/`Resume-Printer` requests, the wait each
-request is given and the queue names it refuses, on any machine;
+`printing.cups`, has the peer accept a submitted document, shows it in the history it
+reports and follows it by the job id the answer names until the scheduler reports it
+`completed`, and pins the §8.9 field mappings, the `Print-Job` request bytes, the
+`Get-Job-Attributes` request, the `Get-Jobs` selection and the
+`Pause-Printer`/`Resume-Printer` requests, the wait each request is given and the queue
+names it refuses, on any machine;
 its peer tests skip or fail the same way, under the same variable. The job also makes a
 scheduler administrator and exports its Basic credential as `OPENLABEL_CUPS_USERNAME`
 and `OPENLABEL_CUPS_PASSWORD`; the peer test pauses the queue with it, submits a
