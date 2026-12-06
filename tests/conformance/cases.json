@@ -503,7 +503,7 @@
     },
     {
       "requirement": "AP-105",
-      "description": "each error type URI is the API Section 5.2 entry for its status (400, 404, 409, 422)",
+      "description": "each error type URI is the API Section 5.2 entry for its status (400, 401, 403, 404, 409, 422)",
       "check": "error_types_name_their_condition"
     },
     {
@@ -650,6 +650,11 @@
       "requirement": "AQ-103",
       "description": "a repeated Idempotency-Key replays the stored 202 and the job it accepted for both a render and a print submission, stores no second job, answers 409 for a different body under that key, and the same body without a key stores a second job",
       "check": "idempotency_key_replays_the_accepted_job"
+    },
+    {
+      "requirement": "AQ-104",
+      "description": "the same render and print submission sent twice without an Idempotency-Key stores a second job each, so replay is key-driven rather than deduplication",
+      "check": "job_submission_without_a_key_stores_a_second_job"
     },
     {
       "requirement": "AP-110",

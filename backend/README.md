@@ -246,9 +246,9 @@ it, and a `printers` row carries what discovery reported: the identifier, name a
 the make-and-model string, the accepting flag and the capabilities as the
 `PrinterCapabilities` document.
 
-The conformance suite drives the application in-process: `AP-101` to `AP-106`, and
-`AR-101`, `AR-102`, `AR-103`, `AR-104`, `AR-105` and `AR-106` now that the catalogs
-store documents and assets, `AR-107` to `AR-110` now that a render job can be
+The conformance suite drives the application in-process: `AP-101` to `AP-112` and
+`AP-115`, and `AR-101` to `AR-106` now that the catalogs store documents and assets,
+`AR-107` to `AR-110` now that a render job can be
 submitted and queried, `AJ-105`, `AJ-106` and `AJ-108` now that a print job settles
 the calibration profile it prints with, and `AJ-101`, `AJ-102` and `AJ-104` now that
 the queue renders a stock-translated job: the artifact's page and painted records are
@@ -256,8 +256,10 @@ the named stock's, an inline `stock` is replaced rather than merged, and both pi
 refuse an effective document the schema rejects before anything is executed.
 `AJ-103` stays open: it asks for a valid
 StockSpec that translates into an invalid RenderSpec, and the v1.0 mapping preserves
-the constraints the schema checks. `CP-API` itself stays unclaimed until the rest of
-its requirements are observable.
+the constraints the schema checks. `CP-API` is claimed by that suite: `AP-113` is
+reported not-tested because it binds an API client, `AP-114` not-applicable because
+no rate limit is enforced, and `AJ-103` is the claim's recorded limitation
+([CONFORMANCE.md](../CONFORMANCE.md)).
 
 Every operation the service serves is held to the published contract
 (`tests/test_openapi_contract.py`): an answer must be a status, media type and body

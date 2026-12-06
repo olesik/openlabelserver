@@ -266,6 +266,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide. Related governance do
 - [SECURITY.md](SECURITY.md)
 - [CHANGELOG.md](CHANGELOG.md)
 - [ROADMAP.md](ROADMAP.md)
+- [CONFORMANCE.md](CONFORMANCE.md) — the published ConformanceSpec claim
 
 Use the GitHub issue templates (bug report, feature request, specification change) when opening issues. Before implementing new functionality, open an issue to discuss significant architectural or specification changes.
 

@@ -54,25 +54,51 @@ def _ids(prefix: str, first: int, last: int) -> list[str]:
 
 COMMON_IDS = _ids("CN", 101, 106)
 
-# Section 3 of ConformanceSpec: the document-level profiles this suite claims.
-# Renderer (CP-RND), API (CP-API) and physical (CP-PIPE) profiles are not
-# claimed because their requirements need a renderer, a server or a printer.
+# Section 3 of ConformanceSpec: the profiles this suite claims. Renderer (CP-RND)
+# and physical (CP-PIPE) are not claimed because their requirements need a renderer
+# or a printer; CP-API's are executed in process against `backend/main.py`
+# (`tests/conformance/api_cases.py`).
 PROFILE_REQUIREMENTS: dict[str, list[str]] = {
     "CP-RS": COMMON_IDS + _ids("RS", 101, 119),
     "CP-ST": COMMON_IDS + _ids("SS", 101, 120),
     "CP-CAL": COMMON_IDS + _ids("CS", 101, 111) + _ids("CS", 120, 122),
     "CP-CE": COMMON_IDS + _ids("CS", 112, 119),
+    "CP-API": COMMON_IDS
+    + _ids("AP", 101, 115)
+    + _ids("AR", 101, 116)
+    + _ids("AJ", 101, 108)
+    + _ids("AQ", 101, 104),
 }
 
 DEFAULT_NOT_TESTED_REASON = "not executed by the suite yet"
 
-# Only requirements of the claimed profiles are ever reported as not-tested, so
-# reasons exist for those alone; CP-CE requirements are not claimed.
+# A requirement of a claimed profile that the suite does not execute is reported
+# with the reason that justifies it: `not-tested` for one this suite cannot
+# observe (CR-5), or `not-applicable` where the requirement's own text makes it
+# conditional (CR-4).
 NOT_TESTED_REASONS = {
     "SS-116": "StockSpec to RenderSpec translation belongs to the API profile",
     "SS-117": "conflicting inline stock needs the API pipeline",
     "SS-120": "catalog uniqueness needs the API server",
     "CS-110": "strict mode rejection is the common rule CN-104; no separate case",
+    "AP-113": (
+        "an API client obligation with no server-side clause, so a REST API server "
+        "cannot observe it; CP-CLI owns that clause and a ConformanceSpec "
+        "clarification is pending"
+    ),
+    "AJ-103": (
+        "no valid StockSpec translates into an invalid RenderSpec under the v1.0 "
+        "mapping, so the requirement is vacuous until that mapping becomes lossy"
+    ),
+}
+
+# API §10.1 makes AP-114 conditional: it binds a server only when the server
+# enforces rate limiting, which this implementation does not.
+NOT_APPLICABLE_REASONS = {
+    "AP-114": (
+        "the implementation enforces no rate limit, so the requirement's condition "
+        "('when rate limiting is enforced') is not met"
+    ),
 }
 
 
@@ -163,7 +189,8 @@ def build_report(results: list[tuple[bool, str, str]]) -> dict:
     """Build a ConformanceSpec Section 16 report from case results.
 
     Requirements in a claimed profile that the suite does not execute are
-    reported as `not-tested` with a reason, so CR-2 holds for every profile.
+    reported as `not-tested` with a reason, or as `not-applicable` where the
+    requirement's own text is conditional (CR-4), so CR-2 holds for every profile.
     """
 
     by_requirement: dict[str, list[tuple[bool, str]]] = {}
@@ -183,6 +210,16 @@ def build_report(results: list[tuple[bool, str, str]]) -> dict:
     for requirement in ordered:
         cases = by_requirement.get(requirement)
         if cases is None:
+            conditional = NOT_APPLICABLE_REASONS.get(requirement)
+            if conditional is not None:
+                entries.append(
+                    {
+                        "requirement": requirement,
+                        "status": "not-applicable",
+                        "reason": conditional,
+                    }
+                )
+                continue
             entries.append(
                 {
                     "requirement": requirement,
@@ -423,6 +460,14 @@ def _report_is_well_formed() -> tuple[bool, str]:
         "unexecuted requirements are not-tested": any(
             entry["status"] == "not-tested" for entry in report["results"]
         ),
+        "a conditional requirement is not-applicable": (
+            statuses.get("AP-114") == "not-applicable"
+            and any(
+                entry["requirement"] == "AP-114" and entry.get("reason")
+                for entry in report["results"]
+            )
+        ),
+        "the API profile is claimed": "CP-API" in report["profiles"],
         "summary counts the failure": report["summary"]["failed"] == 1,
         "every profile is listed": report["profiles"] == list(PROFILE_REQUIREMENTS),
         # A report whose environment does not say which revision and which zlib
@@ -440,7 +485,8 @@ def _report_is_well_formed() -> tuple[bool, str]:
     summary = report["summary"]
     return True, (
         f"{summary['total']} entries across {len(report['profiles'])} profiles: "
-        f"{summary['passed']} pass, {summary['failed']} fail, {summary['not_tested']} not-tested, "
+        f"{summary['passed']} pass, {summary['failed']} fail, "
+        f"{summary['not_applicable']} not-applicable, {summary['not_tested']} not-tested, "
         f"from commit {str(commit)[:12]} built with zlib {build}"
     )
 
