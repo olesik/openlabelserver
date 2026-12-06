@@ -93,8 +93,39 @@ jobs:
             exit 1
           fi
           lpstat -h localhost:631 -v
+          # A second device declares the media and resolution the geometry test
+          # measures at, and keeps what it spools so the test can read it.
+          geometry_spool="${RUNNER_TEMP}/geometry-spool"
+          mkdir -p "${geometry_spool}"
+          nohup ippeveprinter -n localhost -p 8632 -r off -d "${geometry_spool}" -k \
+            -a tests/fixtures/ipp_geometry_printer.conf \
+            "OLS Geometry Printer" \
+            >"${RUNNER_TEMP}/ippeveprinter-geometry.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 1 http://localhost:8632/ >/dev/null 2>&1; then
+              break
+            fi
+            if [[ "${attempt}" -eq 30 ]]; then
+              echo "ippeveprinter did not answer on localhost:8632" >&2
+              cat "${RUNNER_TEMP}/ippeveprinter-geometry.log" >&2 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          # A raw queue carries the document to the device unchanged, so what the
+          # geometry test measures is the artifact this service emitted.
+          if ! sudo env CUPS_SERVER="${socket}" lpadmin -p ols-geometry -E \
+            -v ipp://localhost:8632/ipp/print -m raw; then
+            echo "the geometry queue could not be created" >&2
+            cat "${RUNNER_TEMP}/ippeveprinter-geometry.log" >&2 || true
+            sudo tail -n 50 /var/log/cups/error_log >&2 || true
+            exit 1
+          fi
           echo "CUPS_SERVER=localhost:631" >>"${GITHUB_ENV}"
           echo "OPENLABEL_CUPS_REQUIRED=1" >>"${GITHUB_ENV}"
+          echo "OPENLABEL_CUPS_GEOMETRY_QUEUE=ols-geometry" >>"${GITHUB_ENV}"
+          echo "OPENLABEL_IPP_GEOMETRY=localhost:8632" >>"${GITHUB_ENV}"
+          echo "OPENLABEL_CUPS_GEOMETRY_SPOOL=${geometry_spool}" >>"${GITHUB_ENV}"
 
       - name: Run test suite
         env:
