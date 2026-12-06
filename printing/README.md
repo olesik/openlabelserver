@@ -205,6 +205,23 @@ not a way to change its state, so queue management is a capability of the subsys
   empty `CUPS_SERVER` and a spool volume, and the printing image installs
   `cups-client` and `ipp-usb`, a client and a USB bridge rather than a daemon.
 
+## Measuring printed geometry
+
+[tests/test_printing_geometry.py](../tests/test_printing_geometry.py) measures where a
+label lands, as far as a virtual device can show it (ConformanceSpec 13.2). The
+specification-test job starts a second `ippeveprinter` whose `-a` file declares
+`na_letter_8.5x11in` media and `300` dpi
+([tests/fixtures/ipp_geometry_printer.conf](../tests/fixtures/ipp_geometry_printer.conf)),
+behind a raw CUPS queue, so the document reaches the device unchanged. The test renders
+the published Avery 5160 stock with a 5 mm mark at every label frame's origin, submits
+it, reads the document the device spooled, and rasterizes it at the dpi the device
+declares: every mark must sit within `0.5` mm of the origin the stock's margins and
+pitch state, the span within `0.5%`, and the top row within `0.2` degrees.
+
+That is the print path up to the device input, and it is not paper. `PH-104` (feed
+repeatability) and a device's own mechanical error still need hardware, so §13.2's
+physical requirements stay `not-tested` and nothing here claims them.
+
 ## Testing against the peer
 
 The specification-test job starts `cupsd` and `ippeveprinter` (from `cups-ipp-utils`),
