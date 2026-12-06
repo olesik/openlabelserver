@@ -123,6 +123,20 @@ class _Tracked:
         )
 
 
+class _Cancelled:
+    """The printer jobs the queue asked the scheduler to stop, in order."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.asked: list[int] = []
+
+    def __call__(self, printer_job_id: int) -> bool:
+        self.asked.append(printer_job_id)
+        if self.error is not None:
+            raise self.error
+        return True
+
+
 @pytest.fixture()
 def client() -> Iterator[TestClient]:
     """A client whose queues are stopped: each test drives the print queue itself."""
@@ -140,6 +154,7 @@ def _queue(
     render: Any = None,
     submit: Any = None,
     track: Any = None,
+    cancel: Any = None,
 ) -> tuple[execution.PrintQueue, list[dict[str, Any]]]:
     """A print queue over the application's stores, with the steps it takes recorded."""
 
@@ -159,6 +174,7 @@ def _queue(
         render=render or record_render,
         submit=submit or _Printed(),
         track=track,
+        cancel=cancel or _Cancelled(),
     )
     return queue, calls
 
@@ -529,3 +545,90 @@ def test_the_queue_stops_when_nothing_is_queued(client: TestClient) -> None:
 
     assert queue.run_once() is False
     assert calls == []
+
+
+def test_cancelling_a_job_the_printer_holds_stops_it_there(client: TestClient) -> None:
+    cancelled = _Cancelled()
+    queue, _ = _queue(
+        client,
+        submit=_Printed(printer_job_id=41),
+        track=_Tracked("processing"),
+        cancel=cancelled,
+    )
+    job = _submit(client)
+    assert queue.run_once() is True
+    client.app.state.print_queue = queue
+
+    response = client.delete(f"{PRINT_JOBS}/{job['id']}")
+
+    # API §8.8 cancels the job this service publishes, and the scheduler is asked to
+    # stop the copy it holds, named by the id the tracking table recorded.
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+    assert cancelled.asked == [41]
+
+
+def test_cancelling_a_job_the_printer_does_not_hold_yet_sends_nothing(
+    client: TestClient,
+) -> None:
+    cancelled = _Cancelled()
+    queue, _ = _queue(client, cancel=cancelled)
+    client.app.state.print_queue = queue
+    job = _submit(client)
+
+    response = client.delete(f"{PRINT_JOBS}/{job['id']}")
+
+    # The job never reached the printer, so there is no scheduler-side id to name and
+    # no request to make.
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+    assert cancelled.asked == []
+
+
+def test_a_scheduler_that_refuses_the_cancellation_does_not_change_the_answer(
+    client: TestClient,
+) -> None:
+    cancelled = _Cancelled(cups.CupsUnavailable("no CUPS server answered"))
+    queue, _ = _queue(
+        client,
+        submit=_Printed(printer_job_id=41),
+        track=_Tracked("processing"),
+        cancel=cancelled,
+    )
+    job = _submit(client)
+    assert queue.run_once() is True
+    client.app.state.print_queue = queue
+
+    response = client.delete(f"{PRINT_JOBS}/{job['id']}")
+
+    # §8.8 publishes no answer for a scheduler that will not stop the job, so the
+    # cancellation the resource reports stands and the printer keeps what it holds.
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+    assert cancelled.asked == [41]
+
+
+def test_a_job_cancelled_during_its_submission_stops_the_created_job(
+    client: TestClient,
+) -> None:
+    app = client.app
+    cancelled = _Cancelled()
+    submitted: list[str] = []
+
+    def submit_while_cancelled(printer_id: str, document: bytes, **options: Any) -> int:
+        # The client cancels while the scheduler is taking the document, so the id the
+        # answer names arrives after the job stopped and is never recorded.
+        app.state.print_jobs.transition(submitted[0], "cancelled")
+        return 41
+
+    queue, _ = _queue(client, submit=submit_while_cancelled, cancel=cancelled)
+    job = _submit(client)
+    submitted.append(job["id"])
+
+    assert queue.run_once() is True
+
+    assert app.state.print_jobs.get(job["id"]).status == "cancelled"
+    assert app.state.print_jobs.tracked(job["id"]) is None
+    # The id arrived too late to be recorded, so the queue stops the job the scheduler
+    # just created rather than leaving it to print.
+    assert cancelled.asked == [41]

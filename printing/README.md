@@ -189,6 +189,26 @@ invented; otherwise it stays where the job left it, and completion sets it to 10
 queue prints its jobs in order, so a second submission waits while the first is still
 `printing`.
 
+## Cancelling a print job
+
+`CupsClient.cancel_job` stops a job the scheduler holds with the standard
+`Cancel-Job` operation (RFC 8011 4.3.3). It names the job by the same `/jobs/{id}`
+URI `Get-Job-Attributes` reads, and it asks for no attributes back, because the
+answer is only the scheduler's status. `DELETE /v1/print-jobs/{job_id}` cancels the
+job §8.8 publishes and then asks the scheduler to cancel the copy it holds, when
+`print_job_tracking` recorded one for that job; a job that had not reached the
+printer yet has no id to name, so nothing is sent, and a job cancelled while its
+submission was still in flight stops the job the answer has just named. Two
+scheduler answers mean there is nothing left to stop — a job the server no longer
+has, and one it will not cancel because it has already finished — so they are
+`False` rather than failures, while any other refusal is the IPP status
+`CupsStatusError` carries.
+
+§8.8 publishes no answer for a scheduler that refuses or cannot be reached, so that
+refusal cannot change the status the resource reports: the service's cancellation
+stands, and the printer keeps the job it would not stop. That is the one case where
+`cancelled` can be reported for a job the device still prints.
+
 ## Queue management
 
 `CupsClient.pause_printer` and `CupsClient.resume_printer` stop and start a queue with
@@ -219,11 +239,6 @@ No API operation serves this. §8.9 publishes reads of a printer and its capabil
 not a way to change its state, so queue management is a capability of the subsystem.
 
 ## What remains
-
-- **Cancelling at the printer.** `DELETE /v1/print-jobs/{job_id}` cancels the job in
-  this service; the scheduler is not sent RFC 8011's `Cancel-Job`, so a job that had
-  already reached `printing` may still print after the resource reports `cancelled`.
-  That operation is a separate change rather than part of following the job.
 
 - **A printer.** The specification-test job starts `cupsd` and `ippeveprinter`, so
   discovery is verified against a real CUPS server, but that peer is a test

@@ -833,6 +833,60 @@ def test_a_job_id_that_is_not_a_job_number_is_refused(job_id: object) -> None:
     assert client.sent == []
 
 
+def test_a_cancellation_names_the_job_by_its_uri() -> None:
+    client = _Recorder()
+
+    assert client.cancel_job(7) is True
+
+    path, message = _sent(client)
+    group = message.group(ipp.GROUP_OPERATION)
+
+    # RFC 8011 4.3.3: Cancel-Job names the job the way a read of it does and asks for
+    # no attributes back, because its answer is the status and nothing else.
+    assert path == "/jobs/7"
+    assert message.code == ipp.OPERATION_CANCEL_JOB
+    assert group is not None
+    assert group.names() == (
+        "attributes-charset",
+        "attributes-natural-language",
+        "job-uri",
+    )
+    assert group.get("job-uri") == "ipp://printer.example:631/jobs/7"
+
+
+@pytest.mark.parametrize(
+    "status",
+    [ipp.STATUS_CLIENT_ERROR_NOT_FOUND, ipp.STATUS_CLIENT_ERROR_NOT_POSSIBLE],
+)
+def test_a_job_with_nothing_left_to_stop_is_not_a_failure(status: int) -> None:
+    client = _Recorder(status)
+
+    # RFC 8011 4.3.3: a job the scheduler no longer has, and one it will not cancel
+    # because it already finished, both mean nothing will print after this.
+    assert client.cancel_job(7) is False
+
+
+def test_a_scheduler_that_forbids_the_cancellation_is_an_error() -> None:
+    client = _Recorder(ipp.STATUS_CLIENT_ERROR_FORBIDDEN)
+
+    with pytest.raises(cups.CupsStatusError) as raised:
+        client.cancel_job(7)
+
+    assert raised.value.status_code == ipp.STATUS_CLIENT_ERROR_FORBIDDEN
+
+
+@pytest.mark.parametrize("job_id", [0, -1, True, "7"])
+def test_a_cancellation_of_something_that_is_not_a_job_is_refused(
+    job_id: object,
+) -> None:
+    client = _Recorder()
+
+    with pytest.raises(ValueError, match="job id"):
+        client.cancel_job(job_id)
+
+    assert client.sent == []
+
+
 def test_a_tracked_job_carries_the_counts_progress_is_read_from() -> None:
     job = cups.job_from_attributes(
         _job_group(job_id=7, job_state=5, job_impressions=4, job_impressions_completed=1)
@@ -931,6 +985,40 @@ def test_the_peer_reports_a_submitted_job_until_it_completes(
         last = client.get_job(printer_job_id)
         pytest.fail(f"the scheduler did not finish printer job {printer_job_id}: {last}")
     assert tracked.identifier == printer_job_id
+
+
+def test_the_peer_stops_a_job_it_has_not_printed(administrator: cups.CupsClient) -> None:
+    # A paused queue holds the job where it is, so the cancellation names a job that
+    # has not reached the device; RFC 8011 4.3.3 then stops it for good.
+    assert administrator.pause_printer(QUEUE) is True
+    try:
+        known = {
+            job.identifier for job in administrator.get_jobs(QUEUE, which_jobs="all")
+        }
+        printer_job_id = administrator.submit_job(
+            QUEUE, DOCUMENT, document_format=DOCUMENT_FORMAT
+        )
+        assert printer_job_id is not None, "the scheduler named no job for the submission"
+        held = _wait_for_new_job(administrator, known)
+        assert held is not None and held.identifier == printer_job_id, held
+        assert administrator.cancel_job(printer_job_id) is True
+        stopped = _wait_for_job_state(
+            administrator, printer_job_id, {"canceled"}, timeout=30.0
+        )
+    finally:
+        assert administrator.resume_printer(QUEUE) is True
+
+    if stopped is None:
+        remaining = next(
+            (
+                job
+                for job in administrator.get_jobs(QUEUE, which_jobs="all")
+                if job.identifier == printer_job_id
+            ),
+            None,
+        )
+        pytest.fail(f"the scheduler did not cancel printer job {printer_job_id}: {remaining}")
+    assert stopped.identifier == printer_job_id
 
 
 def _wait_for_new_job(

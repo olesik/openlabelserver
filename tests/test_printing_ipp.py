@@ -22,12 +22,30 @@ PRINT_JOB = 0x0002
 GET_PRINTER_ATTRIBUTES = 0x000B
 # Get-Jobs: the standard operation that lists the jobs a queue holds.
 GET_JOBS = 0x000A
+# Cancel-Job: the standard operation that stops a job the scheduler holds.
+CANCEL_JOB = 0x0008
 
 
 def test_get_job_attributes_is_the_operation_for_one_job() -> None:
     # RFC 8011 4.3.4: 0x0009 asks for one job the scheduler holds; 0x000B is the
     # printer's own attributes, and a server answers it with no job group.
     assert ipp.OPERATION_GET_JOB_ATTRIBUTES == 0x0009
+
+
+def test_cancel_job_is_numbered_eighth_and_names_the_job_by_uri() -> None:
+    payload = ipp.encode_request(
+        ipp.OPERATION_CANCEL_JOB,
+        [ipp.Attribute("job-uri", ipp.VALUE_URI, ("ipp://printer.example:631/jobs/7",))],
+        request_id=10,
+    )
+
+    # RFC 8011 4.3.3 numbers Cancel-Job 0x0008, one below Get-Job-Attributes, and it
+    # names the job the way a read of it does, since the scheduler has no other handle.
+    assert ipp.OPERATION_CANCEL_JOB == CANCEL_JOB
+    assert payload[2:4] == b"\x00\x08"
+    group = ipp.decode_message(payload).group(ipp.GROUP_OPERATION)
+    assert group is not None
+    assert group.get("job-uri") == "ipp://printer.example:631/jobs/7"
 
 
 def _u16(value: int) -> bytes:

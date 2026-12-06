@@ -1711,13 +1711,14 @@ def cancel_print_job(job_id: str, request: Request) -> Any:
 
     The lifecycle in `backend/storage.py` decides which statuses reach `cancelled`, so
     this handler cancels a `queued`, `rendering` or `printing` job and no status of its
-    own choosing. A job that already finished is the §5.2 `409` OpenAPI publishes for
-    the operation, which is the answer AR-111 leaves to the implementation because it
-    only forbids a `5xx`.
+    own choosing; the print queue also asks the scheduler to cancel the job it holds,
+    so a job that had reached the printer stops there rather than only here. A job that
+    already finished is the §5.2 `409` OpenAPI publishes for the operation, which is the
+    answer AR-111 leaves to the implementation because it only forbids a `5xx`.
     """
 
     try:
-        cancelled = _print_jobs(request).transition(job_id, "cancelled")
+        cancelled = request.app.state.print_queue.cancel(job_id)
     except ValueError:
         # A terminal status is the one transition the lifecycle refuses.
         return problems.problem_response(
