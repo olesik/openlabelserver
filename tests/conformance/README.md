@@ -101,14 +101,18 @@ boxes of the pictures it decoded; each CI job uploads that directory. The
 [compare_cross_format_rasters.py](../../scripts/compare_cross_format_rasters.py)
 recomputes each digest from the uploaded PNG — a digest that does not describe
 its file fails — and requires the Linux and Windows rasters to agree. Both must
-name the same Ghostscript version, and it reports the two when they do not.
-Every pixel outside a picture's box must match, allowing only the few a build
-may round differently, so a moved bar, module or SVG subpath fails. A picture's
-box is compared by the ink it carries instead: a picture's decoded and resampled
-pixels are the interpreter's, and the Linux and Windows builds of one version
-differed in 68,940 pixels inside the JPEG and at the indexed PNG's edges while
-the barcode, QR code and SVG were pixel-identical — the artifacts themselves are
-byte-identical across the two platforms.
+name the same Ghostscript version, and it reports the two when they do not. The
+artifacts are compared too: each export publishes both artifacts' byte count and
+SHA-256, the gate recomputes them from the `page.pdf` and `page.ps` beside each
+manifest, and it requires each manifest to describe its own artifact and the two
+platforms to have written the same bytes, because that byte identity is what
+leaves the interpreter's picture decoding as the only difference left to
+explain. Every pixel outside a picture's box must match, allowing only the few a
+build may round differently, so a moved bar, module or SVG subpath fails. A
+picture's box is compared by the ink it carries instead: a picture's decoded and
+resampled pixels are the interpreter's, and the Linux and Windows builds of one
+version differed in 68,940 pixels inside the JPEG and at the indexed PNG's edges
+while the barcode, QR code and SVG were pixel-identical.
 
 `RT-118` renders a 40 x 12 mm `code128` and an `ean8` with their caption defaults
 and reads the plan's single text run: its content, 2.1167 mm em size, em-box top

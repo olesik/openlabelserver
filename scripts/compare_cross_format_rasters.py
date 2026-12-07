@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Require two platforms' RO-114 rasters to agree.
+"""Require two platforms' RO-114 rasters and artifacts to agree.
 
-Each platform's `export_cross_format_rasters.py` writes the two rasters, their
-pixel digests and the boxes of the DCT pictures it drew. This reads the rasters
-back, recomputes each digest and requires it to describe the file it names, then
-compares the platforms:
+Each platform's `export_cross_format_rasters.py` writes the two artifacts, the
+two rasters, their pixel digests and the boxes of the DCT pictures it drew. This
+reads that export back, recomputes each digest and requires it to describe the
+file it names, then compares the platforms:
 
 * every pixel outside a DCT picture's box must agree, allowing only the few
   pixels two interpreter builds may round differently (`CHANNEL_TOLERANCE`,
@@ -14,7 +14,11 @@ compares the platforms:
   interpreter's, not the renderer's: byte-identical artifacts rasterized by the
   Linux and Windows builds of the same Ghostscript painted 68,940 differing
   pixels inside the JPEG alone, while the barcode, QR code, indexed PNG and SVG
-  were pixel-identical.
+  were pixel-identical;
+* the two artifacts must be byte-identical, which is what the pixel comparison
+  rests on: the manifests already publish each artifact's byte count and
+  SHA-256, so the platforms must publish the same ones, and the artifact beside
+  each manifest must hash to the digest that manifest publishes.
 
 Usage:
     python3 scripts/compare_cross_format_rasters.py RASTERS_A RASTERS_B
@@ -22,8 +26,10 @@ Usage:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +45,18 @@ PIXEL_BUDGET = 0.0001
 PICTURE_INK_TOLERANCE = 0.02
 
 RASTERS = (("pdf", "page-pdf.png"), ("postscript", "page-ps.png"))
+ARTIFACTS = (("pdf", "page.pdf"), ("postscript", "page.ps"))
 INSIDE = b"\xff\xff\xff"
+
+
+@dataclass(frozen=True)
+class Export:
+    """One platform's manifest and the digests recomputed from its files."""
+
+    manifest: dict
+    rasters: dict[str, tuple[int, int, bytes]]
+    pixels: dict[str, str]
+    artifacts: dict[str, dict]
 
 
 def compare_samples(
@@ -119,20 +136,55 @@ def ink_in(
     return painted
 
 
-def load(
-    directory: Path,
-) -> tuple[dict, dict[str, tuple[int, int, bytes]], dict[str, str]]:
-    """One platform's manifest, rasters and the digests recomputed from them."""
+def artifact_details(data: bytes) -> dict:
+    """One artifact as the export's manifest describes it."""
+
+    return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def compare_artifacts(left: dict, right: dict) -> list[str]:
+    """The problems with two platforms' artifacts; empty when each pair matches.
+
+    Both sides are `artifact_details` maps keyed by the `ARTIFACTS` names. Equal
+    SHA-256 values are the byte identity `DT-102` claims, and the pixel
+    comparison below is only meaningful for two artifacts of the same document.
+    """
+
+    problems: list[str] = []
+    for name, _ in ARTIFACTS:
+        ours = left.get(name)
+        theirs = right.get(name)
+        if ours is None or theirs is None:
+            problems.append(f"the platforms do not both export the {name} artifact")
+            continue
+        same_sha = ours.get("sha256") == theirs.get("sha256")
+        same_size = ours.get("bytes") == theirs.get("bytes")
+        if same_sha and same_size:
+            continue
+        problems.append(
+            f"the {name} artifacts differ: {ours.get('bytes')} bytes hashing to "
+            f"{str(ours.get('sha256'))[:16]}... and {theirs.get('bytes')} bytes hashing to "
+            f"{str(theirs.get('sha256'))[:16]}..."
+        )
+    return problems
+
+
+def load(directory: Path) -> Export:
+    """One platform's manifest, rasters and the digests recomputed from its files."""
 
     manifest = json.loads((directory / "digests.json").read_text(encoding="utf-8"))
     rasters: dict[str, tuple[int, int, bytes]] = {}
-    digests: dict[str, str] = {}
+    pixels: dict[str, str] = {}
     for name, filename in RASTERS:
         picture = assets.picture(str(directory / filename))
         rows = assets.samples(picture)
         rasters[name] = (picture.width, picture.height, rows)
-        digests[name] = exporter.sample_digest(picture.width, picture.height, rows)
-    return manifest, rasters, digests
+        pixels[name] = exporter.sample_digest(picture.width, picture.height, rows)
+    artifacts = {
+        name: artifact_details((directory / filename).read_bytes())
+        for name, filename in ARTIFACTS
+    }
+    return Export(manifest, rasters, pixels, artifacts)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -142,15 +194,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     left_directory, right_directory = (Path(argument) for argument in arguments)
     try:
-        left_manifest, left_rasters, left_digests = load(left_directory)
-        right_manifest, right_rasters, right_digests = load(right_directory)
+        left = load(left_directory)
+        right = load(right_directory)
     except (OSError, KeyError, ValueError, assets.AssetError) as exc:
-        print(f"cannot read the rasters: {exc}", file=sys.stderr)
+        print(f"cannot read the export: {exc}", file=sys.stderr)
         return 1
 
     # Two interpreter builds decode a JPEG's chroma and resample a picture
     # differently, so the comparison is only meaningful between the same build.
-    versions = (left_manifest.get("ghostscript"), right_manifest.get("ghostscript"))
+    versions = (left.manifest.get("ghostscript"), right.manifest.get("ghostscript"))
     if versions[0] != versions[1]:
         print(
             f"the platforms run different interpreters ({versions[0]} and {versions[1]}); "
@@ -159,10 +211,34 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    pictures = left_manifest.get("pictures") or ()
-    if pictures != (right_manifest.get("pictures") or ()):
+    pictures = left.manifest.get("pictures") or ()
+    if pictures != (right.manifest.get("pictures") or ()):
         print("the platforms exported rasters of different documents", file=sys.stderr)
         return 1
+
+    # The artifacts first: each export must hash to the digest its own manifest
+    # publishes, and the two platforms must have written the same bytes, because
+    # that is the property the picture allowance leaves as the only difference.
+    failures = 0
+    for side, export in ((left_directory.name, left), (right_directory.name, right)):
+        published = export.manifest.get("artifacts") or {}
+        for name, _ in ARTIFACTS:
+            expected = str((published.get(name) or {}).get("sha256"))[:16]
+            observed = export.artifacts[name]["sha256"][:16]
+            if observed != expected:
+                print(
+                    f"{side} {name} artifact hashes to {observed}... and its manifest "
+                    f"publishes {expected}...",
+                    file=sys.stderr,
+                )
+                failures += 1
+    for problem in compare_artifacts(left.artifacts, right.artifacts):
+        print(problem, file=sys.stderr)
+        failures += 1
+    if failures:
+        return 1
+
+    failures = 0
     skip = tuple(
         (
             picture["pixels"]["left"],
@@ -173,26 +249,22 @@ def main(argv: list[str] | None = None) -> int:
         for picture in pictures
     )
 
-    failures = 0
     summary: list[str] = []
     for name, _ in RASTERS:
         raster_failures = 0
-        for side, manifest, digests in (
-            (left_directory.name, left_manifest, left_digests),
-            (right_directory.name, right_manifest, right_digests),
-        ):
-            if digests[name] != manifest["pixels"][name]:
+        for side, export in ((left_directory.name, left), (right_directory.name, right)):
+            if export.pixels[name] != export.manifest["pixels"][name]:
                 print(
-                    f"{side} {name} raster hashes to {digests[name][:16]}... and its "
-                    f"manifest publishes {manifest['pixels'][name][:16]}...",
+                    f"{side} {name} raster hashes to {export.pixels[name][:16]}... and its "
+                    f"manifest publishes {export.manifest['pixels'][name][:16]}...",
                     file=sys.stderr,
                 )
                 failures += 1
                 raster_failures += 1
-        width, _, left_rows = left_rasters[name]
-        _, _, right_rows = right_rasters[name]
+        width, _, left_rows = left.rasters[name]
+        _, _, right_rows = right.rasters[name]
         problem, differing, largest = compare_samples(
-            left_rasters[name], right_rasters[name], skip=skip
+            left.rasters[name], right.rasters[name], skip=skip
         )
         if problem:
             print(f"{name} raster: {problem}", file=sys.stderr)
@@ -242,7 +314,10 @@ def main(argv: list[str] | None = None) -> int:
             summary.append(detail)
     if failures:
         return 1
-    print(f"{left_directory.name} and {right_directory.name} agree: " + ", ".join(summary))
+    print(
+        f"{left_directory.name} and {right_directory.name} agree: the pdf and "
+        "postscript artifacts are byte-identical, " + ", ".join(summary)
+    )
     return 0
 
 
