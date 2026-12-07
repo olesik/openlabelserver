@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import sys
 from pathlib import Path
 
@@ -72,3 +73,49 @@ def test_rasters_of_different_sizes_are_reported() -> None:
     )
     assert "2x1" in problem and "1x2" in problem
     assert differing == 0 and largest == 0
+
+
+def details(data: bytes) -> dict:
+    return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def test_artifact_details_are_what_the_export_publishes() -> None:
+    assert comparator.artifact_details(b"%PDF-1.0") == {
+        "bytes": 8,
+        "sha256": hashlib.sha256(b"%PDF-1.0").hexdigest(),
+    }
+
+
+def test_identical_artifacts_agree() -> None:
+    manifest = {"pdf": details(b"pdf"), "postscript": details(b"postscript")}
+    assert comparator.compare_artifacts(dict(manifest), dict(manifest)) == []
+
+
+def test_a_different_artifact_digest_is_reported() -> None:
+    left = {"pdf": details(b"pdf"), "postscript": details(b"postscript")}
+    right = {"pdf": details(b"other"), "postscript": details(b"postscript")}
+
+    problems = comparator.compare_artifacts(left, right)
+
+    assert len(problems) == 1
+    assert "the pdf artifacts differ" in problems[0]
+    assert "3 bytes hashing to" in problems[0]
+
+
+def test_a_different_artifact_size_is_reported() -> None:
+    left = {"pdf": {"bytes": 3, "sha256": "aa"}, "postscript": details(b"postscript")}
+    right = {"pdf": {"bytes": 9, "sha256": "aa"}, "postscript": details(b"postscript")}
+
+    problems = comparator.compare_artifacts(left, right)
+
+    assert len(problems) == 1
+    assert "3 bytes hashing to" in problems[0] and "9 bytes hashing to" in problems[0]
+
+
+def test_an_artifact_one_platform_lacks_is_reported() -> None:
+    left = {"pdf": details(b"pdf")}
+    right = {"pdf": details(b"pdf"), "postscript": details(b"postscript")}
+
+    assert comparator.compare_artifacts(left, right) == [
+        "the platforms do not both export the postscript artifact"
+    ]

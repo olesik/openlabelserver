@@ -93,7 +93,11 @@ Ghostscript drew with a SHA-256 of their pixels and the boxes of the pictures it
 decoded, uploads them as `conformance-rasters-linux` and
 `conformance-rasters-windows`, and the **Cross-Platform Rasters** job, which needs
 both, recomputes each digest from the uploaded PNG, requires it to describe the
-file it names, and requires the two platforms' rasters to agree. Both platforms
+file it names, and requires the two platforms' rasters to agree. It compares the
+exported artifacts too: each one must hash to the digest its manifest publishes,
+and the two platforms must publish the same bytes, because byte identity is what
+leaves the interpreter's picture decoding as the only difference left to explain.
+Both platforms
 must run the same Ghostscript version; every pixel outside a picture's box must
 match, so a moved bar, module or SVG subpath fails the run, while a picture's
 box is compared by the ink it carries, because a picture's decoded and resampled
