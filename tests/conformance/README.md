@@ -256,11 +256,13 @@ table, and a count that no longer matches all fail `scripts/test.sh`. Without it
 the prose is the one place the claim can go stale, which is how `ROADMAP.md` kept
 claiming `CP-API` after the suite had stopped claiming it.
 
-`mutations.py` keeps the cases honest. It applies five named renderer breakages —
+`mutations.py` keeps the cases honest. It applies six named renderer breakages —
 a group's matrix, its opacity and its visibility ignored, a creation timestamp
-written into the PDF, and one font subset cached across documents — and requires
-the case that owns each property to pass unbroken, then fail with a detail that
-names the breakage. `scripts/test.sh` runs it, so a case that stops being able to
+written into the PDF, one font subset cached across documents, and the
+PostScript writer leaving out the first bar it paints, which `RO-114` catches
+because only that backend's symbol is then incomplete — and requires the case
+that owns each property to pass unbroken, then fail with a detail that names the
+breakage. `scripts/test.sh` runs it, so a case that stops being able to
 fail fails the build instead of reporting the same `pass` whether the renderer
 honours the requirement or not.
 

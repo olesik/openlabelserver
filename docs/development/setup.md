@@ -104,7 +104,7 @@ progress check, not a report.
 Two more entrypoints keep the suite honest and its fixtures current:
 
 ```bash
-python3 tests/conformance/mutations.py    # five breakages the cases must catch
+python3 tests/conformance/mutations.py    # six breakages the cases must catch
 python3 tests/regression/publish.py       # republish the goldens after an intentional change
 ```
 
