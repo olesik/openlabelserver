@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Require two platforms' RO-114 rasters to agree.
 
-Each platform's `export_cross_format_rasters.py` writes the two rasters and
-`digests.json`. This reads the rasters back, recomputes their pixel digests and
-requires each to describe the file it names, then compares the platforms: the
-digests must match, and when they do not, the pixels themselves must differ in no
-more than `PIXEL_BUDGET` of the page and no channel by more than
-`CHANNEL_TOLERANCE`. The digest is a claim about the PNG the same job uploaded,
-so it is checked rather than trusted; the budget exists because the two CI
-platforms run different Ghostscript builds, while a backend that moved a bar, a
-module or a picture row differs in thousands of pixels, not tens.
+Each platform's `export_cross_format_rasters.py` writes the two rasters, their
+pixel digests and the boxes of the DCT pictures it drew. This reads the rasters
+back, recomputes each digest and requires it to describe the file it names, then
+compares the platforms:
+
+* every pixel outside a DCT picture's box must agree, allowing only the few
+  pixels two interpreter builds may round differently (`CHANNEL_TOLERANCE`,
+  `PIXEL_BUDGET`);
+* each picture's declared box must carry ink on both platforms, within
+  `PICTURE_INK_TOLERANCE` of each other. A JPEG's decoded pixels are the
+  interpreter's, not the renderer's: byte-identical artifacts rasterized by the
+  Linux and Windows builds of the same Ghostscript painted 68,940 differing
+  pixels inside the JPEG alone, while the barcode, QR code, indexed PNG and SVG
+  were pixel-identical.
 
 Usage:
     python3 scripts/compare_cross_format_rasters.py RASTERS_A RASTERS_B
@@ -31,8 +36,10 @@ from renderer import assets  # noqa: E402
 
 CHANNEL_TOLERANCE = 8
 PIXEL_BUDGET = 0.0001
+PICTURE_INK_TOLERANCE = 0.02
 
 RASTERS = (("pdf", "page-pdf.png"), ("postscript", "page-ps.png"))
+INSIDE = b"\xff\xff\xff"
 
 
 def compare_samples(
@@ -40,12 +47,14 @@ def compare_samples(
     right: tuple[int, int, bytes],
     channel_tolerance: int = CHANNEL_TOLERANCE,
     pixel_budget: float = PIXEL_BUDGET,
+    skip: tuple[tuple[int, int, int, int], ...] = (),
 ) -> tuple[str, int, int]:
     """`(problem, differing pixels, largest channel difference)` for two rasters.
 
-    The problem is empty when the two agree: identical pixels, or differences
-    inside the budget. A raster is `(width, height, rows)` of packed RGB, the
-    layout `assets.samples` returns.
+    The problem is empty when the two agree outside `skip`, a tuple of
+    `(left, top, right, bottom)` pixel rectangles whose contents belong to the
+    interpreter. A raster is `(width, height, rows)` of packed RGB, the layout
+    `assets.samples` returns.
     """
 
     left_width, left_height, left_rows = left
@@ -60,14 +69,20 @@ def compare_samples(
     first = ""
     for y in range(left_height):
         start, end = y * stride, (y + 1) * stride
-        left_row = left_rows[start:end]
-        right_row = right_rows[start:end]
-        if left_row == right_row:
-            continue
+        if not any(top <= y < bottom for _, top, _, bottom in skip):
+            left_row = left_rows[start:end]
+            right_row = right_rows[start:end]
+            if left_row == right_row:
+                continue
         for x in range(left_width):
-            index = x * 3
-            painted = left_row[index : index + 3]
-            other = right_row[index : index + 3]
+            if any(
+                left <= x < right and top <= y < bottom
+                for left, top, right, bottom in skip
+            ):
+                continue
+            index = start + x * 3
+            painted = left_rows[index : index + 3]
+            other = right_rows[index : index + 3]
             if painted == other:
                 continue
             channel = max(abs(a - b) for a, b in zip(painted, other, strict=True))
@@ -89,7 +104,24 @@ def compare_samples(
     return "", differing, largest
 
 
-def load(directory: Path) -> tuple[dict, dict[str, tuple[int, int, bytes]], dict[str, str]]:
+def ink_in(
+    rows: bytes, width: int, box: tuple[int, int, int, int]
+) -> int:
+    """How many pixels inside one pixel rectangle are not white."""
+
+    left, top, right, bottom = box
+    painted = 0
+    for y in range(top, bottom):
+        for x in range(left, right):
+            index = (y * width + x) * 3
+            if rows[index : index + 3] != INSIDE:
+                painted += 1
+    return painted
+
+
+def load(
+    directory: Path,
+) -> tuple[dict, dict[str, tuple[int, int, bytes]], dict[str, str]]:
     """One platform's manifest, rasters and the digests recomputed from them."""
 
     manifest = json.loads((directory / "digests.json").read_text(encoding="utf-8"))
@@ -127,9 +159,24 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    pictures = left_manifest.get("pictures") or ()
+    if pictures != (right_manifest.get("pictures") or ()):
+        print("the platforms exported rasters of different documents", file=sys.stderr)
+        return 1
+    skip = tuple(
+        (
+            picture["pixels"]["left"],
+            picture["pixels"]["top"],
+            picture["pixels"]["right"],
+            picture["pixels"]["bottom"],
+        )
+        for picture in pictures
+    )
+
     failures = 0
     summary: list[str] = []
     for name, _ in RASTERS:
+        raster_failures = 0
         for side, manifest, digests in (
             (left_directory.name, left_manifest, left_digests),
             (right_directory.name, right_manifest, right_digests),
@@ -141,20 +188,58 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 failures += 1
-        if left_digests[name] == right_digests[name]:
-            summary.append(f"{name} raster {left_digests[name][:16]}... on both platforms")
-            continue
+                raster_failures += 1
+        width, _, left_rows = left_rasters[name]
+        _, _, right_rows = right_rasters[name]
         problem, differing, largest = compare_samples(
-            left_rasters[name], right_rasters[name]
+            left_rasters[name], right_rasters[name], skip=skip
         )
         if problem:
             print(f"{name} raster: {problem}", file=sys.stderr)
             failures += 1
-        else:
-            summary.append(
-                f"{name} raster differs in {differing} pixel(s) within the {largest}-channel "
-                "tolerance of two interpreter builds"
+            continue
+        painted: list[str] = []
+        for picture in pictures:
+            box = (
+                picture["pixels"]["left"],
+                picture["pixels"]["top"],
+                picture["pixels"]["right"],
+                picture["pixels"]["bottom"],
             )
+            left_ink = ink_in(left_rows, width, box)
+            right_ink = ink_in(right_rows, width, box)
+            if not left_ink or not right_ink:
+                print(
+                    f"{name} raster: the picture at {picture['millimetres']} paints "
+                    f"{left_ink} and {right_ink} pixels",
+                    file=sys.stderr,
+                )
+                failures += 1
+                raster_failures += 1
+                continue
+            if abs(left_ink - right_ink) > PICTURE_INK_TOLERANCE * max(left_ink, right_ink):
+                print(
+                    f"{name} raster: the picture at {picture['millimetres']} paints "
+                    f"{left_ink} and {right_ink} pixels, more than "
+                    f"{PICTURE_INK_TOLERANCE:.0%} apart",
+                    file=sys.stderr,
+                )
+                failures += 1
+                raster_failures += 1
+                continue
+            painted.append(f"{left_ink}/{right_ink} px")
+        if not raster_failures:
+            extra = (
+                f"outside {len(skip)} picture box(es)" if skip else "on the whole page"
+            )
+            detail = (
+                f"{name} raster agrees {extra}"
+                if differing == 0
+                else f"{name} raster agrees {extra} within {differing} pixel(s)"
+            )
+            if painted:
+                detail += f", pictures painted {', '.join(painted)}"
+            summary.append(detail)
     if failures:
         return 1
     print(f"{left_directory.name} and {right_directory.name} agree: " + ", ".join(summary))

@@ -49,6 +49,23 @@ def test_more_pixels_than_the_budget_is_reported() -> None:
     assert differing == 2
 
 
+def test_a_skipped_picture_box_is_not_compared() -> None:
+    left = raster(WHITE + WHITE + WHITE + WHITE, width=4)
+    right = raster(WHITE + BLACK + BLACK + WHITE, width=4)
+    problem, differing, _ = comparator.compare_samples(left, right, skip=((1, 0, 3, 1),))
+    assert problem == "" and differing == 0
+
+
+def test_a_difference_outside_the_skipped_box_is_still_reported() -> None:
+    left = raster(WHITE + WHITE + WHITE + WHITE, width=4)
+    right = raster(BLACK + WHITE + WHITE + WHITE, width=4)
+    problem, differing, largest = comparator.compare_samples(
+        left, right, skip=((1, 0, 3, 1),)
+    )
+    assert "pixel (0, 0)" in problem
+    assert differing == 1 and largest == 255
+
+
 def test_rasters_of_different_sizes_are_reported() -> None:
     problem, differing, largest = comparator.compare_samples(
         raster(WHITE * 2), raster(WHITE * 2, width=1, height=2)

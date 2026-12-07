@@ -95,18 +95,20 @@ extents at that.
 The case runs on one platform, so it cannot see another platform's pixels.
 [export_cross_format_rasters.py](../../scripts/export_cross_format_rasters.py)
 re-renders the same document and writes the two PNGs with a `digests.json`
-holding the SHA-256 of each one's pixels and the interpreter that drew it; each
-CI job uploads that directory. The **Cross-Platform Rasters** job downloads both
-and [compare_cross_format_rasters.py](../../scripts/compare_cross_format_rasters.py)
+holding the SHA-256 of each one's pixels, the interpreter that drew it and the
+boxes of the pictures it decoded; each CI job uploads that directory. The
+**Cross-Platform Rasters** job downloads both and
+[compare_cross_format_rasters.py](../../scripts/compare_cross_format_rasters.py)
 recomputes each digest from the uploaded PNG — a digest that does not describe
-its file fails — and requires the Linux and Windows rasters to agree, allowing
-only the few pixels two Ghostscript builds may round differently. A moved bar,
-module or picture row differs in thousands of pixels and fails. The comparison
-requires the two platforms to run the same Ghostscript build and names the two
-versions when they differ: the first run compared `10.06.0` with `10.08.0` and
-the JPEG's chroma decoded differently in 68,940 pixels, while the barcode, QR
-code, indexed PNG and SVG rasters were pixel-identical, so the Windows job
-installs the build `ubuntu-latest` provides.
+its file fails — and requires the Linux and Windows rasters to agree. Both must
+name the same Ghostscript version, and it reports the two when they do not.
+Every pixel outside a picture's box must match, allowing only the few a build
+may round differently, so a moved bar, module or SVG subpath fails. A picture's
+box is compared by the ink it carries instead: a picture's decoded and resampled
+pixels are the interpreter's, and the Linux and Windows builds of one version
+differed in 68,940 pixels inside the JPEG and at the indexed PNG's edges while
+the barcode, QR code and SVG were pixel-identical — the artifacts themselves are
+byte-identical across the two platforms.
 
 `RT-118` renders a 40 x 12 mm `code128` and an `ean8` with their caption defaults
 and reads the plan's single text run: its content, 2.1167 mm em size, em-box top

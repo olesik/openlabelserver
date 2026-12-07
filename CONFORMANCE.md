@@ -89,15 +89,18 @@ whole suite on Linux and a determinism job on Windows; that job runs `RO-111`,
 raster comparison are both observed on the two platforms.
 
 `RO-114` also crosses the platform boundary. Each job exports the two rasters its
-Ghostscript drew with a SHA-256 of their pixels, uploads them as
-`conformance-rasters-linux` and `conformance-rasters-windows`, and the
-**Cross-Platform Rasters** job, which needs both, recomputes each digest from the
-uploaded PNG, requires it to describe the file it names, and requires the two
-platforms' rasters to agree. A digest that differed in thousands of pixels — a
-moved bar, module or picture row — fails the run; the gate tolerates only the
-few pixels two interpreter builds may round differently, and requires both
-platforms to run the same Ghostscript build, because two builds decode a JPEG's
-chroma and resample a picture differently even from byte-identical artifacts.
+Ghostscript drew with a SHA-256 of their pixels and the boxes of the pictures it
+decoded, uploads them as `conformance-rasters-linux` and
+`conformance-rasters-windows`, and the **Cross-Platform Rasters** job, which needs
+both, recomputes each digest from the uploaded PNG, requires it to describe the
+file it names, and requires the two platforms' rasters to agree. Both platforms
+must run the same Ghostscript version; every pixel outside a picture's box must
+match, so a moved bar, module or SVG subpath fails the run, while a picture's
+box is compared by the ink it carries, because a picture's decoded and resampled
+pixels belong to the interpreter: byte-identical artifacts rasterized by the
+Linux and Windows builds of one version differed in 68,940 pixels inside the
+JPEG and at the indexed PNG's edges, with the barcode, QR code and SVG
+pixel-identical.
 
 `DT-102` — byte-identical output across operating systems or architectures — is
 verified against the published artifacts under `tests/regression/`, which are the

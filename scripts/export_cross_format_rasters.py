@@ -20,6 +20,7 @@ import platform
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -28,6 +29,7 @@ sys.path.insert(0, str(ROOT / "tests" / "conformance"))
 import renderer_cases  # noqa: E402
 
 from renderer import assets, output, renderspec  # noqa: E402
+from renderer.plan import Image  # noqa: E402
 
 
 def sample_digest(width: int, height: int, rows: bytes) -> str:
@@ -36,6 +38,47 @@ def sample_digest(width: int, height: int, rows: bytes) -> str:
     digest = hashlib.sha256(f"{width}x{height}:".encode("ascii"))
     digest.update(rows)
     return digest.hexdigest()
+
+
+# A picture's resampled edge moves by a pixel or two between interpreter builds,
+# so the boxes the cross-platform comparison leaves to the interpreter are
+# padded by this many pixels.
+PICTURE_PADDING = 2
+
+
+def picture_boxes(document: dict[str, Any]) -> list[dict]:
+    """The picture boxes the interpreter decodes and resamples for itself.
+
+    Byte-identical artifacts rasterized by the Linux and Windows Ghostscript
+    builds painted 68,940 differing pixels inside a JPEG and a handful at an
+    indexed PNG's edge, while the barcode, QR code and SVG were pixel-identical:
+    a picture's decoded and resampled pixels are the interpreter's, not the
+    renderer's. The cross-platform comparison compares these boxes by ink and
+    every pixel outside them by value.
+    """
+
+    scale = renderer_cases.CROSS_FORMAT_DPI / 25.4
+    boxes: list[dict] = []
+    for page in output.display_pages(document):
+        for body in page.bodies:
+            for op in body.ops:
+                if not isinstance(op, Image):
+                    continue
+                x, y = op.matrix.apply((0.0, 0.0))
+                pixels = {
+                    "left": max(0, int(x * scale) - PICTURE_PADDING),
+                    "top": max(0, int(y * scale) - PICTURE_PADDING),
+                    "right": int((x + op.width) * scale) + PICTURE_PADDING,
+                    "bottom": int((y + op.height) * scale) + PICTURE_PADDING,
+                }
+                boxes.append(
+                    {
+                        "kind": op.picture.kind,
+                        "millimetres": [x, y, x + op.width, y + op.height],
+                        "pixels": pixels,
+                    }
+                )
+    return boxes
 
 
 def ghostscript_version(executable: str) -> str:
@@ -69,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
         "ghostscript": ghostscript_version(executable),
         "pixels": {},
         "artifacts": {},
+        "pictures": picture_boxes(accepted),
     }
     for name, extension in (("pdf", "pdf"), ("postscript", "ps")):
         artifact = output.artifact(accepted, format=name)
