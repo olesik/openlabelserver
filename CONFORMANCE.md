@@ -49,6 +49,11 @@ artifact and renders it as the run's job summary, one row per claimed profile wi
 its pass, fail, not-tested and not-applicable counts. A report covers a whole
 profile, so `--json` cannot be combined with `--filter`.
 
+`runner.py` audits its own bookkeeping before it runs a case: a requirement of a
+claimed profile with neither a case nor a recorded reason, a case naming a check
+that does not exist, a reason that has outlived its case, and a reason outside
+every claimed profile each fail the run instead of reaching the report.
+
 No requirement of a claimed profile fails. One `CP-API` requirement is
 `not-applicable`, and five requirements across the claimed profiles are `not-tested`
 — one in `CP-API` and four in the document profiles; each is listed below with the

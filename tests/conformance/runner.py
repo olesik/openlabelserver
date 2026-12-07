@@ -54,10 +54,11 @@ def _ids(prefix: str, first: int, last: int) -> list[str]:
 
 COMMON_IDS = _ids("CN", 101, 106)
 
-# Section 3 of ConformanceSpec: the profiles this suite claims. Renderer (CP-RND)
-# and physical (CP-PIPE) are not claimed because their requirements need a renderer
-# or a printer; CP-API's are executed in process against `backend/main.py`
-# (`tests/conformance/api_cases.py`).
+# Section 3 of ConformanceSpec: the profiles this suite claims. CP-API's requirements
+# run in process against `backend/main.py` (`tests/conformance/api_cases.py`) and
+# CP-RND's against `renderer/` (`tests/conformance/renderer_cases.py`); CP-PIPE is
+# not claimed because `PH-*` needs a printer, and CP-CLI because this repository
+# ships no API client.
 PROFILE_REQUIREMENTS: dict[str, list[str]] = {
     "CP-RS": COMMON_IDS + _ids("RS", 101, 119),
     "CP-ST": COMMON_IDS + _ids("SS", 101, 120),
@@ -185,6 +186,61 @@ def _summarize(entries: list[dict]) -> dict[str, int]:
         "not_applicable": counts["not-applicable"],
         "not_tested": counts["not-tested"],
     }
+
+
+def audit_requirement_coverage(
+    cases: dict,
+    checks: dict,
+    profiles: dict[str, list[str]],
+    not_tested: dict[str, str],
+    not_applicable: dict[str, str],
+) -> list[str]:
+    """Problems in the claim's bookkeeping, found before any case runs.
+
+    A claim is only as good as the link between each requirement and the case that
+    asserts it. A requirement of a claimed profile with neither a case nor a
+    recorded reason is one the report passes over without a result, and a case
+    naming a check no module registers asserts nothing while looking executed.
+    Both are properties of `cases.json`, `PROFILE_REQUIREMENTS` and the reason
+    tables, so they are checked here instead of left for a reviewer to notice.
+    """
+
+    problems: list[str] = []
+    executed: set[str] = set()
+    broken: set[str] = set()
+    for case in cases.get("documents") or ():
+        executed.add(case["requirement"])
+    for case in cases.get("computations") or ():
+        requirement = case["requirement"]
+        if case["check"] not in checks:
+            problems.append(
+                f"{requirement}: no check named {case['check']!r} is registered"
+            )
+            broken.add(requirement)
+            continue
+        executed.add(requirement)
+
+    claimed = {
+        requirement for requirements in profiles.values() for requirement in requirements
+    }
+    for profile, requirements in profiles.items():
+        for requirement in requirements:
+            if requirement in executed or requirement in broken:
+                continue
+            if requirement in not_tested or requirement in not_applicable:
+                continue
+            problems.append(
+                f"{profile}: {requirement} has no case and no recorded reason, so the "
+                "report would carry it without a result"
+            )
+
+    for requirement in sorted(executed & (set(not_tested) | set(not_applicable))):
+        problems.append(
+            f"{requirement} has a case and a recorded reason; one of the two is stale"
+        )
+    for requirement in sorted((set(not_tested) | set(not_applicable)) - claimed):
+        problems.append(f"{requirement} carries a reason but belongs to no claimed profile")
+    return problems
 
 
 def build_report(results: list[tuple[bool, str, str]]) -> dict:
@@ -529,6 +585,23 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     cases = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
+    problems = audit_requirement_coverage(
+        cases,
+        COMPUTATIONS,
+        PROFILE_REQUIREMENTS,
+        NOT_TESTED_REASONS,
+        NOT_APPLICABLE_REASONS,
+    )
+    if problems:
+        for problem in problems:
+            print(f"audit: {problem}", file=sys.stderr)
+        print(
+            f"{len(problems)} problem(s) in the suite's own claim bookkeeping; "
+            "no case was run.",
+            file=sys.stderr,
+        )
+        return 1
+
     prefix = (args.filter or "").upper()
 
     results: list[tuple[bool, str, str]] = []
