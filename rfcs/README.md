@@ -30,3 +30,4 @@ Accepted RFCs may be summarized as ADRs under [docs/adr/](../docs/adr/).
 | [RFC-0004](RFC-0004-ambiguous-profile-error-context.md) | Machine-Readable Detail for Ambiguous Calibration Profiles | Accepted |
 | [RFC-0005](RFC-0005-barcode-human-readable-caption.md) | Typography and Placement for the Barcode Human-Readable Caption | Accepted |
 | [RFC-0006](RFC-0006-svg-artwork-profile.md) | SVG Artwork Profile for Vector Rendering | Accepted |
+| [RFC-0007](RFC-0007-ap-113-is-a-client-requirement.md) | `AP-113` Is an API Client Requirement | Accepted |
