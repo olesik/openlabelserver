@@ -215,6 +215,16 @@ and a renamed check becomes a name nothing resolves. The reason tables remain th
 place to record a requirement the suite cannot execute; the audit only requires
 that every requirement of a claimed profile is either executed or explained.
 
+The claim itself is checked too. `scripts/check_claim.py` reads
+[CONFORMANCE.md](../../CONFORMANCE.md)'s claimed-profile table, its "not claimed"
+sentence, its results table and its counts, and compares them with the §3 profile
+table, `PROFILE_REQUIREMENTS`, both reason tables, and the report the run wrote
+when `--report` names it. A profile that leaves the runner or the table, a result
+row that loses its requirement or gains one, a status that contradicts the reason
+table, and a count that no longer matches all fail `scripts/test.sh`. Without it
+the prose is the one place the claim can go stale, which is how `ROADMAP.md` kept
+claiming `CP-API` after the suite had stopped claiming it.
+
 `mutations.py` keeps the cases honest. It applies five named renderer breakages —
 a group's matrix, its opacity and its visibility ignored, a creation timestamp
 written into the PDF, and one font subset cached across documents — and requires
