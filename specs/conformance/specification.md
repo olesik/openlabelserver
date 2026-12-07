@@ -91,10 +91,15 @@ An implementation claims conformance per profile. A claim MUST name every profil
 | `CP-CAL` | CalibrationSpec parser | `CN-*`, `CS-101`–`CS-111`, `CS-120`–`CS-122` |
 | `CP-CE` | Calibration engine | `CN-*`, `CS-112`–`CS-119` |
 | `CP-RND` | Renderer (RenderSpec to PDF or PostScript) | `CN-*`, `RS-*`, `RT-*`, `RB-*`, `RO-*`, `DT-*` |
-| `CP-API` | REST API server | `CN-*`, `AP-*`, `AR-*`, `AJ-*`, `AQ-*` |
-| `CP-CLI` | API client | `AP-113` (client clause only) |
+| `CP-API` | REST API server | `CN-*`, `AP-101`–`AP-112`, `AP-114`, `AP-115`, `AR-*`, `AJ-*`, `AQ-*` |
+| `CP-CLI` | API client | `AP-113` |
 | `CP-PIPE` | Print pipeline (render, calibrate, submit) | `CP-RND` requirements plus `PL-*`, `PH-*` |
 | `CP-PERF` | Performance claim (OPTIONAL) | `PF-*` |
+
+`AP-113` is the one requirement in Section 10 that binds a client rather than the
+server: it is evaluated under `CP-CLI`, and `CP-API` names its `AP` range
+explicitly so that the exclusion is visible in the table rather than implied by
+the prefix matching.
 
 Rules for claims:
 
@@ -368,6 +373,10 @@ Convention check, taken from CalibrationSpec §7: with origin `(0, 0)`, unit sca
 
 ### 10.1 Protocol and error model
 
+Every requirement in this section constrains the server except `AP-113`, which
+constrains a client. It stays here because requirement IDs are permanent
+(Section 17.1), and it is evaluated under `CP-CLI`.
+
 | ID | Requirement | Verification |
 | :--- | :--- | :--- |
 | `AP-101` | Every resource URI MUST be under the `/v1` prefix. | `GET /v1/templates` succeeds; an unversioned `GET /templates` MUST NOT return a success response. |
@@ -382,7 +391,7 @@ Convention check, taken from CalibrationSpec §7: with origin `(0, 0)`, unit sca
 | `AP-110` | Collections MUST support `page` (default `1`, `>= 1`) and `page_size` (default `20`, `1`–`100`), and MUST return the pagination envelope with `object: "list"`, `data`, `pagination.page`, `page_size`, `total_items`, `total_pages = ceil(total_items / page_size)`, `has_next`, `has_previous`. | Seed 127 items; assert `page=3&page_size=50` yields `total_pages: 3`, `has_next: false`, `has_previous: true`. |
 | `AP-111` | (RECOMMENDED) Paginated responses SHOULD include `Link` headers for `next` and `first`. | Header presence and relations. |
 | `AP-112` | Every resource object MUST include `id`, `object`, `created_at`; `updated_at` is included when known. | Assert on each resource type retrieved. |
-| `AP-113` | An API client MUST tolerate unknown JSON properties in responses and SHOULD ignore undocumented headers. | Feed a response with an extra property to the client; it MUST NOT fail. |
+| `AP-113` | An API client MUST tolerate unknown JSON properties in responses and SHOULD ignore undocumented headers. | Feed a response carrying an unknown JSON member and an undocumented header to the client under test; the client MUST complete without failing. Observed only by a `CP-CLI` claim. |
 | `AP-114` | When rate limiting is enforced, the response MUST be `429` with `Retry-After` and a `problem+json` body. | Enforce a low limit; assert `429`, header and body. |
 | `AP-115` | Errors MUST be returned as `application/problem+json` even when the client sends `Accept: application/json`. | Content type asserted. |
 

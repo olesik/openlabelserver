@@ -256,9 +256,10 @@ the named stock's, an inline `stock` is replaced rather than merged, and both pi
 refuse an effective document the schema rejects before anything is executed.
 `AJ-103` stays open: it asks for a valid
 StockSpec that translates into an invalid RenderSpec, and the v1.0 mapping preserves
-the constraints the schema checks. `CP-API` is claimed by that suite: `AP-113` is
-reported not-tested because it binds an API client, `AP-114` not-applicable because
-no rate limit is enforced, and `AJ-103` is the claim's recorded limitation
+the constraints the schema checks. `CP-API` is claimed by that suite: `AP-114` is
+not-applicable because no rate limit is enforced, and `AJ-103` is the claim's
+recorded limitation; `AP-113` binds an API client and belongs to `CP-CLI` under
+[RFC-0007](../rfcs/RFC-0007-ap-113-is-a-client-requirement.md)
 ([CONFORMANCE.md](../CONFORMANCE.md)).
 
 Every operation the service serves is held to the published contract

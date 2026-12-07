@@ -27,10 +27,13 @@ pass together with its reason.
 | `CP-API` | REST API server (`backend/main.py`), driven in process by `tests/conformance/api_cases.py` |
 
 `CP-RND` (renderer output and determinism), `CP-PIPE` (pipeline and physical
-output) and `CP-CLI` (API client) are **not claimed**. Their checks run where they
-can — the renderer and determinism cases are part of the same suite — but the
-profiles are not claimed until the remaining `RO-*`, `DT-*` and `PL-*`
-requirements, including the cross-environment comparison `DT-102`, are verified.
+output) and `CP-CLI` (API client) are **not claimed**. The renderer and
+determinism cases run as part of the same suite, but those profiles are not claimed
+until the remaining `RO-*`, `DT-*` and `PL-*` requirements, including the
+cross-environment comparison `DT-102`, are verified. This repository ships no API
+client, so `CP-CLI` is not claimed either: its one requirement, `AP-113`, binds a
+client's tolerance of unknown response members and undocumented headers, and the
+test client the suite drives the server with is not a product.
 
 ## Report
 
@@ -49,8 +52,8 @@ its pass, fail, not-tested and not-applicable counts. A report covers a whole
 profile, so `--json` cannot be combined with `--filter`.
 
 No requirement of a claimed profile fails. One `CP-API` requirement is
-`not-applicable`, and six requirements across the claimed profiles are `not-tested`
-— two in `CP-API` and four in the document profiles; each is listed below with the
+`not-applicable`, and five requirements across the claimed profiles are `not-tested`
+— one in `CP-API` and four in the document profiles; each is listed below with the
 reason the report carries.
 
 ## Results that are not passes
@@ -58,7 +61,6 @@ reason the report carries.
 | Requirement | Status | Reason |
 |-------------|--------|--------|
 | `AP-114` | not-applicable | API §10.1 makes rate limiting conditional ("when rate limiting is enforced"); this implementation enforces none, so the clause is not triggered. |
-| `AP-113` | not-tested | The requirement binds an API **client** to tolerate unknown response properties. A REST API server has no clause to observe, and CP-CLI owns the client obligation. |
 | `AJ-103` | not-tested | No valid StockSpec translates into an invalid RenderSpec under v1.0: §9.2.1 copies ten fields whose RenderSpec and StockSpec constraints are identical (and StockSpec's own rules are stricter), so the requirement's condition cannot occur. See the limitation below. |
 | `SS-116` | not-tested | The stock-to-RenderSpec translation is observed through `CP-API`, by `AJ-102` and `AJ-107`. |
 | `SS-117` | not-tested | The conflicting-inline-stock rule is observed through `CP-API`, by `AJ-102`. |
@@ -89,13 +91,6 @@ environments yet. Golden artifacts are byte-pinned within one environment.
   `not-tested`, and this paragraph is its justification. It becomes observable, and
   its case becomes writable, when the mapping or the constraint sets diverge — a
   change that arrives as an RFC against the specification that owns it.
-- **`AP-113`.** AP-113 is a client obligation, and ConformanceSpec §3 assigns only
-  its client clause to `CP-CLI` while `CP-API`'s `AP-*` set still contains it. The
-  suite reports it `not-tested` with that reason rather than asserting that a test
-  client tolerates an unknown property, which would say nothing about this server.
-  A ConformanceSpec clarification moving the requirement out of `CP-API` — or
-  defining the server clause it implies — is pending; until one lands, this claim
-  carries that one `not-tested` result.
 - **`AP-114` and the `429` fixture.** With no rate limiting enforced, the clause
   does not bind and the §18 fixture for a rate-limited response has nothing to
   exercise. Both are recorded here rather than implemented for a test.

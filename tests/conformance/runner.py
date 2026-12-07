@@ -64,7 +64,8 @@ PROFILE_REQUIREMENTS: dict[str, list[str]] = {
     "CP-CAL": COMMON_IDS + _ids("CS", 101, 111) + _ids("CS", 120, 122),
     "CP-CE": COMMON_IDS + _ids("CS", 112, 119),
     "CP-API": COMMON_IDS
-    + _ids("AP", 101, 115)
+    + _ids("AP", 101, 112)
+    + ["AP-114", "AP-115"]
     + _ids("AR", 101, 116)
     + _ids("AJ", 101, 108)
     + _ids("AQ", 101, 104),
@@ -81,11 +82,6 @@ NOT_TESTED_REASONS = {
     "SS-117": "conflicting inline stock needs the API pipeline",
     "SS-120": "catalog uniqueness needs the API server",
     "CS-110": "strict mode rejection is the common rule CN-104; no separate case",
-    "AP-113": (
-        "an API client obligation with no server-side clause, so a REST API server "
-        "cannot observe it; CP-CLI owns that clause and a ConformanceSpec "
-        "clarification is pending"
-    ),
     "AJ-103": (
         "no valid StockSpec translates into an invalid RenderSpec under the v1.0 "
         "mapping, so the requirement is vacuous until that mapping becomes lossy"

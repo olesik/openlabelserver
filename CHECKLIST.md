@@ -163,7 +163,7 @@ item is checked once all of it is implemented, so only the finished ones are che
 
 ## Verification
 
-- [x] `CP-API` conformance: protocol, resources, cross-specification behaviour and the RFC-0001 replay cases (`AP-*`, `AJ-*`, `AQ-*`) are claimed and published in [CONFORMANCE.md](CONFORMANCE.md), with `AP-113` and `AJ-103` reported not-tested and `AP-114` not-applicable, each with its reason
+- [x] `CP-API` conformance: protocol, resources, cross-specification behaviour and the RFC-0001 replay cases (`AP-*`, `AJ-*`, `AQ-*`) are claimed and published in [CONFORMANCE.md](CONFORMANCE.md), with `AJ-103` reported not-tested and `AP-114` not-applicable, each with its reason, and `AP-113` out of the set because it binds a client (`CP-CLI`, RFC-0007)
   - [x] Ambiguous-profile rejection asserted against the published `context` (`AJ-108`: the `422` body compared whole with `specs/api/examples/ambiguous_calibration_error.json`)
   - [x] Printer discovery asserted against the published verification (`AR-112`): a discovery fixture's queue is listed, discoverable, retrievable by its id and answered with the capabilities it publishes, and a calibration profile stored against the same queue names the id the listing published, so the profile's `printer.identifier` and the printer's `id` are equal
 
@@ -320,9 +320,9 @@ requirements of ConformanceSpec profiles `CP-RS`, `CP-ST` and `CP-CAL`, and
 requirements of those profiles are reported as not-tested rather than passing:
 `SS-116`, `SS-117` and `SS-120` need the API pipeline, and `CS-110` restates
 `CN-104`, whose case already runs. API (`CP-API`) conformance is claimed: every
-requirement the §8 routes serve is executed in process, with `AP-113` reported
-not-tested (a client obligation) and `AP-114` not-applicable (no rate limit is
-enforced), and `AJ-103` recorded as a limitation because no valid StockSpec
+requirement the §8 routes serve is executed in process, with `AP-114` not-applicable (no rate limit is
+enforced) and `AJ-103` recorded as a limitation, and `AP-113` left to `CP-CLI`
+because it binds a client because no valid StockSpec
 translates into an invalid RenderSpec under v1.0. Renderer (`CP-RND`) conformance
 remains open until the cross-environment determinism comparison `DT-102` exists.
 
