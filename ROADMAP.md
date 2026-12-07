@@ -202,7 +202,7 @@ are recorded here so they are not lost, and each names what would schedule it.
 
 ## How This Document Changes
 
-- **ROADMAP.md** — High-level direction and milestone status (this file)
+- **ROADMAP.md** — High-level direction and milestone status (this file); its conformance status row, its v1.0 milestone and its deferred table are checked against the suite by `scripts/check_claim.py`, so a profile it calls pending after the suite claimed it fails CI
 - **MILESTONES.md** — Wave definitions and subsystem ownership
 - **CHECKLIST.md** — Granular completion tracking
 - **CHANGELOG.md** — What shipped in each release

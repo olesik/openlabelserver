@@ -252,9 +252,16 @@ sentence, its results table and its counts, and compares them with the §3 profi
 table, `PROFILE_REQUIREMENTS`, both reason tables, and the report the run wrote
 when `--report` names it. A profile that leaves the runner or the table, a result
 row that loses its requirement or gains one, a status that contradicts the reason
-table, and a count that no longer matches all fail `scripts/test.sh`. Without it
-the prose is the one place the claim can go stale, which is how `ROADMAP.md` kept
-claiming `CP-API` after the suite had stopped claiming it.
+table, and a count that no longer matches all fail `scripts/test.sh`.
+
+[ROADMAP.md](../../ROADMAP.md) is checked the same way, because it restates the
+claim in three places: the conformance status row, the v1.0 milestone and the
+items the Tech Debt table defers. The status row's claimed profiles must be the
+runner's, its count word must match, and no profile it calls unclaimed or defers
+may be one the suite claims; a checked milestone that names a profile the runner
+does not claim, or a requirement the reason tables record as unobservable, fails
+too. Without this the roadmap is the one place the claim can go stale, which is
+how it kept claiming `CP-API` after the suite had stopped claiming it.
 
 `mutations.py` keeps the cases honest. It applies six named renderer breakages —
 a group's matrix, its opacity and its visibility ignored, a creation timestamp
