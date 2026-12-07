@@ -1,9 +1,10 @@
 # RFC-0007: `AP-113` Is an API Client Requirement
 
-- **Status:** Draft
+- **Status:** Accepted
 - **Author(s):** OpenLabelServer maintainers
 - **Created:** 2026-12-06
 - **Updated:** 2026-12-06
+- **Accepted:** 2026-12-06
 - **Specification:** ConformanceSpec v1.0
 
 ## Summary
@@ -14,6 +15,9 @@ puts every `AP-*` requirement in `CP-API`, whose implementation class is "REST A
 server". This RFC moves `AP-113` into `CP-CLI`'s requirement set and leaves its ID
 and text unchanged. `CP-API` becomes the protocol, resource, cross-specification
 and RFC-0001 requirements it is actually about.
+
+Accepted on 2026-12-06; the profile table, Section 10.1, the suite's `CP-API` set
+and the published claim changed in the same change.
 
 ## Motivation
 
@@ -188,11 +192,10 @@ ID is reused.
 
 ## Unresolved questions
 
-- **Versioning.** Should the amendment stay inside ConformanceSpec v1.0, as
-  RFC-0001 and RFC-0004 did, or should a change to what a claim covers raise the
-  specification to 1.1? The proposal takes the first route because nothing is
-  tagged yet; once v1.0 is released, the same change is a minor revision and the
-  report's `conformance` value moves with it.
+- **Versioning (resolved on acceptance).** The amendment stays inside
+  ConformanceSpec v1.0, as RFC-0001 and RFC-0004 did, because nothing is tagged
+  yet. Once v1.0 is released, a change to what a claim covers is a minor revision
+  and the report's `conformance` value moves with it.
 - **Does `CP-CLI` also include the common rules?** Every other profile lists
   `CN-*`; `CP-CLI` lists `AP-113` alone. The common rules are about validating
   domain documents, which an API client does not do, so this RFC leaves the
