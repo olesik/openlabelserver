@@ -146,8 +146,9 @@ The conformance suite reads rendered symbols back from their pixels: a QR symbol
 with [qr_reader.py](../tests/conformance/qr_reader.py) (`RO-108`), and every
 barcode symbology with [barcode_reader.py](../tests/conformance/barcode_reader.py)
 (`RO-107`). It also compares what the two writers paint: one document carrying a
-barcode, a QR code, a PNG, a JPEG and SVG artwork is rasterized from both
-artifacts at 300 dpi and required to be pixel-identical (`RO-114`), and the job
+barcode, a stacked `pdf417`, a QR code, a PNG, a JPEG, SVG artwork and text set
+in a registered face is rasterized from both artifacts at 300 dpi and required
+to be pixel-identical (`RO-114`), and the job
 that compares two platforms' rasters also requires their artifacts to be
 byte-identical.
 
