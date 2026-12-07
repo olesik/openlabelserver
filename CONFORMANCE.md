@@ -27,11 +27,13 @@ pass together with its reason.
 | `CP-RND` | Renderer output and determinism (`renderer/`), driven by `tests/conformance/renderer_cases.py` |
 | `CP-API` | REST API server (`backend/main.py`), driven in process by `tests/conformance/api_cases.py` |
 
-`CP-PIPE` (pipeline and physical output) and `CP-CLI` (API client) are **not
+`CP-PIPE` (pipeline and physical output), `CP-CLI` (API client) and `CP-PERF`
+(the optional performance profile) are **not
 claimed**. `CP-PIPE` needs a printer for `PH-*`, and nothing here claims paper.
 This repository ships no API client, so `CP-CLI` is not claimed either: its one requirement, `AP-113`, binds a
 client's tolerance of unknown response members and undocumented headers, and the
-test client the suite drives the server with is not a product.
+test client the suite drives the server with is not a product. `CP-PERF` has no
+`PF-*` measurement harness.
 
 ## Report
 
@@ -54,10 +56,17 @@ claimed profile with neither a case nor a recorded reason, a case naming a check
 that does not exist, a reason that has outlived its case, and a reason outside
 every claimed profile each fail the run instead of reaching the report.
 
-No requirement of a claimed profile fails. One `CP-API` requirement is
-`not-applicable`, and five requirements across the claimed profiles are `not-tested`
-— one in `CP-API` and four in the document profiles; each is listed below with the
-reason the report carries.
+No requirement of a claimed profile fails: one requirement is `not-applicable`
+and five are `not-tested`, each listed below with the reason the report carries.
+
+This file is checked, not only read. `scripts/check_claim.py` compares the claimed
+table and the "not claimed" sentence with the profile table of ConformanceSpec §3
+and with `PROFILE_REQUIREMENTS`, the results table and the counts with
+`NOT_TESTED_REASONS` and `NOT_APPLICABLE_REASONS`, and — when `--report` names
+the report the suite wrote — the profiles, counts and non-pass results with that
+report. A profile, a requirement, a status or a count that drifts from the suite
+fails `scripts/test.sh` and with it the **Specification Tests** workflow, which
+runs it against the artifact it publishes.
 
 ## Results that are not passes
 

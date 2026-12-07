@@ -59,6 +59,14 @@ else
   python3 tests/conformance/runner.py
 fi
 
+echo "==> Checking the published claim against the runner and the report"
+python3 -m pytest -q tests/test_claim_docs.py
+if [ -n "${CONFORMANCE_REPORT:-}" ]; then
+  python3 scripts/check_claim.py --report "${CONFORMANCE_REPORT}"
+else
+  python3 scripts/check_claim.py
+fi
+
 echo "==> Checking that the conformance cases catch a broken renderer"
 python3 tests/conformance/mutations.py
 python3 -m pytest -q tests/test_conformance_mutations.py
