@@ -64,9 +64,12 @@ table and the "not claimed" sentence with the profile table of ConformanceSpec �
 and with `PROFILE_REQUIREMENTS`, the results table and the counts with
 `NOT_TESTED_REASONS` and `NOT_APPLICABLE_REASONS`, and — when `--report` names
 the report the suite wrote — the profiles, counts and non-pass results with that
-report. A profile, a requirement, a status or a count that drifts from the suite
-fails `scripts/test.sh` and with it the **Specification Tests** workflow, which
-runs it against the artifact it publishes.
+report. It reads [ROADMAP.md](ROADMAP.md) too: the conformance status row, the
+v1.0 milestone and the deferred table must name the profiles the runner claims,
+and a checked milestone may not name a requirement the reason tables record as
+unobservable. A profile, a requirement, a status or a count that drifts from the
+suite fails `scripts/test.sh` and with it the **Specification Tests** workflow,
+which runs it against the artifact it publishes.
 
 ## Results that are not passes
 

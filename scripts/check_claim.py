@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Check the published claim in CONFORMANCE.md against the suite that backs it.
+"""Check the published claim in CONFORMANCE.md and ROADMAP.md against the suite.
 
 The claim is prose, and prose drifts: a profile can leave the claimed table, a
-requirement can lose its case, a count can stop matching the report. This gate
-reads the claimed-profile table, the "not claimed" sentence, the results table
-and the counts from CONFORMANCE.md and compares them with
+requirement can lose its case, a count can stop matching the report, and a
+roadmap row can keep calling claimed work pending. This gate reads the
+claimed-profile table, the "not claimed" sentence, the results table and the
+counts from CONFORMANCE.md, and ROADMAP.md's conformance status row, its
+milestone claims and its deferred table, and compares them with
 
 - the profiles ConformanceSpec §3 defines,
 - `PROFILE_REQUIREMENTS` in tests/conformance/runner.py,
@@ -27,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SPECIFICATION = ROOT / "specs" / "conformance" / "specification.md"
 CLAIM = ROOT / "CONFORMANCE.md"
+ROADMAP = ROOT / "ROADMAP.md"
 sys.path.insert(0, str(ROOT / "tests" / "conformance"))
 
 import runner  # noqa: E402
@@ -52,6 +55,13 @@ RESULT_ROW = re.compile(
 )
 COUNTS = re.compile(r"(\w+) requirement is `not-applicable` and (\w+) are `not-tested`")
 PROFILE_ID = re.compile(r"`(CP-[A-Z]+)`")
+REQUIREMENT_ID = re.compile(r"`([A-Z]{2}-\d{3})`")
+STATUS_ROW = re.compile(r"^\|\s*Conformance suite\s*\|\s*(.*?)\s*\|\s*$", re.MULTILINE)
+MILESTONE_ITEM = re.compile(r"^- \[([ xX])\]\s+(.*)$")
+DEFERRED_ROW = re.compile(
+    r"^\|(?!\s*Item\s*\|)(?!\s*-+\s*\|)\s*([^|]+?)\s*\|", re.MULTILINE
+)
+DEFERRED_HEADING = "## Tech Debt and Follow-Up Work"
 
 
 def _section(text: str, heading: str, end: str) -> str:
@@ -106,6 +116,55 @@ def result_rows(text: str) -> dict[str, tuple[str, str]]:
     return rows
 
 
+def roadmap_status(text: str) -> tuple[list[str], list[str], str]:
+    """The claimed profiles, the unclaimed ones and the count word ROADMAP states.
+
+    ROADMAP's status table states the profiles the suite claims before it links
+    the claim and the ones it does not after it, so the two halves are read
+    apart: a profile that moves from the first half to the second is exactly the
+    stale "pending" prose this gate exists to catch.
+    """
+
+    match = STATUS_ROW.search(text)
+    if match is None:
+        return [], [], ""
+    cell = match.group(1)
+    before, _, after = cell.partition("see [CONFORMANCE.md]")
+    count = re.match(r"(\w+)\s+profiles?\b", cell)
+    word = count.group(1) if count else ""
+    return PROFILE_ID.findall(before), PROFILE_ID.findall(after), word
+
+
+def roadmap_milestones(text: str) -> list[tuple[bool, str]]:
+    """Every milestone checkbox as `(checked, its text with wrapped lines joined)`.
+
+    A milestone wraps across lines in the Markdown source, and the profile ids a
+    claim states are on the later ones, so the continuation lines are joined
+    before the ids are read.
+    """
+
+    items: list[tuple[bool, str]] = []
+    joining = False
+    for line in text.splitlines():
+        match = MILESTONE_ITEM.match(line)
+        if match:
+            items.append((match.group(1).lower() == "x", match.group(2).strip()))
+            joining = True
+        elif joining and line.strip() and line[:1].isspace():
+            checked, body = items[-1]
+            items[-1] = (checked, f"{body} {line.strip()}")
+        else:
+            joining = False
+    return items
+
+
+def roadmap_deferred_items(text: str) -> list[str]:
+    """The Item cell of every row in ROADMAP's Tech Debt and Follow-Up Work table."""
+
+    section = _section(text, DEFERRED_HEADING, "## How This Document Changes")
+    return [item.strip() for item in DEFERRED_ROW.findall(section)]
+
+
 def expected_non_passes(
     profiles: dict[str, list[str]],
     not_tested: dict[str, str],
@@ -123,15 +182,89 @@ def expected_non_passes(
     return expected
 
 
+def check_roadmap(
+    text: str,
+    defined: list[str],
+    listed: list[str],
+    not_tested: dict[str, str],
+    not_applicable: dict[str, str],
+) -> list[str]:
+    """Every way ROADMAP.md's conformance prose disagrees with the suite.
+
+    ROADMAP restates the claim three times — a status row, the v1.0 milestone and
+    the items it defers — and each restatement can outlive the suite, the way the
+    "`CP-API` pending" row did. A profile called unclaimed or deferred after the
+    runner claimed it, a claimed list that has lost one, a count word that no
+    longer matches and a checked milestone for a requirement the suite records as
+    unobservable all fail here rather than being left to a reader to notice.
+    """
+
+    problems: list[str] = []
+    claimed, unclaimed, count = roadmap_status(text)
+    if not claimed and not unclaimed:
+        problems.append("ROADMAP.md's status table has no conformance row")
+    elif claimed != listed:
+        problems.append(
+            f"ROADMAP.md's status row names {claimed} as claimed and the runner claims "
+            f"{listed}"
+        )
+    if count and NUMBER_WORDS.get(count.lower()) != len(listed):
+        problems.append(
+            f"ROADMAP.md says {count} profiles are claimed and the runner claims {len(listed)}"
+        )
+    for profile in unclaimed:
+        if profile in listed:
+            problems.append(f"ROADMAP.md says {profile} is unclaimed and the suite claims it")
+        elif profile not in defined:
+            problems.append(f"ROADMAP.md names {profile}, which section 3 does not define")
+
+    recorded = {
+        **{requirement: "not-tested" for requirement in not_tested},
+        **{requirement: "not-applicable" for requirement in not_applicable},
+    }
+    for checked, line in roadmap_milestones(text):
+        named = PROFILE_ID.findall(line)
+        if "claimed" in line and set(named) != set(listed):
+            problems.append(
+                f"ROADMAP.md's milestone says {sorted(named)} are claimed and the runner "
+                f"claims {sorted(listed)}"
+            )
+        if not checked:
+            continue
+        for profile in named:
+            if profile not in listed:
+                problems.append(f"ROADMAP.md marks {profile} done and the suite does not claim it")
+        for requirement in REQUIREMENT_ID.findall(line):
+            if requirement in recorded:
+                problems.append(
+                    f"ROADMAP.md marks {requirement} done and the suite records it "
+                    f"{recorded[requirement]}"
+                )
+
+    if DEFERRED_HEADING not in text:
+        problems.append("ROADMAP.md has no Tech Debt and Follow-Up Work section")
+    for item in roadmap_deferred_items(text):
+        for profile in PROFILE_ID.findall(item):
+            if profile in listed:
+                problems.append(f"ROADMAP.md defers {profile}, which the suite claims")
+            elif profile not in defined:
+                problems.append(
+                    f"ROADMAP.md defers {profile}, which section 3 does not define"
+                )
+    return problems
+
+
 def check_claim(
     claim_text: str,
     spec_text: str,
     profiles: dict[str, list[str]],
     not_tested: dict[str, str],
     not_applicable: dict[str, str],
+    *,
     report: dict | None = None,
+    roadmap_text: str,
 ) -> list[str]:
-    """Every way CONFORMANCE.md and the suite that backs it disagree."""
+    """Every way CONFORMANCE.md, ROADMAP.md and the suite that backs them disagree."""
 
     problems: list[str] = []
     defined = specification_profiles(spec_text)
@@ -156,6 +289,8 @@ def check_claim(
             f"the unclaimed sentence names {stated_unclaimed} and section 3 leaves "
             f"{missing_from_claim} unclaimed"
         )
+
+    problems += check_roadmap(roadmap_text, defined, listed, not_tested, not_applicable)
 
     expected = expected_non_passes(profiles, not_tested, not_applicable)
     rows = result_rows(claim_text)
@@ -239,13 +374,15 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         report = json.loads(path.read_text(encoding="utf-8"))
 
+    roadmap_text = ROADMAP.read_text(encoding="utf-8")
     problems = check_claim(
         claim_text,
         spec_text,
         runner.PROFILE_REQUIREMENTS,
         runner.NOT_TESTED_REASONS,
         runner.NOT_APPLICABLE_REASONS,
-        report,
+        report=report,
+        roadmap_text=roadmap_text,
     )
     if problems:
         for problem in problems:
@@ -254,7 +391,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     source = "the report and the runner" if report is not None else "the runner"
-    print(f"the claim agrees with {source}: {len(runner.PROFILE_REQUIREMENTS)} profiles")
+    print(
+        f"the claim and the roadmap agree with {source}: "
+        f"{len(runner.PROFILE_REQUIREMENTS)} profiles"
+    )
     return 0
 
 

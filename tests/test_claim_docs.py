@@ -1,4 +1,4 @@
-"""Tests for scripts/check_claim.py, the gate that keeps CONFORMANCE.md honest.
+"""Tests for scripts/check_claim.py, the gate that keeps the published claim honest.
 
 Each test states the drift the gate must catch, so a future edit that makes the
 gate silently agree with a wrong document fails here rather than shipping.
@@ -21,11 +21,20 @@ PROFILE_REQUIREMENTS = runner.PROFILE_REQUIREMENTS
 
 CLAIM = check_claim.CLAIM.read_text(encoding="utf-8")
 SPEC = check_claim.SPECIFICATION.read_text(encoding="utf-8")
+ROADMAP = check_claim.ROADMAP.read_text(encoding="utf-8")
 
 
-def check(text: str = CLAIM, report: dict | None = None) -> list[str]:
+def check(
+    text: str = CLAIM, report: dict | None = None, roadmap: str = ROADMAP
+) -> list[str]:
     return check_claim.check_claim(
-        text, SPEC, PROFILE_REQUIREMENTS, NOT_TESTED_REASONS, NOT_APPLICABLE_REASONS, report
+        text,
+        SPEC,
+        PROFILE_REQUIREMENTS,
+        NOT_TESTED_REASONS,
+        NOT_APPLICABLE_REASONS,
+        report=report,
+        roadmap_text=roadmap,
     )
 
 
@@ -135,3 +144,55 @@ def test_a_report_with_a_failure_contradicts_the_claim() -> None:
     report = expected_report()
     report["summary"]["failed"] = 1
     assert "failed requirement" in " ".join(check(report=report))
+
+
+def test_a_roadmap_that_calls_a_claimed_profile_pending_is_caught() -> None:
+    broken = ROADMAP.replace(
+        "`CP-PIPE` needs a printer and `CP-CLI` needs a client",
+        "`CP-API`, `CP-PIPE` and `CP-CLI` are still pending",
+    )
+    problems = " ".join(check(roadmap=broken))
+    assert "CP-API" in problems and "unclaimed" in problems
+
+
+def test_a_roadmap_status_row_that_lost_a_profile_is_caught() -> None:
+    broken = ROADMAP.replace("`CP-RND` and `CP-API`; see", "`CP-RND`; see")
+    assert "status row" in " ".join(check(roadmap=broken))
+
+
+def test_a_roadmap_profile_count_that_no_longer_matches_is_caught() -> None:
+    broken = ROADMAP.replace(
+        "Six profiles executed and claimed", "Five profiles executed and claimed"
+    )
+    assert "Five" in " ".join(check(roadmap=broken))
+
+
+def test_a_roadmap_milestone_claiming_another_profile_is_caught() -> None:
+    broken = ROADMAP.replace(
+        "`CP-RND` and `CP-API` claimed in",
+        "`CP-RND`, `CP-API` and `CP-CLI` claimed in",
+    )
+    assert "milestone" in " ".join(check(roadmap=broken))
+
+
+def test_a_roadmap_milestone_marking_an_unobservable_requirement_done_is_caught() -> None:
+    broken = ROADMAP.replace(
+        "- [ ] Physical print conformance tests (registration, scaling)",
+        "- [x] Rate limiting (`AP-114`)",
+    )
+    problems = " ".join(check(roadmap=broken))
+    assert "AP-114" in problems and "not-applicable" in problems
+
+
+def test_a_roadmap_deferred_row_naming_a_claimed_profile_is_caught() -> None:
+    broken = ROADMAP.replace(
+        "| Parallel case runner |",
+        "| `CP-API` conformance | It is still pending | never |\n| Parallel case runner |",
+    )
+    problems = " ".join(check(roadmap=broken))
+    assert "CP-API" in problems and "defers" in problems
+
+
+def test_a_roadmap_without_a_deferred_table_is_caught() -> None:
+    broken = ROADMAP.replace("## Tech Debt and Follow-Up Work", "## Follow-Up Work")
+    assert "Tech Debt" in " ".join(check(roadmap=broken))
