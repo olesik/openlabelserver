@@ -1958,6 +1958,8 @@ CROSS_FORMAT_BOXES = {
     "jpeg": (4.0, 24.0, 40.0, 40.0),
     "png": (4.0, 44.0, 14.0, 54.0),
     "svg": (46.0, 26.0, 74.0, 40.0),
+    "pdf417": (46.0, 44.0, 74.0, 56.0),
+    "text": (18.0, 44.0, 38.0, 52.0),
 }
 
 
@@ -2003,14 +2005,21 @@ def raster_difference(
 
 
 def _cross_format_document() -> dict[str, Any]:
-    """One 80 x 60 mm page drawing all four object kinds the request names.
+    """One 80 x 60 mm page drawing every object kind the two backends share.
 
-    A `code128` with its caption, a 20 mm `qrcode`, a JPEG and an indexed PNG
-    `image`, and SVG artwork: between them they reach the bar rectangles, the
-    QR module runs, both image encodings (a DCT stream in PDF and PostScript, a
-    predictor image in PDF against unfiltered samples in PostScript) and the SVG
-    path operations, which are what the two backends write differently.
+    A `code128` with its caption, a `pdf417` stacked across its rows, a 20 mm
+    `qrcode`, a JPEG and an indexed PNG `image`, SVG artwork and a run set in a
+    registered face: between them they reach the bar rectangles, the stacked
+    symbol's framed rows, the QR module runs, both image encodings (a DCT stream
+    in PDF and PostScript, a predictor image in PDF against unfiltered samples in
+    PostScript), the SVG path operations, and the whole-program Type 42 font of a
+    registered face against the glyph subset PDF embeds, which are what the two
+    backends write differently.
     """
+
+    font = "data:font/ttf;base64," + base64.b64encode(
+        (FIXTURES / "fonts" / "probe.ttf").read_bytes()
+    ).decode("ascii")
 
     assets = [
         {
@@ -2034,6 +2043,12 @@ def _cross_format_document() -> dict[str, Any]:
         "id": "cross_format_probe",
         "name": "Cross-Format Probe",
         "page": {"width": 80.0, "height": 60.0},
+        "fonts": [
+            {
+                "family": "Probe Sans",
+                "variants": [{"style": "normal", "weight": "normal", "source": font}],
+            }
+        ],
         "assets": assets,
         "layers": [
             _layer(
@@ -2057,6 +2072,26 @@ def _cross_format_document() -> dict[str, Any]:
                         "content": "https://example.com/label/42",
                         "size": 20.0,
                         "error_correction": "M",
+                    },
+                    {
+                        "id": "stacked",
+                        "type": "barcode",
+                        "x": 46.0,
+                        "y": 44.0,
+                        "content": "OPENLABEL-PDF417",
+                        "symbology": "pdf417",
+                        "width": 28.0,
+                        "height": 12.0,
+                        "draw_text": False,
+                    },
+                    {
+                        "id": "typeset",
+                        "type": "text",
+                        "x": 18.0,
+                        "y": 44.0,
+                        "content": "AB",
+                        "font_family": "Probe Sans",
+                        "font_size": 10.0,
                     },
                     {
                         "id": "photo",

@@ -83,12 +83,16 @@ XObject or `image` operator. `RO-113` draws two assets outside the profile, one
 with a `text` element and one with a gradient reference, and requires each to be
 reported by name with no artifact produced.
 
-`RO-114` renders one 80 x 60 mm document carrying all four object kinds the two
-backends write differently — a `code128` with its caption, a 20 mm `qrcode`, a
-JPEG and an indexed PNG, and SVG artwork — to both formats, rasterizes both with
-one interpreter at 300 dpi and requires pixel-identical output; each object's
-declared box must also carry ink, so an artifact that paints nothing on both
-sides cannot agree with itself into a pass. Ghostscript previously compared the
+`RO-114` renders one 80 x 60 mm document carrying every object kind the two
+backends write differently — a `code128` with its caption, a `pdf417` stacked
+across its rows, a 20 mm `qrcode`, a JPEG and an indexed PNG, SVG artwork, and a
+run set in a registered face — to both formats, rasterizes both with one
+interpreter at 300 dpi and requires pixel-identical output. The run reaches the
+Type 42 font PostScript embeds whole against the subset PDF embeds, and the
+stacked symbol reaches the framed rows a single row of bars would not; both lie
+outside the picture boxes, so the cross-platform job compares them by value.
+Each object's declared box must also carry ink, so an artifact that paints
+nothing on both sides cannot agree with itself into a pass. Ghostscript previously compared the
 two backends only for the three golden documents, and only their painted
 extents at that.
 
@@ -108,7 +112,7 @@ manifest, and it requires each manifest to describe its own artifact and the two
 platforms to have written the same bytes, because that byte identity is what
 leaves the interpreter's picture decoding as the only difference left to
 explain. Every pixel outside a picture's box must match, allowing only the few a
-build may round differently, so a moved bar, module or SVG subpath fails. A
+build may round differently, so a moved bar, module, glyph or SVG subpath fails. A
 picture's box is compared by the ink it carries instead: a picture's decoded and
 resampled pixels are the interpreter's, and the Linux and Windows builds of one
 version differed in 68,940 pixels inside the JPEG and at the indexed PNG's edges
