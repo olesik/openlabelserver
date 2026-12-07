@@ -460,6 +460,7 @@ These three cases are required by [RFC-0001](../../rfcs/RFC-0001-api-validation-
 | `RO-111` | Golden artifacts MUST be published with a SHA-256 digest of the exact expected bytes. | Digest comparison (Section 12). |
 | `RO-112` | Content MUST NOT be drawn outside the active boundary (page or label), including stroke width. | High-resolution raster inspection of a full-bleed fixture. |
 | `RO-113` | A construct outside the RenderSpec Section 7.2.1 SVG profile MUST be reported with the element or property named, and MUST NOT be rasterized, approximated or dropped. | SVG fixture carrying a `text` element and one carrying a paint-server reference; each is reported by name and produces no artifact, while the profile fixture renders. |
+| `RO-114` | The PDF and PostScript artifacts of one document MUST paint the same content. | One document carrying a linear barcode, a QR code, a PNG, a JPEG and SVG artwork is rendered to both formats, rasterized with one interpreter at `300` dpi and compared pixel for pixel; each object's declared box must also carry ink. |
 
 ---
 

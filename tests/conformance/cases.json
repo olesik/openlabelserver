@@ -1017,6 +1017,11 @@
       "check": "renderspec_active_boundary_clips"
     },
     {
+      "requirement": "RO-114",
+      "description": "the PDF and PostScript artifacts of one mixed document rasterize to identical pixels",
+      "check": "renderspec_cross_format_rasters"
+    },
+    {
       "requirement": "DT-101",
       "description": "two renders of one document are byte-identical",
       "check": "renderspec_output_is_repeatable"

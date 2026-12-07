@@ -199,6 +199,7 @@ than rasterized or approximated.
 - [x] QR Code (Model 2, byte mode, versions 1-40)
 - [x] Barcode decode verification (`RO-107`; the suite rasterizes every symbology and reads it back with `tests/conformance/barcode_reader.py`)
 - [x] QR decode verification (`RO-108`; the suite rasterizes the symbol and reads it back with `tests/conformance/qr_reader.py`)
+- [x] Cross-format raster equivalence (`RO-114`; one document carrying a barcode, a QR code, PNG, JPEG and SVG artwork is rasterized from both the PDF and the PostScript artifact at 300 dpi and compared pixel for pixel)
 
 ## Outputs
 
