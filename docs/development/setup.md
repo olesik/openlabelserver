@@ -37,7 +37,9 @@ cp .venv/Scripts/python.exe .venv/Scripts/python3.exe
 ## 2. Ghostscript
 
 The suite renders the published PostScript goldens with Ghostscript and requires
-the result to paint where the PDF of the same document paints (`RO-111`). It
+the result to paint where the PDF of the same document paints (`RO-111`), and it
+rasterizes both formats of one mixed document to compare them pixel for pixel
+(`RO-114`). It
 looks for `OPENLABEL_GS`, then `gs`, `gswin64c` and `gswin32c` on `PATH`, and
 a missing interpreter fails the case instead of skipping it.
 

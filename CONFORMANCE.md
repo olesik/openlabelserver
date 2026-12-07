@@ -84,7 +84,9 @@ runs it against the artifact it publishes.
 The report names the operating system, architecture, Python runtime, suite commit
 and zlib build of every run, because a digest that differs between environments
 cannot be explained without them. The **Specification Tests** workflow runs the
-suite on Linux and a determinism job on Windows.
+whole suite on Linux and a determinism job on Windows; that job runs `RO-111`,
+`RO-114` and every `DT-*` case, so the published goldens and the cross-format
+raster comparison are both observed on the two platforms.
 
 `DT-102` — byte-identical output across operating systems or architectures — is
 verified against the published artifacts under `tests/regression/`, which are the
