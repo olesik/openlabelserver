@@ -845,7 +845,13 @@ def idempotency_key_replays_the_original_upload() -> tuple[bool, str]:
         headers=headers,
     )
     listing = _json_body(client.get(ASSET_COLLECTION))
+    # Section 18's negative control: without a key the same bytes are a second
+    # asset, so replay is key-driven rather than content deduplication.
+    unkeyed = client.post(
+        ASSET_COLLECTION, files={"file": ("conformance.png", png, "image/png")}
+    )
     original, replay = _json_body(first), _json_body(repeated)
+    second = _json_body(unkeyed)
     checks = {
         "the first upload answers 201": first.status_code == 201,
         "the repeated key answers 201": repeated.status_code == 201,
@@ -856,6 +862,12 @@ def idempotency_key_replays_the_original_upload() -> tuple[bool, str]:
             replay.get("url") == original.get("url")
         ),
         "the key stored one asset": listing.get("pagination", {}).get("total_items") == 1,
+        "the unkeyed upload answers 201": unkeyed.status_code == 201,
+        "the unkeyed upload is a second asset": second.get("id") != original.get("id"),
+        "without a key the catalog holds two assets": (
+            _json_body(client.get(ASSET_COLLECTION)).get("pagination", {}).get("total_items")
+            == 2
+        ),
         "another body under the key is a 409": changed.status_code == 409,
         "the conflict is a problem document": changed.headers.get(
             "content-type", ""
@@ -869,7 +881,8 @@ def idempotency_key_replays_the_original_upload() -> tuple[bool, str]:
         return False, "failed: " + ", ".join(broken)
     return True, (
         "a repeated Idempotency-Key replayed the original 201 with the same ast_ id and "
-        "url and left one asset, and other bytes under that key answered 409 conflict"
+        "url and left one asset, the same bytes without a key stored a second asset, "
+        "and other bytes under that key answered 409 conflict"
     )
 
 

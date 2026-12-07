@@ -70,6 +70,57 @@ def test_rejects_non_finite_geometry_with_its_path() -> None:
     assert "finite" in str(info.value)
 
 
+def test_rejects_duplicate_layer_ids_with_their_path() -> None:
+    with pytest.raises(renderspec.RenderSpecError) as info:
+        renderspec.load(FIXTURES / "invalid" / "duplicate_layer_id.json")
+    assert _paths(info.value) == ["layers.1.id"]
+    assert "duplicate layer id" in str(info.value)
+
+
+def test_rejects_duplicate_object_ids_within_a_layer() -> None:
+    with pytest.raises(renderspec.RenderSpecError) as info:
+        renderspec.load(FIXTURES / "invalid" / "duplicate_object_id.json")
+    assert _paths(info.value) == ["layers.0.objects.2.id"]
+
+
+def test_object_ids_are_unique_across_a_group_not_only_its_siblings() -> None:
+    document = _minimal()
+    document["layers"][0]["objects"] = [
+        {"id": "badge", "type": "text", "x": 1.0, "y": 1.0, "content": "one"},
+        {
+            "id": "frame",
+            "type": "group",
+            "x": 0.0,
+            "y": 0.0,
+            "objects": [
+                {"id": "badge", "type": "text", "x": 2.0, "y": 2.0, "content": "two"}
+            ],
+        },
+    ]
+
+    with pytest.raises(renderspec.RenderSpecError) as info:
+        renderspec.parse(document)
+    assert _paths(info.value) == ["layers.0.objects.1.objects.0.id"]
+
+
+def test_accepts_one_object_id_repeated_across_layers() -> None:
+    document = _minimal()
+    document["layers"] = [
+        {
+            "id": "top",
+            "name": "Top",
+            "objects": [{"id": "line-1", "type": "text", "x": 1.0, "y": 1.0, "content": "a"}],
+        },
+        {
+            "id": "bottom",
+            "name": "Bottom",
+            "objects": [{"id": "line-1", "type": "text", "x": 1.0, "y": 9.0, "content": "b"}],
+        },
+    ]
+
+    assert renderspec.parse(document)["layers"][1]["objects"][0]["id"] == "line-1"
+
+
 def test_rejects_a_document_that_is_not_an_object() -> None:
     with pytest.raises(renderspec.RenderSpecError) as info:
         renderspec.parse([_minimal()])
