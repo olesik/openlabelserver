@@ -88,6 +88,15 @@ whole suite on Linux and a determinism job on Windows; that job runs `RO-111`,
 `RO-114` and every `DT-*` case, so the published goldens and the cross-format
 raster comparison are both observed on the two platforms.
 
+`RO-114` also crosses the platform boundary. Each job exports the two rasters its
+Ghostscript drew with a SHA-256 of their pixels, uploads them as
+`conformance-rasters-linux` and `conformance-rasters-windows`, and the
+**Cross-Platform Rasters** job, which needs both, recomputes each digest from the
+uploaded PNG, requires it to describe the file it names, and requires the two
+platforms' rasters to agree. A digest that differed in thousands of pixels — a
+moved bar, module or picture row — fails the run; the gate tolerates only the
+few pixels two interpreter builds may round differently.
+
 `DT-102` — byte-identical output across operating systems or architectures — is
 verified against the published artifacts under `tests/regression/`, which are the
 bytes one reference environment produced. The suite runs on `ubuntu-latest`

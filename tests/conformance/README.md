@@ -92,6 +92,17 @@ sides cannot agree with itself into a pass. Ghostscript previously compared the
 two backends only for the three golden documents, and only their painted
 extents at that.
 
+The case runs on one platform, so it cannot see another platform's pixels.
+[export_cross_format_rasters.py](../../scripts/export_cross_format_rasters.py)
+re-renders the same document and writes the two PNGs with a `digests.json`
+holding the SHA-256 of each one's pixels and the interpreter that drew it; each
+CI job uploads that directory. The **Cross-Platform Rasters** job downloads both
+and [compare_cross_format_rasters.py](../../scripts/compare_cross_format_rasters.py)
+recomputes each digest from the uploaded PNG — a digest that does not describe
+its file fails — and requires the Linux and Windows rasters to agree, allowing
+only the few pixels two Ghostscript builds may round differently. A moved bar,
+module or picture row differs in thousands of pixels and fails.
+
 `RT-118` renders a 40 x 12 mm `code128` and an `ean8` with their caption defaults
 and reads the plan's single text run: its content, 2.1167 mm em size, em-box top
 at `y + 12.5` mm and centre line at `x + 20` mm must match the section, and
