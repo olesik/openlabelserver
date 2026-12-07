@@ -63,6 +63,12 @@ PROFILE_REQUIREMENTS: dict[str, list[str]] = {
     "CP-ST": COMMON_IDS + _ids("SS", 101, 120),
     "CP-CAL": COMMON_IDS + _ids("CS", 101, 111) + _ids("CS", 120, 122),
     "CP-CE": COMMON_IDS + _ids("CS", 112, 119),
+    "CP-RND": COMMON_IDS
+    + _ids("RS", 101, 119)
+    + _ids("RT", 101, 118)
+    + _ids("RB", 101, 104)
+    + _ids("RO", 101, 113)
+    + _ids("DT", 101, 109),
     "CP-API": COMMON_IDS
     + _ids("AP", 101, 112)
     + ["AP-114", "AP-115"]

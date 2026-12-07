@@ -997,6 +997,21 @@
       "check": "renderspec_output_is_repeatable"
     },
     {
+      "requirement": "DT-102",
+      "description": "a second operating system renders the published documents to the same digests: CI compares Linux and Windows against one manifest, and each run names the platform it compared",
+      "check": "renderspec_output_matches_published_digests"
+    },
+    {
+      "requirement": "DT-108",
+      "description": "identical calibration input produces identical calibrated coordinates across implementations, within 1e-6 mm",
+      "check": "calibration_independent_engine_agreement"
+    },
+    {
+      "requirement": "DT-109",
+      "description": "layers and objects paint in the order the document declares, and two renders are byte-identical",
+      "check": "renderspec_output_ordering_is_stable"
+    },
+    {
       "requirement": "DT-107",
       "description": "ten concurrent renders of one document are byte-identical",
       "check": "renderspec_output_is_concurrency_safe"
