@@ -267,13 +267,14 @@ does not claim, or a requirement the reason tables record as unobservable, fails
 too. Without this the roadmap is the one place the claim can go stale, which is
 how it kept claiming `CP-API` after the suite had stopped claiming it.
 
-`mutations.py` keeps the cases honest. It applies six named renderer breakages —
-a group's matrix, its opacity and its visibility ignored, a creation timestamp
-written into the PDF, one font subset cached across documents, and the
-PostScript writer leaving out the first bar it paints, which `RO-114` catches
-because only that backend's symbol is then incomplete — and requires the case
-that owns each property to pass unbroken, then fail with a detail that names the
-breakage. `scripts/test.sh` runs it, so a case that stops being able to
+`mutations.py` keeps the cases honest. It applies eight named renderer breakages
+— a group's matrix, its opacity and its visibility ignored, a creation timestamp
+written into the PDF, one font subset cached across documents, the PostScript
+writer leaving out the first bar it paints, its Type 42 font pointing a glyph at
+`.notdef`, and its `pdf417` losing one stacked row, all three of which `RO-114`
+catches because only that backend's page is then incomplete — and requires the
+case that owns each property to pass unbroken, then fail with a detail that
+names the breakage. `scripts/test.sh` runs it, so a case that stops being able to
 fail fails the build instead of reporting the same `pass` whether the renderer
 honours the requirement or not.
 
