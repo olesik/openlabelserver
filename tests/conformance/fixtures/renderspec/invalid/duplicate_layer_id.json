@@ -1,0 +1,39 @@
+{
+  "renderspec": "1.0",
+  "id": "minimal-valid",
+  "name": "Minimal Valid Label",
+  "page": {
+    "width": 50.0,
+    "height": 30.0
+  },
+  "layers": [
+    {
+      "id": "base",
+      "name": "Base",
+      "objects": [
+        {
+          "id": "title",
+          "type": "text",
+          "x": 2.0,
+          "y": 2.0,
+          "content": "Hello",
+          "font_size": 10.0
+        }
+      ]
+    },
+    {
+      "id": "base",
+      "name": "Second Layer",
+      "objects": [
+        {
+          "id": "footer",
+          "type": "text",
+          "x": 2.0,
+          "y": 20.0,
+          "content": "Bye",
+          "font_size": 8.0
+        }
+      ]
+    }
+  ]
+}

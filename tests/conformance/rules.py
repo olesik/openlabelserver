@@ -186,7 +186,27 @@ def _renderspec_semantics(document: Any) -> list[Diagnostic]:
                         )
                     )
 
-    # RS-111: object identifiers are unique within their layer (IN-4).
+    # RS-111: layer identifiers are unique within the document, and object
+    # identifiers within their layer (IN-4).
+    seen_layers: dict[str, str] = {}
+    for layer_index, layer in enumerate(document.get("layers") or []):
+        if not isinstance(layer, dict):
+            continue
+        layer_id = layer.get("id")
+        if layer_id is None:
+            continue
+        if layer_id in seen_layers:
+            diagnostics.append(
+                Diagnostic(
+                    "RS-111",
+                    f"layers.{layer_index}.id",
+                    f"duplicate layer id {layer_id!r} already used at "
+                    f"{seen_layers[layer_id]}",
+                )
+            )
+        else:
+            seen_layers[layer_id] = f"layers.{layer_index}"
+
     for layer_index, layer in enumerate(document.get("layers") or []):
         if not isinstance(layer, dict):
             continue

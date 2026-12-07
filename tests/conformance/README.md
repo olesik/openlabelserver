@@ -165,6 +165,39 @@ The runner exits non-zero if any case fails and prints the requirement, the
 fixture and the observed result. It runs from `scripts/test.sh`, so the
 **Specification Tests** workflow covers it on every push and pull request.
 
+## Section 18 fixture coverage
+
+ConformanceSpec Section 18 lists the negative fixtures the suite MUST publish. Each
+RenderSpec item maps to one file under `fixtures/renderspec/invalid/` and, where a
+case asserts the rejection, to that case:
+
+| §18 RenderSpec item | Fixture | Case |
+| :--- | :--- | :--- |
+| invalid version | `version_1_1.json` | `RS-101` |
+| invalid `id` | `id_invalid.json` | `RS-102` |
+| zero page dimension | `page_zero_width.json` | `RS-103` |
+| stock missing a pitch | `stock_missing_pitch.json` | `RS-104` |
+| `rows: 0` | `stock_rows_zero.json` | `RS-104` |
+| duplicate layer ids | `duplicate_layer_id.json` | `RS-111` |
+| duplicate object ids in one layer | `duplicate_object_id.json` | `RS-111` |
+| unresolved `asset_id` | `missing_asset_reference.json` | `RS-112` |
+| `type: "star"` | `object_type_unknown.json` (its first object is a literal `star`) | `RS-110` |
+| `circle` without `r` | `circle_without_radius.json` | `RS-110` |
+| `"none"` used as a text color | `color_none_on_text.json` | `RS-108` |
+| unknown property | `unknown_property.json` | `RS-115` |
+| NaN coordinate | `nonfinite_coordinate.json` (a literal `NaN` on `objects[].x`) | `RS-118` / `CN-101` |
+| `align` without `width` | `text_align_without_width.json` | `RT-115` (the case parses this file) |
+
+The other areas are published too, with two entries that are not documents:
+
+| §18 area | Where it lives |
+| :--- | :--- |
+| StockSpec, all eleven items | `fixtures/stockspec/invalid/`, one file each; the conflicting inline stock is `AJ-102`, which builds the template-and-`stock_id` request rather than a single document |
+| CalibrationSpec, all eight items | `fixtures/calibrationspec/invalid/`, one file each (`scope_invalid.yaml` carries `scope: sheet`) |
+| API, all items but the last | `api_cases.py` cases (`AP-105`–`AP-112`, `AR-105`, `AJ-105`): each is a request, not a document, so it is built by its case |
+| API, `rate-limited` (`429`) | **not published**: the service enforces no rate limit, so `AP-114` is `not-applicable` and a `429` fixture would assert a status nothing produces |
+| RFC-0001, all items | `AQ-101`–`AQ-104`: validate success, identity mismatch and no `404`; asset replay, replay with changed bytes and the same bytes without a key; job replay, replay with changed body and the same body without a key |
+
 ## The suite audits its own claim
 
 Before it runs a case, `runner.py` checks the bookkeeping the claim rests on and

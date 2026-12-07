@@ -177,6 +177,50 @@ def _text_bounds(document: Mapping[str, Any]) -> list[Diagnostic]:
     return diagnostics
 
 
+def _unique_identifiers(document: Mapping[str, Any]) -> list[Diagnostic]:
+    """RS-111: layer ids are unique in the document, object ids within a layer.
+
+    A schema cannot express either rule, and a repeated id is ambiguous to every
+    consumer that looks one up, so the parser rejects it the way the conformance
+    validator does. Object ids are compared across the whole layer subtree, not
+    only inside one `objects` array, because a group does not start a new scope.
+    """
+
+    diagnostics: list[Diagnostic] = []
+    layers: dict[str, str] = {}
+    for layer_index, layer in enumerate(document.get("layers") or ()):
+        layer_id = layer.get("id")
+        if layer_id is not None:
+            if layer_id in layers:
+                diagnostics.append(
+                    Diagnostic(
+                        f"layers.{layer_index}.id",
+                        f"duplicate layer id {layer_id!r} already used at "
+                        f"{layers[layer_id]}",
+                    )
+                )
+            else:
+                layers[layer_id] = f"layers.{layer_index}"
+
+        seen: dict[str, str] = {}
+        root = f"layers.{layer_index}.objects"
+        for path, obj in _walk_objects(layer.get("objects") or (), root):
+            object_id = obj.get("id")
+            if object_id is None:
+                continue
+            if object_id in seen:
+                diagnostics.append(
+                    Diagnostic(
+                        f"{path}.id",
+                        f"duplicate object id {object_id!r} already used at "
+                        f"{seen[object_id]}",
+                    )
+                )
+            else:
+                seen[object_id] = path
+    return diagnostics
+
+
 def parse(
     document: Any,
     *,
@@ -205,6 +249,9 @@ def parse(
     unbounded = _text_bounds(candidate)
     if unbounded:
         raise RenderSpecError(unbounded)
+    repeated = _unique_identifiers(candidate)
+    if repeated:
+        raise RenderSpecError(repeated)
     return candidate
 
 

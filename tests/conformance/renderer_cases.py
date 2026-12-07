@@ -1109,7 +1109,24 @@ def renderspec_page_margin_ignored() -> tuple[bool, str]:
 
 
 def renderspec_text_bounds_validation() -> tuple[bool, str]:
-    """RT-115: `align` and `wrap` need `width`, `valign` needs `height` (IN-1)."""
+    """RT-115: `align` and `wrap` need `width`, `valign` needs `height` (IN-1).
+
+    The published fixture `text_align_without_width.json` is the document this
+    starts from, so the case and Section 18's list cannot drift apart.
+    """
+
+    published = FIXTURES / "invalid" / "text_align_without_width.json"
+    document = json.loads(published.read_text(encoding="utf-8"))
+    try:
+        renderspec.parse(document)
+    except renderspec.RenderSpecError as exc:
+        detail = "; ".join(diagnostic.render() for diagnostic in exc.diagnostics)
+        if "layers.0.objects.0.align" not in detail:
+            return False, (
+                f"the published align fixture was rejected without naming its field: {detail}"
+            )
+    else:
+        return False, "the published align fixture was accepted"
 
     def rejection(**props: Any) -> str:
         try:
@@ -1145,8 +1162,9 @@ def renderspec_text_bounds_validation() -> tuple[bool, str]:
         )
     )
     return True, (
-        "align, wrap and valign are rejected when their width or height is "
-        "missing, and accepted once the bounding box is declared"
+        "the published align-without-width fixture and the same rule under wrap and "
+        "valign are rejected naming their field, and accepted once the bounding box "
+        "is declared"
     )
 
 

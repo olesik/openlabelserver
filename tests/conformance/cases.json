@@ -83,6 +83,14 @@
       "expect_path": "stock.rows"
     },
     {
+      "requirement": "RS-104",
+      "spec": "renderspec",
+      "description": "inline stock missing vertical_pitch is rejected",
+      "document": "tests/conformance/fixtures/renderspec/invalid/stock_missing_pitch.json",
+      "expect": "reject",
+      "expect_path": "stock.vertical_pitch"
+    },
+    {
       "requirement": "RS-105",
       "spec": "renderspec",
       "description": "layer opacity above 1.0 is rejected",
@@ -122,6 +130,23 @@
       "document": "tests/conformance/fixtures/renderspec/invalid/object_type_unknown.json",
       "expect": "reject",
       "expect_path": "layers.0.objects.0.type"
+    },
+    {
+      "requirement": "RS-110",
+      "spec": "renderspec",
+      "description": "circle without r is rejected",
+      "document": "tests/conformance/fixtures/renderspec/invalid/circle_without_radius.json",
+      "expect": "reject",
+      "expect_path": "layers.0.objects.2.r"
+    },
+    {
+      "requirement": "RS-111",
+      "spec": "renderspec",
+      "description": "duplicate layer id is rejected",
+      "document": "tests/conformance/fixtures/renderspec/invalid/duplicate_layer_id.json",
+      "expect": "reject",
+      "expect_rule": "RS-111",
+      "expect_path": "layers.1.id"
     },
     {
       "requirement": "RS-111",
@@ -643,7 +668,7 @@
     },
     {
       "requirement": "AQ-102",
-      "description": "a repeated Idempotency-Key with the same upload replays the stored 201 and body, names the same ast_ asset, creates no second asset, and answers 409 for a different body under that key",
+      "description": "a repeated Idempotency-Key with the same upload replays the stored 201 and body, names the same ast_ asset, creates no second asset, the same bytes without a key store a second asset, and a different body under that key answers 409",
       "check": "idempotency_key_replays_the_original_upload"
     },
     {
