@@ -7,7 +7,9 @@ and compares the bytes with what is committed here, so a change to placement,
 resource names, layer order, operator order or the page transform fails with the
 artifact that moved instead of passing unnoticed. It also renders every
 artifact with Ghostscript and requires the PostScript one to paint where the
-PDF paints, so a program no interpreter draws cannot pass.
+PDF paints, so a program no interpreter draws cannot pass; `RO-114` goes
+further and compares both rasters of a document carrying a barcode, a QR code,
+pictures and SVG artwork pixel for pixel.
 
 | Artifact | Format | Document |
 | :--- | :--- | :--- |

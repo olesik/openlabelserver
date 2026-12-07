@@ -20,7 +20,7 @@ express, so a specification change that weakens a rule breaks the suite.
 | Data binding | `RB-101`–`RB-104`, `RT-105`, `RT-106`, against `renderer/binding.py` | Covered |
 | Composition | `RT-107`–`RT-112`, `RT-117`, against `renderer/composition.py` | Covered |
 | Object primitives | `RT-103`, `RT-113`–`RT-116`, `RT-118`, against `renderer/objects.py`, `renderer/renderspec.py` and `renderer/layout.py` | Covered |
-| Renderer output | `RS-119`, `RO-101`–`RO-113`, `DT-101`–`DT-109`, against `renderer/output.py`, `renderer/fonts.py`, `renderer/svg.py`, `renderer/pdf.py`, `renderer/postscript.py`, [qr_reader.py](qr_reader.py), [barcode_reader.py](barcode_reader.py) and the [golden artifacts](../regression/) | Covered and claimed as `CP-RND` |
+| Renderer output | `RS-119`, `RO-101`–`RO-114`, `DT-101`–`DT-109`, against `renderer/output.py`, `renderer/fonts.py`, `renderer/svg.py`, `renderer/pdf.py`, `renderer/postscript.py`, [qr_reader.py](qr_reader.py), [barcode_reader.py](barcode_reader.py) and the [golden artifacts](../regression/) | Covered and claimed as `CP-RND` |
 | CalibrationSpec | `CS-101`–`CS-112`, `CS-118`, `CS-120`, `CS-121` | Covered |
 | Calibration engine (`CP-CE`) | `CS-113`–`CS-117`, `CS-119`, `CS-122`, against `printing/calibration.py` | Covered |
 | Report format | `CR-1`–`CR-7` | Covered |
@@ -82,6 +82,15 @@ box, and the PDF and PostScript artifacts to carry path operators with no image
 XObject or `image` operator. `RO-113` draws two assets outside the profile, one
 with a `text` element and one with a gradient reference, and requires each to be
 reported by name with no artifact produced.
+
+`RO-114` renders one 80 x 60 mm document carrying all four object kinds the two
+backends write differently — a `code128` with its caption, a 20 mm `qrcode`, a
+JPEG and an indexed PNG, and SVG artwork — to both formats, rasterizes both with
+one interpreter at 300 dpi and requires pixel-identical output; each object's
+declared box must also carry ink, so an artifact that paints nothing on both
+sides cannot agree with itself into a pass. Ghostscript previously compared the
+two backends only for the three golden documents, and only their painted
+extents at that.
 
 `RT-118` renders a 40 x 12 mm `code128` and an `ean8` with their caption defaults
 and reads the plan's single text run: its content, 2.1167 mm em size, em-box top

@@ -145,7 +145,9 @@ Wave 3 (R1) is in progress. Implemented:
 The conformance suite reads rendered symbols back from their pixels: a QR symbol
 with [qr_reader.py](../tests/conformance/qr_reader.py) (`RO-108`), and every
 barcode symbology with [barcode_reader.py](../tests/conformance/barcode_reader.py)
-(`RO-107`).
+(`RO-107`). It also compares what the two writers paint: one document carrying a
+barcode, a QR code, a PNG, a JPEG and SVG artwork is rasterized from both
+artifacts at 300 dpi and required to be pixel-identical (`RO-114`).
 
 Still open: the `pdf417` caption (RenderSpec leaves it undefined), SVG text,
 gradients and patterns (reported inside an SVG asset, not drawn), general text

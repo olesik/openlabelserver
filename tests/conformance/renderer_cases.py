@@ -1946,6 +1946,255 @@ def renderspec_active_boundary_clips() -> tuple[bool, str]:
     )
 
 
+# The cross-format check rasterizes at 300 dpi, the RenderSpec default for any
+# rasterization (`RO-106`): a 0.4 mm stroke is nearly five device pixels wide.
+CROSS_FORMAT_DPI = 300
+
+# The page-millimetre box each object declares, so the shared raster is shown to
+# carry the symbol or picture where the document puts it, not only to be equal.
+CROSS_FORMAT_BOXES = {
+    "barcode": (4.0, 4.0, 44.0, 17.0),
+    "qrcode": (50.0, 4.0, 70.0, 24.0),
+    "jpeg": (4.0, 24.0, 40.0, 40.0),
+    "png": (4.0, 44.0, 14.0, 54.0),
+    "svg": (46.0, 26.0, 74.0, 40.0),
+}
+
+
+def raster_difference(
+    left: tuple[int, int, bytes], right: tuple[int, int, bytes]
+) -> tuple[str, int]:
+    """The first pixel two RGB rasters disagree on, and how many pixels differ.
+
+    A raster is `(width, height, rows)` with tightly packed RGB samples, the
+    layout `assets.samples` returns. Rows are compared whole first, so identical
+    rasters cost one comparison per row and a difference names a pixel a reader
+    can look at rather than only a count.
+    """
+
+    left_width, left_height, left_rows = left
+    right_width, right_height, right_rows = right
+    if (left_width, left_height) != (right_width, right_height):
+        return (
+            f"the rasters are {left_width}x{left_height} and "
+            f"{right_width}x{right_height}"
+        ), 0
+    stride = left_width * 3
+    differing = 0
+    first = ""
+    for y in range(left_height):
+        start, end = y * stride, (y + 1) * stride
+        left_row = left_rows[start:end]
+        right_row = right_rows[start:end]
+        if left_row == right_row:
+            continue
+        for x in range(left_width):
+            index = x * 3
+            painted = left_row[index : index + 3]
+            other = right_row[index : index + 3]
+            if painted != other:
+                differing += 1
+                if not first:
+                    first = (
+                        f"pixel ({x}, {y}) is {tuple(painted)} in one artifact and "
+                        f"{tuple(other)} in the other"
+                    )
+    return first, differing
+
+
+def _cross_format_document() -> dict[str, Any]:
+    """One 80 x 60 mm page drawing all four object kinds the request names.
+
+    A `code128` with its caption, a 20 mm `qrcode`, a JPEG and an indexed PNG
+    `image`, and SVG artwork: between them they reach the bar rectangles, the
+    QR module runs, both image encodings (a DCT stream in PDF and PostScript, a
+    predictor image in PDF against unfiltered samples in PostScript) and the SVG
+    path operations, which are what the two backends write differently.
+    """
+
+    assets = [
+        {
+            "id": "mark",
+            "type": "jpeg",
+            "source": "tests/conformance/fixtures/renderspec/assets/mark.jpg",
+        },
+        {
+            "id": "table",
+            "type": "png",
+            "source": "tests/conformance/fixtures/renderspec/assets/palette.png",
+        },
+        {
+            "id": "logo",
+            "type": "svg",
+            "source": "tests/conformance/fixtures/renderspec/assets/logo.svg",
+        },
+    ]
+    return {
+        "renderspec": "1.0",
+        "id": "cross_format_probe",
+        "name": "Cross-Format Probe",
+        "page": {"width": 80.0, "height": 60.0},
+        "assets": assets,
+        "layers": [
+            _layer(
+                "base",
+                [
+                    {
+                        "id": "sku",
+                        "type": "barcode",
+                        "x": 4.0,
+                        "y": 4.0,
+                        "content": "ABC-123",
+                        "symbology": "code128",
+                        "width": 40.0,
+                        "height": 12.0,
+                    },
+                    {
+                        "id": "symbol",
+                        "type": "qrcode",
+                        "x": 50.0,
+                        "y": 4.0,
+                        "content": "https://example.com/label/42",
+                        "size": 20.0,
+                        "error_correction": "M",
+                    },
+                    {
+                        "id": "photo",
+                        "type": "image",
+                        "x": 4.0,
+                        "y": 24.0,
+                        "asset_id": "mark",
+                        "width": 36.0,
+                        "height": 16.0,
+                    },
+                    {
+                        "id": "palette",
+                        "type": "image",
+                        "x": 4.0,
+                        "y": 44.0,
+                        "asset_id": "table",
+                        "width": 10.0,
+                        "height": 10.0,
+                        "preserve_aspect_ratio": False,
+                    },
+                    {
+                        "id": "artwork",
+                        "type": "image",
+                        "x": 46.0,
+                        "y": 26.0,
+                        "asset_id": "logo",
+                        "width": 28.0,
+                        "height": 14.0,
+                    },
+                ],
+            )
+        ],
+    }
+
+
+def _cross_format_raster(
+    executable: str, artifact: bytes, suffix: str, directory: Path
+) -> tuple[assets.Picture | None, str]:
+    """Rasterize one artifact at `CROSS_FORMAT_DPI` and read its PNG back."""
+
+    path = directory / f"page.{suffix}"
+    path.write_bytes(artifact)
+    raster = directory / f"page-{suffix}.png"
+    result = subprocess.run(
+        [
+            executable,
+            "-q",
+            "-dNOPAUSE",
+            "-dBATCH",
+            "-dSAFER",
+            "-sDEVICE=png16m",
+            f"-r{CROSS_FORMAT_DPI}",
+            f"-sOutputFile={raster}",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    if result.returncode != 0:
+        return None, f"the {suffix} artifact does not render: {result.stderr.strip()}"
+    try:
+        return assets.picture(str(raster)), ""
+    except assets.AssetError as exc:
+        return None, f"the {suffix} rendering is not readable: {exc}"
+
+
+def _painted_pixels(rows: bytes, width: int, height: int, box: tuple[float, ...]) -> int:
+    """How many pixels inside one page-millimetre box are not white."""
+
+    left, top, right, bottom = box
+    scale = CROSS_FORMAT_DPI / 25.4
+    painted = 0
+    for y in range(max(0, int(top * scale)), min(height, int(bottom * scale))):
+        for x in range(max(0, int(left * scale)), min(width, int(right * scale))):
+            start = (y * width + x) * 3
+            if rows[start : start + 3] != b"\xff\xff\xff":
+                painted += 1
+    return painted
+
+
+def renderspec_cross_format_rasters() -> tuple[bool, str]:
+    """RO-114: the PDF and PostScript artifacts paint the same page.
+
+    Both writers take the same backend-neutral plan, so they are the same
+    drawing in two syntaxes: this renders one document to both, rasterizes both
+    with one interpreter at 300 dpi and requires pixel-identical rasters, which
+    is stricter than comparing extents and catches a bar, module, picture row or
+    SVG subpath one backend writes differently. Each object's declared box must
+    also carry ink, so an artifact that paints nothing on both sides cannot
+    agree with itself into a pass.
+    """
+
+    executable = _ghostscript()
+    if executable is None:
+        return False, (
+            "Ghostscript rasterizes both artifacts and was not found; install it "
+            "or point OPENLABEL_GS at the executable"
+        )
+
+    accepted = renderspec.parse(_cross_format_document())
+    rasters: dict[str, tuple[int, int, bytes]] = {}
+    with tempfile.TemporaryDirectory() as directory:
+        workspace = Path(directory)
+        for name, extension in (("pdf", "pdf"), ("postscript", "ps")):
+            artifact = output.artifact(accepted, format=name)
+            picture, problem = _cross_format_raster(
+                executable, artifact, extension, workspace
+            )
+            if picture is None:
+                return False, problem
+            rasters[name] = (picture.width, picture.height, assets.samples(picture))
+
+    problem, differing = raster_difference(rasters["pdf"], rasters["postscript"])
+    if problem:
+        return False, (
+            f"the PDF and PostScript artifacts paint differently at "
+            f"{CROSS_FORMAT_DPI} dpi ({differing} pixel(s) differ): {problem}"
+        )
+
+    width, height, rows = rasters["pdf"]
+    painted: list[str] = []
+    for name, box in CROSS_FORMAT_BOXES.items():
+        count = _painted_pixels(rows, width, height, box)
+        if count < 100:
+            return False, (
+                f"the {name} paints {count} pixels of its {box} mm box, so the "
+                "document does not carry every object kind it declares"
+            )
+        painted.append(f"{name} {count}")
+
+    return True, (
+        f"a {width}x{height} raster at {CROSS_FORMAT_DPI} dpi paints the same pixels "
+        "from the PDF and the PostScript artifact, with ink in every declared box: "
+        + ", ".join(painted)
+    )
+
+
 def renderspec_font_embedding() -> tuple[bool, str]:
     """RO-104: a registered family is embedded, never emitted unembedded."""
 
@@ -3226,6 +3475,7 @@ CHECKS: dict[str, Any] = {
     "renderspec_qr_decode": renderspec_qr_decode,
     "renderspec_svg_artwork": renderspec_svg_artwork,
     "renderspec_svg_profile_rejection": renderspec_svg_profile_rejection,
+    "renderspec_cross_format_rasters": renderspec_cross_format_rasters,
     "renderspec_output_timestamps_are_inert": renderspec_output_timestamps_are_inert,
     "renderspec_output_page_size": renderspec_output_page_size,
     "renderspec_output_is_vector": renderspec_output_is_vector,

@@ -68,7 +68,7 @@ PROFILE_REQUIREMENTS: dict[str, list[str]] = {
     + _ids("RS", 101, 119)
     + _ids("RT", 101, 118)
     + _ids("RB", 101, 104)
-    + _ids("RO", 101, 113)
+    + _ids("RO", 101, 114)
     + _ids("DT", 101, 109),
     "CP-API": COMMON_IDS
     + _ids("AP", 101, 112)
