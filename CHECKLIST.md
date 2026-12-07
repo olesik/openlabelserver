@@ -312,6 +312,7 @@ Schema validation runs in `scripts/test.sh` on every push and pull request, and
 - [x] StockSpec Conformance
 - [x] Calibration Conformance
 - [x] API Conformance (`CP-API`, with the reasons and limitations [CONFORMANCE.md](CONFORMANCE.md) records)
+- [x] The suite audits its own claim before running: a claimed-profile requirement with neither a case nor a recorded reason, a case naming a check that no module registers, a reason that has outlived its case, and a reason outside every claimed profile each fail the run (`tests/conformance/runner.py`, `tests/test_conformance_audit.py`)
 - [x] Renderer Conformance (`CP-RND`: `RS-*`, `RT-*`, `RB-*`, `RO-*` and `DT-*` executed and claimed in [CONFORMANCE.md](CONFORMANCE.md), with `DT-102` comparing Linux and Windows against the published digests)
 
 Document-level conformance is executed by `tests/conformance/` against the

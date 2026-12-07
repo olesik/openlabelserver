@@ -139,7 +139,7 @@ nothing to exercise for the same reason.
 ```text
 tests/conformance/
 ├── cases.json         Declared cases: requirement, document, expected outcome
-├── runner.py          Case runner and the computational checks
+├── runner.py          Case runner, the computational checks and the claim audit
 ├── mutations.py       Named renderer breakages that the cases must catch
 ├── rules.py           Schema plus semantic checks, one rule per requirement ID
 ├── qr_reader.py       ISO/IEC 18004 reader for the RO-108 raster check
@@ -164,6 +164,23 @@ python3 tests/conformance/runner.py --json        # ConformanceSpec report
 The runner exits non-zero if any case fails and prints the requirement, the
 fixture and the observed result. It runs from `scripts/test.sh`, so the
 **Specification Tests** workflow covers it on every push and pull request.
+
+## The suite audits its own claim
+
+Before it runs a case, `runner.py` checks the bookkeeping the claim rests on and
+exits non-zero if any of these is true:
+
+- a requirement of a claimed profile has neither a case in `cases.json` nor a
+  reason in `NOT_TESTED_REASONS` or `NOT_APPLICABLE_REASONS`;
+- a case names a check that no module registers, so it would assert nothing while
+  looking executed;
+- a requirement has both a case and a recorded reason, so one of them is stale;
+- a reason names a requirement that no claimed profile contains.
+
+Without this gate a requirement can leave `cases.json` and the claim still prints,
+and a renamed check becomes a name nothing resolves. The reason tables remain the
+place to record a requirement the suite cannot execute; the audit only requires
+that every requirement of a claimed profile is either executed or explained.
 
 `mutations.py` keeps the cases honest. It applies five named renderer breakages —
 a group's matrix, its opacity and its visibility ignored, a creation timestamp
