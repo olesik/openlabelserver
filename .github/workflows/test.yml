@@ -205,11 +205,12 @@ jobs:
           fi
           echo "OPENLABEL_GS=${executable}" >> "${GITHUB_ENV}"
 
-      - name: Run the golden and determinism cases
+      - name: Run the golden, cross-format and determinism cases
         shell: bash
         run: |
           set -euo pipefail
           python tests/conformance/runner.py --filter RO-111 | tee conformance-determinism-windows.txt
+          python tests/conformance/runner.py --filter RO-114 | tee -a conformance-determinism-windows.txt
           python tests/conformance/runner.py --filter DT | tee -a conformance-determinism-windows.txt
 
       - name: Summarize the determinism run
