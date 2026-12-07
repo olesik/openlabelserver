@@ -101,7 +101,12 @@ and [compare_cross_format_rasters.py](../../scripts/compare_cross_format_rasters
 recomputes each digest from the uploaded PNG — a digest that does not describe
 its file fails — and requires the Linux and Windows rasters to agree, allowing
 only the few pixels two Ghostscript builds may round differently. A moved bar,
-module or picture row differs in thousands of pixels and fails.
+module or picture row differs in thousands of pixels and fails. The comparison
+requires the two platforms to run the same Ghostscript build and names the two
+versions when they differ: the first run compared `10.06.0` with `10.08.0` and
+the JPEG's chroma decoded differently in 68,940 pixels, while the barcode, QR
+code, indexed PNG and SVG rasters were pixel-identical, so the Windows job
+installs the build `ubuntu-latest` provides.
 
 `RT-118` renders a 40 x 12 mm `code128` and an `ean8` with their caption defaults
 and reads the plan's single text run: its content, 2.1167 mm em size, em-box top

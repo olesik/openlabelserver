@@ -192,10 +192,13 @@ jobs:
         # running the installer keeps the job open waiting on a desktop this runner
         # does not give it. The pinned Artifex release is the program that package
         # installs, so it is unpacked here instead of executed: an NSIS installer is an
-        # archive, and 7-Zip reads it without running anything.
+        # archive, and 7-Zip reads it without running anything. The version matches the
+        # one `ubuntu-latest` installs, because the Cross-Platform Rasters job compares
+        # this platform's pixels with Linux's and two interpreter builds decode a
+        # JPEG's chroma differently.
         run: |
           set -euo pipefail
-          version="gs10080"
+          version="gs10060"
           installer="${RUNNER_TEMP}/${version}w64.exe"
           curl -fsSL --retry 5 --retry-delay 5 \
             "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/${version}/${version}w64.exe" \

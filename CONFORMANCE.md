@@ -95,7 +95,9 @@ Ghostscript drew with a SHA-256 of their pixels, uploads them as
 uploaded PNG, requires it to describe the file it names, and requires the two
 platforms' rasters to agree. A digest that differed in thousands of pixels — a
 moved bar, module or picture row — fails the run; the gate tolerates only the
-few pixels two interpreter builds may round differently.
+few pixels two interpreter builds may round differently, and requires both
+platforms to run the same Ghostscript build, because two builds decode a JPEG's
+chroma and resample a picture differently even from byte-identical artifacts.
 
 `DT-102` — byte-identical output across operating systems or architectures — is
 verified against the published artifacts under `tests/regression/`, which are the

@@ -25,9 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
-from renderer import assets  # noqa: E402
-
 import export_cross_format_rasters as exporter  # noqa: E402
+
+from renderer import assets  # noqa: E402
 
 CHANNEL_TOLERANCE = 8
 PIXEL_BUDGET = 0.0001
@@ -114,6 +114,17 @@ def main(argv: list[str] | None = None) -> int:
         right_manifest, right_rasters, right_digests = load(right_directory)
     except (OSError, KeyError, ValueError, assets.AssetError) as exc:
         print(f"cannot read the rasters: {exc}", file=sys.stderr)
+        return 1
+
+    # Two interpreter builds decode a JPEG's chroma and resample a picture
+    # differently, so the comparison is only meaningful between the same build.
+    versions = (left_manifest.get("ghostscript"), right_manifest.get("ghostscript"))
+    if versions[0] != versions[1]:
+        print(
+            f"the platforms run different interpreters ({versions[0]} and {versions[1]}); "
+            "pin the same Ghostscript build on both before comparing their rasters",
+            file=sys.stderr,
+        )
         return 1
 
     failures = 0

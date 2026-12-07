@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests" / "conformance"))
 
 import renderer_cases  # noqa: E402
+
 from renderer import assets, output, renderspec  # noqa: E402
 
 
