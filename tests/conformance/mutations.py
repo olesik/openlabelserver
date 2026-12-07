@@ -5,8 +5,10 @@ A conformance case that cannot fail proves nothing: it reports the same `pass`
 whether the renderer honours the requirement or ignores it. Each `Mutation`
 below applies one named renderer breakage — a group's matrix, its opacity or its
 visibility dropped, a creation timestamp written into the artifact, one font
-subset cached across documents, and the PostScript writer leaving out the first
-bar it paints — and requires the case that owns that property to report it.
+subset cached across documents, the PostScript writer leaving out the first bar
+it paints, its Type 42 font pointing a glyph at `.notdef`, and its `pdf417`
+losing one stacked row — and requires the case that owns that property to report
+it.
 
 Every mutation is judged on three things:
 
@@ -148,6 +150,56 @@ def _first_bar_dropped(real: Callable[..., list[str]]) -> Callable[..., list[str
     return op
 
 
+def _type42_glyph_dropped(real: Callable[..., list[str]]) -> Callable[..., list[str]]:
+    """Only the PostScript face sends its first `CharStrings` entry to `.notdef`.
+
+    In the `RO-114` document that entry is a glyph of the run set in the registered
+    face: the encoding still selects the same name, but the `loca` index it lands
+    on is glyph 0, so the PostScript artifact paints `.notdef` where the PDF's
+    subset paints the letter, and the two rasters differ over that glyph's area.
+    """
+
+    dropped = False
+
+    def type42(face: Any) -> list[str]:
+        nonlocal dropped
+        lines = real(face)
+        if not dropped:
+            for index, line in enumerate(lines):
+                fields = line.split()
+                if line.startswith("/c") and len(fields) == 3 and fields[1] != "0":
+                    lines[index] = f"{fields[0]} 0 def"
+                    dropped = True
+                    break
+        return lines
+
+    return type42
+
+
+def _pdf417_row_dropped(real: Callable[..., list[str]]) -> Callable[..., list[str]]:
+    """Only the PostScript artifact leaves out one stacked row of the symbol.
+
+    In the `RO-114` document the first black fill placed at or below 43 mm is a bar
+    of the `pdf417`'s first row, and every bar of that row carries the same page
+    position, so dropping them all turns one row white in the PostScript artifact
+    alone; the PDF keeps the row and the rasters differ over its band.
+    """
+
+    row: float | None = None
+
+    def op(operation: Any, faces: Any) -> list[str]:
+        nonlocal row
+        if _black_fill(operation):
+            top = operation.matrix.f
+            if row is None and top >= 43.0:
+                row = top
+            if row is not None and abs(top - row) < 1e-9:
+                return []
+        return real(operation, faces)
+
+    return op
+
+
 def _subset_cache_miskeyed(real: Callable[..., Any]) -> Callable[..., Any]:
     """One subset serves every document, so a smaller glyph set reuses the first."""
 
@@ -206,6 +258,24 @@ MUTATIONS: tuple[Mutation, ...] = (
         module=postscript,
         attribute="_op",
         breakage=_first_bar_dropped,
+    ),
+    Mutation(
+        name="postscript_glyph",
+        requirement="RO-114",
+        check="renderspec_cross_format_rasters",
+        expect="paint differently",
+        module=postscript,
+        attribute="_type42",
+        breakage=_type42_glyph_dropped,
+    ),
+    Mutation(
+        name="pdf417_row",
+        requirement="RO-114",
+        check="renderspec_cross_format_rasters",
+        expect="paint differently",
+        module=postscript,
+        attribute="_op",
+        breakage=_pdf417_row_dropped,
     ),
     Mutation(
         name="miskeyed_subset_cache",
