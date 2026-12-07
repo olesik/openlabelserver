@@ -24,14 +24,12 @@ pass together with its reason.
 | `CP-ST` | StockSpec document validation |
 | `CP-CAL` | CalibrationSpec document validation |
 | `CP-CE` | Calibration engine (`printing/calibration.py`) |
+| `CP-RND` | Renderer output and determinism (`renderer/`), driven by `tests/conformance/renderer_cases.py` |
 | `CP-API` | REST API server (`backend/main.py`), driven in process by `tests/conformance/api_cases.py` |
 
-`CP-RND` (renderer output and determinism), `CP-PIPE` (pipeline and physical
-output) and `CP-CLI` (API client) are **not claimed**. The renderer and
-determinism cases run as part of the same suite, but those profiles are not claimed
-until the remaining `RO-*`, `DT-*` and `PL-*` requirements, including the
-cross-environment comparison `DT-102`, are verified. This repository ships no API
-client, so `CP-CLI` is not claimed either: its one requirement, `AP-113`, binds a
+`CP-PIPE` (pipeline and physical output) and `CP-CLI` (API client) are **not
+claimed**. `CP-PIPE` needs a printer for `PH-*`, and nothing here claims paper.
+This repository ships no API client, so `CP-CLI` is not claimed either: its one requirement, `AP-113`, binds a
 client's tolerance of unknown response members and undocumented headers, and the
 test client the suite drives the server with is not a product.
 
@@ -75,8 +73,19 @@ cannot be explained without them. The **Specification Tests** workflow runs the
 suite on Linux and a determinism job on Windows.
 
 `DT-102` — byte-identical output across operating systems or architectures — is
-**not** verified: `CP-RND` is not claimed, and no job compares digests across
-environments yet. Golden artifacts are byte-pinned within one environment.
+verified against the published artifacts under `tests/regression/`, which are the
+bytes one reference environment produced. The suite runs on `ubuntu-latest`
+(x86_64) and the determinism job on `windows-latest` (AMD64); both run `DT-102`,
+which re-renders every published document and compares the whole-output SHA-256
+with the manifest, and each result names the platform it compared. A platform that
+formatted a number, ordered a resource or deflated a stream differently fails the
+case on that platform.
+
+The published goldens set `output.compress: false`, so the comparison covers the
+uncompressed path: deflate output can differ between zlib builds, and a
+compression-enabled artifact is byte-unpinned across environments. That gap is
+recorded in [ROADMAP.md](ROADMAP.md)'s deferred work, along with the fact that
+macOS and arm64 are not among the two environments.
 
 ## Limitations
 

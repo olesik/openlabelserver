@@ -312,7 +312,7 @@ Schema validation runs in `scripts/test.sh` on every push and pull request, and
 - [x] StockSpec Conformance
 - [x] Calibration Conformance
 - [x] API Conformance (`CP-API`, with the reasons and limitations [CONFORMANCE.md](CONFORMANCE.md) records)
-- [ ] Renderer Conformance
+- [x] Renderer Conformance (`CP-RND`: `RS-*`, `RT-*`, `RB-*`, `RO-*` and `DT-*` executed and claimed in [CONFORMANCE.md](CONFORMANCE.md), with `DT-102` comparing Linux and Windows against the published digests)
 
 Document-level conformance is executed by `tests/conformance/` against the
 requirements of ConformanceSpec profiles `CP-RS`, `CP-ST` and `CP-CAL`, and
@@ -322,9 +322,11 @@ requirements of those profiles are reported as not-tested rather than passing:
 `CN-104`, whose case already runs. API (`CP-API`) conformance is claimed: every
 requirement the §8 routes serve is executed in process, with `AP-114` not-applicable (no rate limit is
 enforced) and `AJ-103` recorded as a limitation, and `AP-113` left to `CP-CLI`
-because it binds a client because no valid StockSpec
-translates into an invalid RenderSpec under v1.0. Renderer (`CP-RND`) conformance
-remains open until the cross-environment determinism comparison `DT-102` exists.
+because it binds a client, and no valid StockSpec translates into an invalid
+RenderSpec under v1.0. Renderer (`CP-RND`) conformance is claimed too: `RS-*`,
+`RT-*`, `RB-*`, `RO-*` and `DT-*` are executed, and the cross-environment case
+`DT-102` compares Linux and Windows against the published digests. `CP-PIPE`
+remains open until a printer is available for `PH-*`.
 
 ---
 

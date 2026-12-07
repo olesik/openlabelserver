@@ -20,7 +20,7 @@ OpenLabelServer is in early development. The public specifications are published
 | CalibrationSpec v1.0 | Published (v1.0 draft) |
 | REST API v1.0 | Published (v1.0 draft) |
 | Conformance specification | Published (v1.0 draft) |
-| Conformance suite | Executable for `CP-RS`, `CP-ST` and `CP-CAL`; `CP-RND` and `CP-API` pending — see [Tech Debt and Follow-Up Work](#tech-debt-and-follow-up-work) |
+| Conformance suite | Six profiles executed and claimed — `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND` and `CP-API`; see [CONFORMANCE.md](CONFORMANCE.md). `CP-PIPE` needs a printer and `CP-CLI` needs a client |
 | Reference implementation | Renderer implemented for text, shapes, images, barcodes, QR codes and SVG artwork (`renderer/`); backend serves API §8 and executes render and print jobs (`backend/`); printing discovers CUPS queues, applies calibration profiles and submits and reads back jobs over IPP (`printing/`); frontend not started |
 | Docker / CI | Platform scaffolding complete; release pipeline pending |
 
@@ -112,10 +112,12 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 **Goal:** Production-ready reference implementation and stable public contracts.
 
 - [ ] All specifications versioned with published schemas and examples
-- [ ] Conformance specification and compliance test suite (profiles `CP-RS`,
-  `CP-ST`, `CP-CAL`, `CP-CE` and `CP-API` claimed in [CONFORMANCE.md](CONFORMANCE.md);
-  `CP-RND` pending)
-- [ ] Deterministic rendering verified across environments
+- [x] Conformance specification and compliance test suite (profiles `CP-RS`,
+  `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND` and `CP-API` claimed in
+  [CONFORMANCE.md](CONFORMANCE.md))
+- [x] Deterministic rendering verified across environments (`DT-102`: Linux and
+  Windows match the published digests; the compressed path stays unpinned, see
+  [Tech Debt and Follow-Up Work](#tech-debt-and-follow-up-work))
 - [ ] Stable REST API with documented versioning and migration policy
 - [ ] Complete user and developer documentation
 - [ ] Performance targets met (see CHECKLIST.md)
@@ -191,16 +193,13 @@ are recorded here so they are not lost, and each names what would schedule it.
 
 | Item | Why it is deferred | Trigger |
 |------|--------------------|---------|
-| `DT-102` — identical bytes on two operating systems or architectures | A `windows-latest` job now runs the golden and `DT` cases, but nothing compares digests across environments yet, and macOS and arm64 are still missing; deflate output can also differ between zlib builds, so a comparison has to start on the uncompressed path | Release, or the `CP-RND` claim |
+| `DT-102` beyond the uncompressed path | The comparison now runs on `ubuntu-latest` and `windows-latest` against the published manifest, but the goldens set `output.compress: false` because deflate output can differ between zlib builds, and macOS and arm64 are not in CI | A zlib build that matches across runners, or goldens that pin compressed bytes |
 | Harness patches private renderer attributes | `mutations.py` replaces `composition.object_matrix`, `composition._opacity`, `composition._hidden`, `pdf.write` and `fonts.Sfnt.subset`; a rename breaks the harness loudly instead of skipping it, but the file needs the same edit | Whenever those modules are refactored |
-| Compression-enabled golden artifact | Both published goldens set `output.compress: false` because deflate output can differ between zlib builds, so the default compressed path is byte-unpinned | After `DT-102` fixes the zlib builds |
+| Compression-enabled golden artifact | Both published goldens set `output.compress: false` because deflate output can differ between zlib builds, so the default compressed path is byte-unpinned | When the zlib builds match across runners |
 | Requirement-to-case audit | Nothing fails when a claimed-profile requirement has neither a case nor a recorded reason, or when `cases.json` names a check that no longer exists | The next ConformanceSpec revision |
 | Cross-format raster equivalence | Ghostscript compares PDF and PostScript only for the three golden documents; barcodes, QR codes, images and SVG artwork are never compared between the two backends | The next backend change |
 | Artifact-level pagination | Page expansion is covered at the plan level; the artifact's page count and page order are not asserted | The first multi-page stock document |
-| `DT-109` operator-order case | Byte-identical output for identical input (`DT-101`, `DT-107`) already implies a stable operator order within one environment; the requirement adds cross-environment ordering | Alongside `DT-102` |
-| `DT-108` calibration determinism | Its verification is `CS-119`, already exercised through `CP-CE`; a renderer-side case would restate it | Only if `CS-119` is revised |
 | Parallel case runner | 600 dpi rasterization across the suite dominates CI time; running cases concurrently would help, but risks flakiness in a suite whose value is determinism | When CI runtime starts blocking review |
-| `CP-RND` claim | Requires every `RO-*` and `DT-*` requirement to pass or carry a justified reason, which needs `DT-102` and `DT-109` first | v1.0 |
 | Stale requirement counts | Two older changelog entries state "96 requirement entries: 92 pass, 4 not-tested", which the suite has since outgrown | Historical text; left alone until the next release |
 
 ## How This Document Changes

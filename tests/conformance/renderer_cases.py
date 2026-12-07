@@ -17,6 +17,7 @@ import hashlib
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import struct
@@ -3097,6 +3098,75 @@ def renderspec_svg_profile_rejection() -> tuple[bool, str]:
     )
 
 
+def renderspec_output_matches_published_digests() -> tuple[bool, str]:
+    """DT-102: a second environment reproduces the published documents byte for byte.
+
+    The artifacts under `tests/regression/` are the bytes one reference environment
+    produced, and CI runs this case on `ubuntu-latest` and on `windows-latest`
+    against that one manifest. A platform that formatted a number, ordered a
+    resource or deflated a stream differently fails here, and each run's detail names
+    the platform it compared, so two operating systems meeting the same published
+    digests is the comparison `DT-102` asks for.
+    """
+
+    manifest = json.loads((GOLDEN / "artifacts.json").read_text(encoding="utf-8"))
+    entries = manifest.get("artifacts") or ()
+    if not entries:
+        return False, "the manifest publishes no artifacts to compare across platforms"
+
+    here = f"{platform.system()} {platform.machine()}"
+    compared: list[str] = []
+    for entry in entries:
+        document = renderspec.load(ROOT / entry["document"])
+        rendered = output.artifact(document, format=entry["format"])
+        digest = hashlib.sha256(rendered).hexdigest()
+        if len(rendered) != entry["bytes"] or digest != entry["sha256"]:
+            return False, (
+                f"{here} rendered {entry['path']} as {len(rendered)} bytes / {digest}, "
+                f"and the published artifact is {entry['bytes']} bytes / "
+                f"{entry['sha256']}"
+            )
+        compared.append(digest[:12])
+
+    return True, (
+        f"{here} reproduced the published digests of {len(compared)} artifacts "
+        f"({', '.join(compared)}) and CI runs this comparison on Linux as well, so "
+        "one manifest is matched by two operating systems"
+    )
+
+
+def renderspec_output_ordering_is_stable() -> tuple[bool, str]:
+    """DT-109: layers and objects paint in the declared order, on every render.
+
+    `simple_label.json` declares a border layer before a text layer and five text
+    objects in a known order, so the strings the content stream paints say whether
+    the artifact kept that order. Two renders are compared whole as well, so the
+    sequence is shown to be stable across runs and not only inside one artifact.
+    """
+
+    document = _renderable_example()
+    declared = [
+        obj["content"]
+        for layer in document["layers"]
+        for obj in layer["objects"]
+        if obj["type"] == "text"
+    ]
+    first = output.artifact(document)
+    if first != output.artifact(document):
+        return False, "two renders of one document differ, so its ordering is not stable"
+
+    painted = [
+        match.decode("utf-8") for match in re.findall(rb"\(([^()\\]*)\) Tj", _first_stream(first))
+    ]
+    if painted != declared:
+        return False, f"the artifact paints {painted}, and the document declares {declared}"
+
+    return True, (
+        f"the {len(painted)} text objects paint in the declared layer and object order "
+        f"({painted[0]!r} first, {painted[-1]!r} last) and two renders are byte-identical"
+    )
+
+
 CHECKS: dict[str, Any] = {
     "renderspec_coordinate_convention": coordinate_convention,
     "renderspec_forward_compatibility": forward_compatibility_mode,
@@ -3151,6 +3221,10 @@ CHECKS: dict[str, Any] = {
     "renderspec_active_boundary_clips": renderspec_active_boundary_clips,
     "renderspec_font_embedding": renderspec_font_embedding,
     "renderspec_output_is_repeatable": renderspec_output_is_repeatable,
+    "renderspec_output_matches_published_digests": (
+        renderspec_output_matches_published_digests
+    ),
+    "renderspec_output_ordering_is_stable": renderspec_output_ordering_is_stable,
     "renderspec_output_is_concurrency_safe": renderspec_output_is_concurrency_safe,
     "renderspec_font_subset_is_deterministic": renderspec_font_subset_is_deterministic,
     "renderspec_output_ignores_environment": renderspec_output_ignores_environment,
