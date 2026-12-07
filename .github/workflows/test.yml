@@ -159,6 +159,17 @@ jobs:
           path: conformance-report.json
           if-no-files-found: warn
 
+      - name: Export the cross-format rasters
+        shell: bash
+        run: python3 scripts/export_cross_format_rasters.py rasters
+
+      - name: Upload the cross-format rasters
+        uses: actions/upload-artifact@v4
+        with:
+          name: conformance-rasters-linux
+          path: rasters
+          if-no-files-found: error
+
   determinism-windows:
     name: Determinism (Windows)
     runs-on: windows-latest
@@ -181,10 +192,13 @@ jobs:
         # running the installer keeps the job open waiting on a desktop this runner
         # does not give it. The pinned Artifex release is the program that package
         # installs, so it is unpacked here instead of executed: an NSIS installer is an
-        # archive, and 7-Zip reads it without running anything.
+        # archive, and 7-Zip reads it without running anything. The version matches the
+        # one `ubuntu-latest` installs, because the Cross-Platform Rasters job compares
+        # this platform's pixels with Linux's and two interpreter builds decode a
+        # JPEG's chroma differently.
         run: |
           set -euo pipefail
-          version="gs10080"
+          version="gs10060"
           installer="${RUNNER_TEMP}/${version}w64.exe"
           curl -fsSL --retry 5 --retry-delay 5 \
             "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/${version}/${version}w64.exe" \
@@ -228,6 +242,52 @@ jobs:
           name: conformance-determinism-windows
           path: conformance-determinism-windows.txt
           if-no-files-found: warn
+
+      - name: Export the cross-format rasters
+        shell: bash
+        run: python scripts/export_cross_format_rasters.py rasters
+
+      - name: Upload the cross-format rasters
+        uses: actions/upload-artifact@v4
+        with:
+          name: conformance-rasters-windows
+          path: rasters
+          if-no-files-found: error
+
+  cross-platform-rasters:
+    name: Cross-Platform Rasters
+    needs: [specification-tests, determinism-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install -r docker/ci/requirements.txt
+
+      - name: Download the Linux rasters
+        uses: actions/download-artifact@v4
+        with:
+          name: conformance-rasters-linux
+          path: rasters/linux
+
+      - name: Download the Windows rasters
+        uses: actions/download-artifact@v4
+        with:
+          name: conformance-rasters-windows
+          path: rasters/windows
+
+      - name: Require the two platforms to agree
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/compare_cross_format_rasters.py rasters/linux rasters/windows \
+            | tee -a "${GITHUB_STEP_SUMMARY}"
 
   docker-stub-build:
     name: Docker Stub Build
