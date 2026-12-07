@@ -4,9 +4,9 @@
 A conformance case that cannot fail proves nothing: it reports the same `pass`
 whether the renderer honours the requirement or ignores it. Each `Mutation`
 below applies one named renderer breakage — a group's matrix, its opacity or its
-visibility dropped, a creation timestamp written into the artifact, and one font
-subset cached across documents — and requires the case that owns that property
-to report it.
+visibility dropped, a creation timestamp written into the artifact, one font
+subset cached across documents, and the PostScript writer leaving out the first
+bar it paints — and requires the case that owns that property to report it.
 
 Every mutation is judged on three things:
 
@@ -44,7 +44,8 @@ sys.path.insert(0, str(ROOT))
 
 import renderer_cases  # noqa: E402
 
-from renderer import composition, fonts, pdf  # noqa: E402
+from renderer import composition, fonts, pdf, postscript  # noqa: E402
+from renderer.plan import Fill  # noqa: E402
 
 Result = tuple[bool, str]
 
@@ -117,6 +118,36 @@ def _timestamp_injected(real: Callable[..., bytes]) -> Callable[..., bytes]:
     return write
 
 
+def _black_fill(operation: Any) -> bool:
+    """Whether one plan operation fills black, which is how a bar is drawn."""
+
+    return (
+        isinstance(operation, Fill)
+        and operation.colour.space == "rgb"
+        and not any(operation.colour.values)
+    )
+
+
+def _first_bar_dropped(real: Callable[..., list[str]]) -> Callable[..., list[str]]:
+    """Only the PostScript artifact leaves out the first bar it paints.
+
+    In the `RO-114` document the first black fill is the barcode's first bar: the
+    PDF paints it, the PostScript artifact leaves the page white there, and the
+    two rasters differ by the bar's area, so the case has to fail.
+    """
+
+    dropped = False
+
+    def op(operation: Any, faces: Any) -> list[str]:
+        nonlocal dropped
+        if not dropped and _black_fill(operation):
+            dropped = True
+            return []
+        return real(operation, faces)
+
+    return op
+
+
 def _subset_cache_miskeyed(real: Callable[..., Any]) -> Callable[..., Any]:
     """One subset serves every document, so a smaller glyph set reuses the first."""
 
@@ -166,6 +197,15 @@ MUTATIONS: tuple[Mutation, ...] = (
         module=pdf,
         attribute="write",
         breakage=_timestamp_injected,
+    ),
+    Mutation(
+        name="postscript_bar",
+        requirement="RO-114",
+        check="renderspec_cross_format_rasters",
+        expect="paint differently",
+        module=postscript,
+        attribute="_op",
+        breakage=_first_bar_dropped,
     ),
     Mutation(
         name="miskeyed_subset_cache",
