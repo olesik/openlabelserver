@@ -11,6 +11,8 @@ milestone claims and its deferred table, and compares them with
 - the profiles ConformanceSpec §3 defines,
 - `PROFILE_REQUIREMENTS` in tests/conformance/runner.py,
 - `NOT_TESTED_REASONS` and `NOT_APPLICABLE_REASONS`,
+- the `module.attribute` names `MUTATIONS` in tests/conformance/mutations.py
+  patches, which ROADMAP.md's harness row has to list exactly,
 - and, when `--report` names one, a report the suite produced.
 
 Usage:
@@ -21,6 +23,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import sys
@@ -62,6 +65,12 @@ DEFERRED_ROW = re.compile(
     r"^\|(?!\s*Item\s*\|)(?!\s*-+\s*\|)\s*([^|]+?)\s*\|", re.MULTILINE
 )
 DEFERRED_HEADING = "## Tech Debt and Follow-Up Work"
+HARNESS_ITEM = "Harness patches private renderer attributes"
+MUTATIONS = ROOT / "tests" / "conformance" / "mutations.py"
+# A backticked dotted name: `composition.object_matrix`, `fonts.Sfnt.subset`.
+PATCHED = re.compile(r"`([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)`")
+# Files the harness row also names, which are not patched attributes.
+NOT_ATTRIBUTES = (".py", ".md", ".json", ".yaml", ".yml")
 
 
 def _section(text: str, heading: str, end: str) -> str:
@@ -165,6 +174,96 @@ def roadmap_deferred_items(text: str) -> list[str]:
     return [item.strip() for item in DEFERRED_ROW.findall(section)]
 
 
+def patched_attributes(source: str) -> list[str]:
+    """The `module.attribute` names `MUTATIONS` patches, in table order.
+
+    The row that lists them is prose, and prose drifts: `postscript._type42` joined
+    the harness in a later mutation while the row still listed the six attributes
+    before it. Reading the table the harness actually runs means the row cannot
+    outlive the mutations it describes.
+    """
+
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+    names: list[str] = []
+    for node in tree.body:
+        # The table is annotated, so it is an `AnnAssign` rather than an `Assign`.
+        if isinstance(node, ast.AnnAssign):
+            target = node.target.id if isinstance(node.target, ast.Name) else ""
+            value = node.value
+        elif isinstance(node, ast.Assign):
+            names_assigned = [
+                target.id for target in node.targets if isinstance(target, ast.Name)
+            ]
+            target = names_assigned[0] if names_assigned else ""
+            value = node.value
+        else:
+            continue
+        if target != "MUTATIONS" or value is None:
+            continue
+        for element in getattr(value, "elts", ()):
+            if not isinstance(element, ast.Call):
+                continue
+            keywords = {kw.arg: kw.value for kw in element.keywords if kw.arg}
+            module = keywords.get("module")
+            attribute = keywords.get("attribute")
+            if module is None:
+                continue
+            if not isinstance(attribute, ast.Constant):
+                continue
+            if not isinstance(attribute.value, str):
+                continue
+            names.append(f"{ast.unparse(module)}.{attribute.value}")
+        break
+    return list(dict.fromkeys(names))
+
+
+def harness_row(text: str) -> str | None:
+    """ROADMAP's deferred row that lists the attributes the harness patches."""
+
+    section = _section(text, DEFERRED_HEADING, "## How This Document Changes")
+    for line in section.splitlines():
+        if line.startswith("|") and HARNESS_ITEM in line:
+            return line
+    return None
+
+
+def check_harness_row(text: str, mutations_source: str) -> list[str]:
+    """Every way ROADMAP's harness row disagrees with the mutation table.
+
+    A mutation that patches a new private attribute makes the row's list
+    incomplete, and a refactor that renames one makes it name an attribute nothing
+    patches. Both leave prose that promises the harness breaks loudly on a rename
+    while the row itself has drifted, so the row is compared with the table.
+    """
+
+    problems: list[str] = []
+    actual = patched_attributes(mutations_source)
+    if not actual:
+        problems.append("tests/conformance/mutations.py publishes no patched attributes")
+        return problems
+    row = harness_row(text)
+    if row is None:
+        problems.append(f"ROADMAP.md defers no {HARNESS_ITEM!r} row")
+        return problems
+    named = {
+        name for name in PATCHED.findall(row) if not name.endswith(NOT_ATTRIBUTES)
+    }
+    missing = sorted(set(actual) - named)
+    stale = sorted(named - set(actual))
+    if missing:
+        problems.append(
+            f"ROADMAP.md's harness row omits {missing}, which mutations.py patches"
+        )
+    if stale:
+        problems.append(
+            f"ROADMAP.md's harness row names {stale}, which mutations.py does not patch"
+        )
+    return problems
+
+
 def expected_non_passes(
     profiles: dict[str, list[str]],
     not_tested: dict[str, str],
@@ -188,6 +287,7 @@ def check_roadmap(
     listed: list[str],
     not_tested: dict[str, str],
     not_applicable: dict[str, str],
+    mutations_source: str,
 ) -> list[str]:
     """Every way ROADMAP.md's conformance prose disagrees with the suite.
 
@@ -196,7 +296,10 @@ def check_roadmap(
     "`CP-API` pending" row did. A profile called unclaimed or deferred after the
     runner claimed it, a claimed list that has lost one, a count word that no
     longer matches and a checked milestone for a requirement the suite records as
-    unobservable all fail here rather than being left to a reader to notice.
+    unobservable all fail here rather than being left to a reader to notice. The
+    deferred table's harness row is compared with the mutations themselves, because
+    a list of private attributes is exactly the kind of detail a new mutation
+    leaves behind.
     """
 
     problems: list[str] = []
@@ -251,6 +354,7 @@ def check_roadmap(
                 problems.append(
                     f"ROADMAP.md defers {profile}, which section 3 does not define"
                 )
+    problems += check_harness_row(text, mutations_source)
     return problems
 
 
@@ -263,8 +367,12 @@ def check_claim(
     *,
     report: dict | None = None,
     roadmap_text: str,
+    mutations_text: str | None = None,
 ) -> list[str]:
     """Every way CONFORMANCE.md, ROADMAP.md and the suite that backs them disagree."""
+
+    if mutations_text is None:
+        mutations_text = MUTATIONS.read_text(encoding="utf-8")
 
     problems: list[str] = []
     defined = specification_profiles(spec_text)
@@ -290,7 +398,9 @@ def check_claim(
             f"{missing_from_claim} unclaimed"
         )
 
-    problems += check_roadmap(roadmap_text, defined, listed, not_tested, not_applicable)
+    problems += check_roadmap(
+        roadmap_text, defined, listed, not_tested, not_applicable, mutations_text
+    )
 
     expected = expected_non_passes(profiles, not_tested, not_applicable)
     rows = result_rows(claim_text)
