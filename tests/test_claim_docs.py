@@ -23,6 +23,7 @@ CLAIM = check_claim.CLAIM.read_text(encoding="utf-8")
 SPEC = check_claim.SPECIFICATION.read_text(encoding="utf-8")
 ROADMAP = check_claim.ROADMAP.read_text(encoding="utf-8")
 MUTATIONS = check_claim.MUTATIONS.read_text(encoding="utf-8")
+CHECKLIST_TEXT = check_claim.CHECKLIST.read_text(encoding="utf-8")
 HARNESS_ROW = next(
     line for line in ROADMAP.splitlines() if check_claim.HARNESS_ITEM in line
 )
@@ -33,6 +34,7 @@ def check(
     report: dict | None = None,
     roadmap: str = ROADMAP,
     mutations: str = MUTATIONS,
+    checklist: str = CHECKLIST_TEXT,
 ) -> list[str]:
     return check_claim.check_claim(
         text,
@@ -43,6 +45,7 @@ def check(
         report=report,
         roadmap_text=roadmap,
         mutations_text=mutations,
+        checklist_text=checklist,
     )
 
 
@@ -236,3 +239,54 @@ def test_the_harness_row_is_read_from_the_mutation_table() -> None:
     problems = " ".join(check(mutations=renamed))
     assert "postscript._type42_renamed" in problems
     assert "does not patch" in problems
+
+
+def test_a_checklist_that_never_claims_a_runner_profile_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace(
+        "API Conformance (`CP-API`, with", "API Conformance (with"
+    )
+    assert "never claims CP-API" in " ".join(check(checklist=broken))
+
+
+def test_a_checklist_that_claims_an_unclaimed_profile_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace(
+        "API Conformance (`CP-API`, with", "API Conformance (`CP-API`, `CP-PIPE`, with"
+    )
+    assert "claims CP-PIPE" in " ".join(check(checklist=broken))
+
+
+def test_a_checklist_not_tested_count_that_no_longer_matches_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace(
+        "Four\nrequirements of those profiles", "Five\nrequirements of those profiles"
+    )
+    assert "Five requirements" in " ".join(check(checklist=broken))
+
+
+def test_a_checklist_that_drops_a_not_tested_requirement_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace(
+        "`SS-116`, `SS-117` and `SS-120` need", "`SS-116` and `SS-117` need"
+    )
+    problems = " ".join(check(checklist=broken))
+    assert "SS-120" in problems and "not-tested" in problems
+
+
+def test_a_checklist_that_misstates_a_not_applicable_requirement_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace("`AP-114` not-applicable", "`AP-115` not-applicable")
+    assert "AP-115" in " ".join(check(checklist=broken))
+
+
+def test_a_checklist_that_widens_the_renderer_families_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace(
+        "`RO-*` and `DT-*` executed", "`RO-*`, `DT-*` and `PH-*` executed"
+    )
+    assert "'PH'" in " ".join(check(checklist=broken))
+
+
+def test_a_checklist_that_leaves_a_claimed_requirement_to_a_client_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace("`AP-113` left to", "`AP-101` left to")
+    assert "AP-101" in " ".join(check(checklist=broken))
+
+
+def test_a_checklist_without_a_conformance_section_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace("# Conformance\n", "# Compliance\n")
+    assert "no Conformance section" in " ".join(check(checklist=broken))

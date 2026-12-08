@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Check the published claim in CONFORMANCE.md and ROADMAP.md against the suite.
+"""Check the published claim in CONFORMANCE.md, ROADMAP.md and CHECKLIST.md.
 
 The claim is prose, and prose drifts: a profile can leave the claimed table, a
-requirement can lose its case, a count can stop matching the report, and a
-roadmap row can keep calling claimed work pending. This gate reads the
-claimed-profile table, the "not claimed" sentence, the results table and the
-counts from CONFORMANCE.md, and ROADMAP.md's conformance status row, its
-milestone claims and its deferred table, and compares them with
+requirement can lose its case, a count can stop matching the report, a roadmap
+row can keep calling claimed work pending, and a checklist can restate the
+counts it read a release ago. This gate reads the claimed-profile table, the
+"not claimed" sentence, the results table and the counts from CONFORMANCE.md,
+ROADMAP.md's conformance status row, its milestone claims and its deferred
+table, and CHECKLIST.md's Conformance section, and compares them with
 
 - the profiles ConformanceSpec §3 defines,
 - `PROFILE_REQUIREMENTS` in tests/conformance/runner.py,
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SPECIFICATION = ROOT / "specs" / "conformance" / "specification.md"
 CLAIM = ROOT / "CONFORMANCE.md"
 ROADMAP = ROOT / "ROADMAP.md"
+CHECKLIST = ROOT / "CHECKLIST.md"
 sys.path.insert(0, str(ROOT / "tests" / "conformance"))
 
 import runner  # noqa: E402
@@ -71,6 +73,24 @@ MUTATIONS = ROOT / "tests" / "conformance" / "mutations.py"
 PATCHED = re.compile(r"`([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)`")
 # Files the harness row also names, which are not patched attributes.
 NOT_ATTRIBUTES = (".py", ".md", ".json", ".yaml", ".yml")
+CHECKLIST_HEADING = "# Conformance"
+CHECKLIST_END = "# Definition of Done"
+# CHECKLIST.md has no table to read, so each restated claim is anchored by the
+# sentence that states it: the profiles the suite runs, the not-tested count and
+# its ids, the not-applicable id, the limitation, the families and the open ones.
+CHECKLIST_PROFILES = re.compile(r"ConformanceSpec profiles (.+?) covers")
+CHECKLIST_COUNTS = re.compile(r"(\w+) requirements of those profiles are reported as not-tested")
+# The API bullet names its profiles in one parenthetical, so every id up to its
+# close is read: an extra profile added there is a claim of that profile too.
+API_CLAIM = re.compile(r"API Conformance \((.{0,160})")
+RENDERER_CLAIM = re.compile(
+    r"Renderer Conformance \(`(CP-[A-Z]+)`:\s*((?:`[A-Z]{2}-\*`(?:,\s*|\s+and\s+)?)+)"
+)
+FAMILY = re.compile(r"`([A-Z]{2})-\*`")
+NOT_APPLICABLE_CLAIM = re.compile(r"`([A-Z]{2}-\d{3})` not-applicable")
+LIMITATION_CLAIM = re.compile(r"`([A-Z]{2}-\d{3})` recorded as a limitation")
+OPEN_CLAIM = re.compile(r"`(CP-[A-Z]+)` remains open")
+LEFT_CLAIM = re.compile(r"`([A-Z]{2}-\d{3})` left to `(CP-[A-Z]+)`")
 
 
 def _section(text: str, heading: str, end: str) -> str:
@@ -264,6 +284,164 @@ def check_harness_row(text: str, mutations_source: str) -> list[str]:
     return problems
 
 
+def checklist_claims(text: str) -> str:
+    """CHECKLIST.md's Conformance section with its wrapped lines joined."""
+
+    return " ".join(_section(text, CHECKLIST_HEADING, CHECKLIST_END).split())
+
+
+def checklist_profiles(section: str) -> tuple[list[str], str]:
+    """The profiles CHECKLIST names as run, then the engine profile it adds.
+
+    The sentence names the profiles `tests/conformance/` executes and then adds
+    `CP-CE` for the calibration engine, so the last id is read apart: it is
+    claimed by its own mention rather than by the list.
+    """
+
+    match = CHECKLIST_PROFILES.search(section)
+    if match is None:
+        return [], ""
+    ids = PROFILE_ID.findall(match.group(1))
+    if not ids:
+        return [], ""
+    return ids[:-1], ids[-1]
+
+
+def check_checklist(
+    text: str,
+    defined: list[str],
+    profiles: dict[str, list[str]],
+    not_tested: dict[str, str],
+    not_applicable: dict[str, str],
+) -> list[str]:
+    """Every way CHECKLIST.md's restated claim and counts disagree with the suite.
+
+    CHECKLIST restates the claim without a table to read: the profiles it runs, a
+    count of the requirements it reports `not-tested`, the ids behind that count,
+    the one `not-applicable` id, the requirement it records as a limitation, the
+    renderer families it claims and the profiles it leaves open. Each statement is
+    compared with `PROFILE_REQUIREMENTS` and both reason tables, so a profile the
+    runner stops claiming or a reason that becomes a pass cannot leave the
+    checklist agreeing with a claim the suite no longer makes.
+    """
+
+    problems: list[str] = []
+    section = checklist_claims(text)
+    if not section:
+        return ["CHECKLIST.md has no Conformance section"]
+
+    listed = list(profiles)
+    document, engine = checklist_profiles(section)
+    if not document:
+        problems.append("CHECKLIST.md names no ConformanceSpec profiles it runs")
+    claimed = [*document, engine] if engine else list(document)
+    api = API_CLAIM.search(section)
+    renderer = RENDERER_CLAIM.search(section)
+    if api is not None:
+        claimed += PROFILE_ID.findall(api.group(1))
+    if renderer is not None:
+        claimed.append(renderer.group(1))
+    claimed = list(dict.fromkeys(profile for profile in claimed if profile))
+
+    for profile in listed:
+        if profile not in claimed:
+            problems.append(
+                f"CHECKLIST.md never claims {profile}, which the runner claims"
+            )
+    for profile in claimed:
+        if profile not in listed:
+            problems.append(f"CHECKLIST.md claims {profile} and the runner does not")
+        elif profile not in defined:
+            problems.append(
+                f"CHECKLIST.md names {profile}, which section 3 does not define"
+            )
+
+    text_profiles = [
+        profile for profile in dict.fromkeys([*document, engine]) if profile in profiles
+    ]
+    expected_not_tested = {
+        requirement
+        for profile in text_profiles
+        for requirement in profiles[profile]
+        if requirement in not_tested
+    }
+    counts = CHECKLIST_COUNTS.search(section)
+    if counts is None:
+        problems.append("CHECKLIST.md states no count of the requirements it reports not-tested")
+    else:
+        stated = NUMBER_WORDS.get(counts.group(1).lower())
+        if stated != len(expected_not_tested):
+            problems.append(
+                f"CHECKLIST.md says {counts.group(1)} requirements of {text_profiles} "
+                f"are not-tested and the reason tables hold {len(expected_not_tested)}"
+            )
+        tail = section[counts.start() :]
+        end = tail.find(". ")
+        named = {
+            requirement
+            for requirement in REQUIREMENT_ID.findall(tail[: end if end != -1 else len(tail)])
+            if requirement in not_tested
+        }
+        if named != expected_not_tested:
+            problems.append(
+                f"CHECKLIST.md names {sorted(named)} as not-tested and the reason "
+                f"tables hold {sorted(expected_not_tested)} for those profiles"
+            )
+
+    for requirement in NOT_APPLICABLE_CLAIM.findall(section):
+        if requirement not in not_applicable:
+            problems.append(
+                f"CHECKLIST.md calls {requirement} not-applicable and the reason "
+                "tables do not"
+            )
+        elif not any(requirement in entries for entries in profiles.values()):
+            problems.append(
+                f"CHECKLIST.md calls {requirement} not-applicable and no claimed "
+                "profile contains it"
+            )
+
+    for requirement in LIMITATION_CLAIM.findall(section):
+        if requirement not in not_tested:
+            problems.append(
+                f"CHECKLIST.md records {requirement} as a limitation and the reason "
+                "tables record no not-tested reason for it"
+            )
+
+    if renderer is not None:
+        profile, families = renderer.group(1), renderer.group(2)
+        if profile in profiles:
+            shared = set.intersection(*(set(entries) for entries in profiles.values()))
+            expected = {
+                requirement[:2]
+                for requirement in profiles[profile]
+                if requirement not in shared
+            }
+            stated_families = set(FAMILY.findall(families))
+            if stated_families != expected:
+                problems.append(
+                    f"CHECKLIST.md's {profile} bullet lists {sorted(stated_families)} "
+                    f"and the runner's {profile} holds {sorted(expected)}"
+                )
+
+    for profile in OPEN_CLAIM.findall(section):
+        if profile in listed:
+            problems.append(
+                f"CHECKLIST.md says {profile} remains open and the runner claims it"
+            )
+        elif profile not in defined:
+            problems.append(
+                f"CHECKLIST.md names {profile}, which section 3 does not define"
+            )
+
+    for requirement, profile in LEFT_CLAIM.findall(section):
+        if any(requirement in entries for entries in profiles.values()):
+            problems.append(
+                f"CHECKLIST.md leaves {requirement} to {profile} and a claimed "
+                "profile contains it"
+            )
+    return problems
+
+
 def expected_non_passes(
     profiles: dict[str, list[str]],
     not_tested: dict[str, str],
@@ -368,11 +546,14 @@ def check_claim(
     report: dict | None = None,
     roadmap_text: str,
     mutations_text: str | None = None,
+    checklist_text: str | None = None,
 ) -> list[str]:
-    """Every way CONFORMANCE.md, ROADMAP.md and the suite that backs them disagree."""
+    """Every way CONFORMANCE.md, ROADMAP.md, CHECKLIST.md and the suite disagree."""
 
     if mutations_text is None:
         mutations_text = MUTATIONS.read_text(encoding="utf-8")
+    if checklist_text is None:
+        checklist_text = CHECKLIST.read_text(encoding="utf-8")
 
     problems: list[str] = []
     defined = specification_profiles(spec_text)
@@ -400,6 +581,9 @@ def check_claim(
 
     problems += check_roadmap(
         roadmap_text, defined, listed, not_tested, not_applicable, mutations_text
+    )
+    problems += check_checklist(
+        checklist_text, defined, profiles, not_tested, not_applicable
     )
 
     expected = expected_non_passes(profiles, not_tested, not_applicable)
@@ -485,6 +669,7 @@ def main(argv: list[str] | None = None) -> int:
         report = json.loads(path.read_text(encoding="utf-8"))
 
     roadmap_text = ROADMAP.read_text(encoding="utf-8")
+    checklist_text = CHECKLIST.read_text(encoding="utf-8")
     problems = check_claim(
         claim_text,
         spec_text,
@@ -493,6 +678,7 @@ def main(argv: list[str] | None = None) -> int:
         runner.NOT_APPLICABLE_REASONS,
         report=report,
         roadmap_text=roadmap_text,
+        checklist_text=checklist_text,
     )
     if problems:
         for problem in problems:
@@ -502,7 +688,7 @@ def main(argv: list[str] | None = None) -> int:
 
     source = "the report and the runner" if report is not None else "the runner"
     print(
-        f"the claim and the roadmap agree with {source}: "
+        f"the claim, the roadmap and the checklist agree with {source}: "
         f"{len(runner.PROFILE_REQUIREMENTS)} profiles"
     )
     return 0
