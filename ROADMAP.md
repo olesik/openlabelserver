@@ -194,7 +194,7 @@ are recorded here so they are not lost, and each names what would schedule it.
 | Item | Why it is deferred | Trigger |
 |------|--------------------|---------|
 | `DT-102` beyond the uncompressed path | The comparison now runs on `ubuntu-latest` and `windows-latest` against the published manifest, but the goldens set `output.compress: false` because deflate output can differ between zlib builds, and macOS and arm64 are not in CI | A zlib build that matches across runners, or goldens that pin compressed bytes |
-| Harness patches private renderer attributes | `mutations.py` replaces `composition.object_matrix`, `composition._opacity`, `composition._hidden`, `pdf.write`, `fonts.Sfnt.subset` and `postscript._op`; a rename breaks the harness loudly instead of skipping it, but the file needs the same edit | Whenever those modules are refactored |
+| Harness patches private renderer attributes | `mutations.py` replaces `composition.object_matrix`, `composition._opacity`, `composition._hidden`, `pdf.write`, `fonts.Sfnt.subset`, `postscript._op` and `postscript._type42`; a rename breaks the harness loudly instead of skipping it, but the file needs the same edit, and `scripts/check_claim.py` reads this list from `MUTATIONS`, so a mutation that patches a new attribute fails CI until this row names it | Whenever those modules are refactored |
 | Compression-enabled golden artifact | Both published goldens set `output.compress: false` because deflate output can differ between zlib builds, so the default compressed path is byte-unpinned | When the zlib builds match across runners |
 | Artifact-level pagination | Page expansion is covered at the plan level; the artifact's page count and page order are not asserted | The first multi-page stock document |
 | Parallel case runner | 600 dpi rasterization across the suite dominates CI time; running cases concurrently would help, but risks flakiness in a suite whose value is determinism | When CI runtime starts blocking review |
@@ -202,7 +202,7 @@ are recorded here so they are not lost, and each names what would schedule it.
 
 ## How This Document Changes
 
-- **ROADMAP.md** — High-level direction and milestone status (this file); its conformance status row, its v1.0 milestone and its deferred table are checked against the suite by `scripts/check_claim.py`, so a profile it calls pending after the suite claimed it fails CI
+- **ROADMAP.md** — High-level direction and milestone status (this file); its conformance status row, its v1.0 milestone, its deferred table and the attribute list of its harness row are checked against the suite by `scripts/check_claim.py`, so a profile it calls pending after the suite claimed it, or an attribute list a new mutation has outgrown, fails CI
 - **MILESTONES.md** — Wave definitions and subsystem ownership
 - **CHECKLIST.md** — Granular completion tracking
 - **CHANGELOG.md** — What shipped in each release

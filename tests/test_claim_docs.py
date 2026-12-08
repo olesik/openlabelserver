@@ -22,10 +22,17 @@ PROFILE_REQUIREMENTS = runner.PROFILE_REQUIREMENTS
 CLAIM = check_claim.CLAIM.read_text(encoding="utf-8")
 SPEC = check_claim.SPECIFICATION.read_text(encoding="utf-8")
 ROADMAP = check_claim.ROADMAP.read_text(encoding="utf-8")
+MUTATIONS = check_claim.MUTATIONS.read_text(encoding="utf-8")
+HARNESS_ROW = next(
+    line for line in ROADMAP.splitlines() if check_claim.HARNESS_ITEM in line
+)
 
 
 def check(
-    text: str = CLAIM, report: dict | None = None, roadmap: str = ROADMAP
+    text: str = CLAIM,
+    report: dict | None = None,
+    roadmap: str = ROADMAP,
+    mutations: str = MUTATIONS,
 ) -> list[str]:
     return check_claim.check_claim(
         text,
@@ -35,6 +42,7 @@ def check(
         NOT_APPLICABLE_REASONS,
         report=report,
         roadmap_text=roadmap,
+        mutations_text=mutations,
     )
 
 
@@ -196,3 +204,35 @@ def test_a_roadmap_deferred_row_naming_a_claimed_profile_is_caught() -> None:
 def test_a_roadmap_without_a_deferred_table_is_caught() -> None:
     broken = ROADMAP.replace("## Tech Debt and Follow-Up Work", "## Follow-Up Work")
     assert "Tech Debt" in " ".join(check(roadmap=broken))
+
+
+def test_a_harness_row_that_omits_a_patched_attribute_is_caught() -> None:
+    broken = ROADMAP.replace(
+        HARNESS_ROW, HARNESS_ROW.replace(" and `postscript._type42`", "")
+    )
+    problems = " ".join(check(roadmap=broken))
+    assert "postscript._type42" in problems and "omits" in problems
+
+
+def test_a_harness_row_that_names_an_unpatched_attribute_is_caught() -> None:
+    row = HARNESS_ROW.replace(
+        "`postscript._op`", "`postscript._op`, `postscript._ghost`"
+    )
+    problems = " ".join(check(roadmap=ROADMAP.replace(HARNESS_ROW, row)))
+    assert "postscript._ghost" in problems and "does not patch" in problems
+
+
+def test_a_roadmap_without_the_harness_row_is_caught() -> None:
+    broken = ROADMAP.replace(
+        HARNESS_ROW, HARNESS_ROW.replace(check_claim.HARNESS_ITEM, "Harness edits")
+    )
+    assert "Harness patches private renderer attributes" in " ".join(check(roadmap=broken))
+
+
+def test_the_harness_row_is_read_from_the_mutation_table() -> None:
+    renamed = MUTATIONS.replace(
+        '        attribute="_type42",', '        attribute="_type42_renamed",'
+    )
+    problems = " ".join(check(mutations=renamed))
+    assert "postscript._type42_renamed" in problems
+    assert "does not patch" in problems

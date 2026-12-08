@@ -265,7 +265,11 @@ runner's, its count word must match, and no profile it calls unclaimed or defers
 may be one the suite claims; a checked milestone that names a profile the runner
 does not claim, or a requirement the reason tables record as unobservable, fails
 too. Without this the roadmap is the one place the claim can go stale, which is
-how it kept claiming `CP-API` after the suite had stopped claiming it.
+how it kept claiming `CP-API` after the suite had stopped claiming it. The
+deferred table's harness row is compared with `MUTATIONS` as well: the private
+attributes it lists are the ones the mutation table patches, so a mutation that
+replaces a new attribute — `postscript._type42` was the last — fails the gate
+until the row names it.
 
 `mutations.py` keeps the cases honest. It applies eight named renderer breakages
 — a group's matrix, its opacity and its visibility ignored, a creation timestamp
