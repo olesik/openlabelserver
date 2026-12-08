@@ -8,7 +8,7 @@ This document tracks planned work and current status. It complements [MILESTONES
 
 ## Current Status
 
-**Phase:** Waves 0–2 complete — specifications, platform scaffolding and CI are in place. Wave 3 (Renderer) in progress.
+**Phase:** Waves 0–5 complete — specifications, platform scaffolding and CI, the renderer, the backend and printing are in place. Wave 6 (Frontend) has not started; physical print validation and the `CP-PIPE` profile still need a printer.
 
 OpenLabelServer is in early development. The public specifications are published and stable enough for conformance-driven implementation, and the renderer implements them for text, shapes, images, barcodes, QR codes and SVG artwork. The backend serves every operation API §8 publishes and executes the render and print jobs it accepts; printing discovers CUPS queues, applies the CalibrationSpec Section 7 transform and submits and reads back jobs over IPP; the frontend has not started.
 
