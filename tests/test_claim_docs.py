@@ -279,7 +279,8 @@ def test_a_checklist_that_widens_the_renderer_families_is_caught() -> None:
     broken = CHECKLIST_TEXT.replace(
         "`RO-*` and `DT-*` executed", "`RO-*`, `DT-*` and `PH-*` executed"
     )
-    assert "'PH'" in " ".join(check(checklist=broken))
+    problems = " ".join(check(checklist=broken))
+    assert "families for CP-RND" in problems and "'PH'" in problems
 
 
 def test_a_checklist_that_leaves_a_claimed_requirement_to_a_client_is_caught() -> None:
