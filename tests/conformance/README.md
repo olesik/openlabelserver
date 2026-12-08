@@ -271,6 +271,15 @@ attributes it lists are the ones the mutation table patches, so a mutation that
 replaces a new attribute — `postscript._type42` was the last — fails the gate
 until the row names it.
 
+[CHECKLIST.md](../../CHECKLIST.md) restates the claim and its counts without a
+table, so `scripts/check_claim.py` reads its Conformance section sentence by
+sentence: the profiles it runs and claims, its count of `not-tested` requirements
+and the ids behind it, its `not-applicable` id, the requirement it records as a
+limitation, the renderer families it lists and the profiles it leaves open each
+have to agree with `PROFILE_REQUIREMENTS` and both reason tables. Without that the
+checklist could keep saying four requirements are untested after one gained a
+case, or keep calling a profile open after the runner claimed it.
+
 `mutations.py` keeps the cases honest. It applies eight named renderer breakages
 — a group's matrix, its opacity and its visibility ignored, a creation timestamp
 written into the PDF, one font subset cached across documents, the PostScript

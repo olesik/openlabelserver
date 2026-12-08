@@ -69,7 +69,12 @@ v1.0 milestone and the deferred table must name the profiles the runner claims,
 and a checked milestone may not name a requirement the reason tables record as
 unobservable. The deferred table's harness row is held to `MUTATIONS` as well: it
 must list exactly the `module.attribute` pairs the mutation table patches, so a
-breakage that replaces a new private attribute cannot leave the row's list short. A profile, a requirement, a status or a count that drifts from the
+breakage that replaces a new private attribute cannot leave the row's list short.
+[CHECKLIST.md](CHECKLIST.md)'s Conformance section is read the same way: the
+profiles it claims, its count of `not-tested` requirements and the ids behind it,
+its `not-applicable` id, the requirement it records as a limitation, the renderer
+families it lists and the profiles it leaves open must agree with
+`PROFILE_REQUIREMENTS` and both reason tables. A profile, a requirement, a status or a count that drifts from the
 suite fails `scripts/test.sh` and with it the **Specification Tests** workflow,
 which runs it against the artifact it publishes.
 
