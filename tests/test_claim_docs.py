@@ -6,6 +6,7 @@ gate silently agree with a wrong document fails here rather than shipping.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -387,3 +388,139 @@ def test_a_checklist_requirement_put_outside_the_claimed_set_is_caught() -> None
     broken = CHECKLIST_TEXT.replace("`AP-113` out of the set", "`AP-101` out of the set")
     problems = " ".join(check(checklist=broken))
     assert "AP-101" in problems and "out of the claimed set" in problems
+
+
+def test_an_unknown_status_row_is_caught() -> None:
+    broken = ROADMAP.replace(
+        "| Docker / CI | Platform scaffolding complete",
+        "| Frontend | In progress |\n| Docker / CI | Platform scaffolding complete",
+    )
+    problems = " ".join(check(roadmap=broken))
+    assert "Frontend" in problems and "does not check" in problems
+
+
+def test_a_status_table_that_disappears_is_caught() -> None:
+    broken = ROADMAP.replace("## Current Status", "## Status")
+    assert "no Area/Status table" in " ".join(check(roadmap=broken))
+
+
+def test_a_phase_line_that_disappears_is_caught() -> None:
+    line = next(line for line in ROADMAP.splitlines() if line.startswith("**Phase:**"))
+    assert "no phase line" in " ".join(check(roadmap=ROADMAP.replace(line + "\n", "")))
+
+
+def test_a_published_spec_whose_title_states_another_version_is_caught(
+    tmp_path: Path,
+) -> None:
+    document = tmp_path / "specs" / "renderspec" / "specification.md"
+    document.parent.mkdir(parents=True)
+    document.write_text("# RenderSpec Specification v1.1\n", encoding="utf-8")
+    (document.parent / "schema.json").write_text("{}", encoding="utf-8")
+    problems = " ".join(check_claim.published_spec("RenderSpec v1.0", "Published (v1.0 draft)", tmp_path))
+    assert "v1.0" in problems and "v1.1" in problems
+
+
+def test_a_published_spec_without_a_schema_is_caught(tmp_path: Path) -> None:
+    document = tmp_path / "specs" / "api" / "specification.md"
+    document.parent.mkdir(parents=True)
+    document.write_text("# OpenLabelServer REST API Specification v1.0\n", encoding="utf-8")
+    problems = " ".join(check_claim.published_spec("REST API v1.0", "Published (v1.0 draft)", tmp_path))
+    assert "REST API" in problems and "no schema" in problems
+
+
+def test_a_governance_row_that_lost_a_file_is_caught(tmp_path: Path) -> None:
+    for name in check_claim.GOVERNANCE_FILES:
+        if name == "SECURITY.md":
+            continue
+        path = tmp_path / name
+        if name.endswith("ISSUE_TEMPLATE"):
+            path.mkdir(parents=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x", encoding="utf-8")
+    problems = " ".join(check_claim.check_status_rows(ROADMAP, list(PROFILE_REQUIREMENTS), PROFILE_REQUIREMENTS, tmp_path))
+    assert "SECURITY.md" in problems and "governance complete" in problems
+
+
+def test_platform_scaffolding_that_lost_a_compose_file_is_caught(tmp_path: Path) -> None:
+    for name in check_claim.PLATFORM_FILES:
+        if name.endswith("docker-compose.prod.yml"):
+            continue
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x", encoding="utf-8")
+    problems = " ".join(check_claim.check_status_rows(ROADMAP, list(PROFILE_REQUIREMENTS), PROFILE_REQUIREMENTS, tmp_path))
+    assert "docker-compose.prod.yml" in problems and "scaffolding complete" in problems
+
+
+def test_a_release_workflow_the_row_calls_pending_is_caught(tmp_path: Path) -> None:
+    workflow = tmp_path / ".github" / "workflows" / "release.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text("name: Release\non:\n  push:\n    tags:\n      - 'v*'\n", encoding="utf-8")
+    assert check_claim.release_pipeline(tmp_path) is True
+    problems = " ".join(check_claim.check_status_rows(ROADMAP, list(PROFILE_REQUIREMENTS), PROFILE_REQUIREMENTS, tmp_path))
+    assert "release pipeline is pending" in problems
+
+
+def test_a_tag_trigger_the_row_calls_pending_is_caught(tmp_path: Path) -> None:
+    workflow = tmp_path / ".github" / "workflows" / "test.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text("name: Test\non:\n  push:\n    tags: ['v*']\n", encoding="utf-8")
+    assert check_claim.release_pipeline(tmp_path) is True
+
+
+def test_the_repository_publishes_no_release_workflow() -> None:
+    assert check_claim.release_pipeline() is False
+    assert check_claim.frontend_started() is False
+
+
+def test_a_frontend_that_started_is_caught_in_the_row_and_the_phase_line(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "frontend" / "src").mkdir(parents=True)
+    problems = " ".join(check_claim.check_status_rows(ROADMAP, list(PROFILE_REQUIREMENTS), PROFILE_REQUIREMENTS, tmp_path))
+    assert "frontend is not started" in problems
+    problems = " ".join(
+        check_claim.check_phase_line(
+            ROADMAP,
+            check_claim.specification_profiles(SPEC),
+            list(PROFILE_REQUIREMENTS),
+            PROFILE_REQUIREMENTS,
+            tmp_path,
+        )
+    )
+    assert "Wave 6 (Frontend) has not started" in problems
+
+
+def test_a_frontend_manifest_with_a_dependency_is_caught(tmp_path: Path) -> None:
+    manifest = tmp_path / "frontend" / "package.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"dependencies": {"vue": "^3.4.0"}}), encoding="utf-8")
+    assert check_claim.frontend_started(tmp_path) is True
+
+
+def test_a_phase_line_naming_a_claimed_profile_is_caught() -> None:
+    broken = ROADMAP.replace(
+        "physical print validation and the `CP-PIPE` profile still need a printer",
+        "physical print validation and the `CP-API` profile still need a printer",
+    )
+    problems = " ".join(check(roadmap=broken))
+    assert "CP-API" in problems and "phase line" in problems
+
+
+def test_a_phase_line_naming_an_undefined_profile_is_caught() -> None:
+    broken = ROADMAP.replace("the `CP-PIPE` profile", "the `CP-FOO` profile")
+    problems = " ".join(check(roadmap=broken))
+    assert "CP-FOO" in problems and "does not define" in problems
+
+
+def test_a_phase_line_promising_a_printer_while_ph_is_claimed_is_caught() -> None:
+    problems = " ".join(
+        check_claim.check_phase_line(
+            ROADMAP,
+            check_claim.specification_profiles(SPEC),
+            ["CP-RS"],
+            {"CP-RS": ["PH-101"]},
+        )
+    )
+    assert "PH-*" in problems and "needs a printer" in problems

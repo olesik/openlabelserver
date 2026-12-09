@@ -294,6 +294,19 @@ not-applicable, or puts outside the claimed set while a claimed profile contains
 it, fails the gate. Counts that record the past, such as the older changelog
 entries ROADMAP's deferred table quotes, stay prose.
 
+[ROADMAP.md](../../ROADMAP.md)'s Current Status is read the same way: its phase line
+and each status row name files, so each claim is read back from the tree. The
+governance row is held to the files it calls complete, a published row to the
+specification whose title states its version and the schema beside it, the
+implementation row to the directories it names and a frontend that counts as
+started only when `frontend/` gains a source tree or a manifest that declares one,
+and the Docker/CI row to the compose files and workflows it calls complete and to
+no release workflow while it calls the pipeline pending. A phase line that names a
+profile the suite claims, promises a printer while a claimed `PH-*` requirement
+exists, or calls the frontend unstarted after it started fails, and so does a status
+row the gate does not know. The wave range and each row's account of what the code
+does stay prose: a wave completing is a planning decision, not a file.
+
 `mutations.py` keeps the cases honest. It applies eight named renderer breakages
 — a group's matrix, its opacity and its visibility ignored, a creation timestamp
 written into the PDF, one font subset cached across documents, the PostScript

@@ -120,6 +120,45 @@ LIMITATION_BULLET = re.compile(r"^- \*\*")
 # The bold label of a limitation names what it explains; other ids a bullet cites
 # (a case it uses as evidence) are not claims that the requirement is unobservable.
 LIMITATION_LABEL = re.compile(r"\*\*(.+?)\*\*")
+# ROADMAP's Current Status section is read against the repository it describes:
+# the files its governance row calls complete, the specification each published
+# row names, the directories its implementation row names, the frontend state
+# both that row and the phase line state, and the release pipeline its Docker/CI
+# row calls pending. A row the gate does not know fails, so a new status row
+# cannot join the table unchecked.
+STATUS_END = "## Guiding Priorities"
+PHASE_LINE = re.compile(r"^\*\*Phase:\*\*\s*(.+)$", re.MULTILINE)
+STATUS_CELLS = re.compile(r"^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*$", re.MULTILINE)
+SPEC_VERSION = re.compile(r"\bv?(\d+\.\d+)\b")
+RELEASE_TRIGGER = re.compile(r"^\s{0,4}(?:release|tags):", re.MULTILINE)
+GOVERNANCE_FILES = (
+    "AGENTS.md",
+    "CHANGELOG.md",
+    "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
+    "LICENSE",
+    "README.md",
+    "ROADMAP.md",
+    "SECURITY.md",
+    ".github/CODEOWNERS",
+    ".github/pull_request_template.md",
+    ".github/ISSUE_TEMPLATE",
+)
+PLATFORM_FILES = (
+    "docker/docker-compose.yml",
+    "docker/docker-compose.dev.yml",
+    "docker/docker-compose.prod.yml",
+    ".github/workflows/lint.yml",
+    ".github/workflows/test.yml",
+)
+REFERENCE_DIRECTORIES = ("renderer", "backend", "printing")
+SPEC_DIRECTORIES = {
+    "RenderSpec v1.0": "renderspec",
+    "StockSpec v1.0": "stockspec",
+    "CalibrationSpec v1.0": "calibrationspec",
+    "REST API v1.0": "api",
+    "Conformance specification": "conformance",
+}
 
 
 def _section(text: str, heading: str, end: str) -> str:
@@ -435,6 +474,200 @@ def check_checklist(
     return problems
 
 
+def status_rows(text: str) -> dict[str, str]:
+    """ROADMAP's Current Status table as area → status cell."""
+
+    rows: dict[str, str] = {}
+    for area, status in STATUS_CELLS.findall(_section(text, "## Current Status", STATUS_END)):
+        if area == "Area" or set(area) == {"-"}:
+            continue
+        rows[area] = status
+    return rows
+
+
+def phase_line(text: str) -> str:
+    """ROADMAP's bolded phase line, or an empty string when it states none."""
+
+    match = PHASE_LINE.search(text)
+    return match.group(1).strip() if match else ""
+
+
+def frontend_started(root: Path = ROOT) -> bool:
+    """Whether `frontend/` holds an application rather than a placeholder.
+
+    The roadmap says the frontend has not started, so the claim needs a fact to
+    go stale against: a source tree, or a package manifest that declares a
+    dependency or a script. The manifest is empty while the wave has not begun.
+    """
+
+    directory = root / "frontend"
+    if (directory / "src").is_dir():
+        return True
+    package = directory / "package.json"
+    if not package.is_file():
+        return False
+    try:
+        data = json.loads(package.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return False
+    return bool(data.get("dependencies") or data.get("scripts"))
+
+
+def release_pipeline(root: Path = ROOT) -> bool:
+    """Whether a workflow publishes a release: a release or tag trigger or a name."""
+
+    workflows = root / ".github" / "workflows"
+    for path in sorted(workflows.glob("*.y*ml")) if workflows.is_dir() else ():
+        if "release" in path.name.lower() or "publish" in path.name.lower():
+            return True
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if RELEASE_TRIGGER.search(text):
+            return True
+    return False
+
+
+def check_status_rows(
+    text: str, listed: list[str], profiles: dict[str, list[str]], root: Path = ROOT
+) -> list[str]:
+    """Every way ROADMAP's Current Status table disagrees with the repository.
+
+    Each row states a fact about files: governance complete, specifications
+    published at a version, the renderer and services in place, the frontend not
+    started, platform scaffolding complete and the release pipeline pending. Each
+    is read back from the tree, and a row the gate does not recognise fails rather
+    than sitting in the table unchecked.
+    """
+
+    problems: list[str] = []
+    rows = status_rows(text)
+    if not rows:
+        return ["ROADMAP.md's Current Status section has no Area/Status table"]
+    started = frontend_started(root)
+    for area, status in rows.items():
+        if area == "Conformance suite":
+            continue
+        if area == "Governance & repository":
+            absent = [name for name in GOVERNANCE_FILES if not (root / name).exists()]
+            if absent:
+                problems.append(
+                    f"ROADMAP.md calls governance complete and {absent} do not exist"
+                )
+        elif area in SPEC_DIRECTORIES:
+            if status.startswith("Published"):
+                problems += published_spec(area, status, root)
+        elif area == "Reference implementation":
+            absent = [
+                f"{name}/"
+                for name in REFERENCE_DIRECTORIES
+                if f"`{name}/`" in status and not (root / name).is_dir()
+            ]
+            if absent:
+                problems.append(
+                    f"ROADMAP.md names {absent} in its implementation row and they do not exist"
+                )
+            if "frontend not started" in status and started:
+                problems.append(
+                    "ROADMAP.md says the frontend is not started and frontend/ holds an "
+                    "application"
+                )
+        elif area == "Docker / CI":
+            if "scaffolding complete" in status:
+                absent = [name for name in PLATFORM_FILES if not (root / name).exists()]
+                if absent:
+                    problems.append(
+                        f"ROADMAP.md calls platform scaffolding complete and {absent} do "
+                        "not exist"
+                    )
+            if "release pipeline pending" in status and release_pipeline(root):
+                problems.append(
+                    "ROADMAP.md says the release pipeline is pending and a workflow "
+                    "publishes releases"
+                )
+        else:
+            problems.append(
+                f"ROADMAP.md's status table lists {area!r}, which scripts/check_claim.py "
+                "does not check"
+            )
+    return problems
+
+
+def published_spec(area: str, status: str, root: Path = ROOT) -> list[str]:
+    """Why a row that calls a specification published is wrong, if it is.
+
+    Published means the specification document exists, its title states the
+    version the row claims, and a machine-readable contract sits beside it.
+    """
+
+    directory = SPEC_DIRECTORIES[area]
+    document = root / "specs" / directory / "specification.md"
+    if not document.is_file():
+        return [
+            f"ROADMAP.md calls {area} published and "
+            f"specs/{directory}/specification.md does not exist"
+        ]
+    problems: list[str] = []
+    title = document.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+    version = SPEC_VERSION.search(status)
+    if version is not None and f"v{version.group(1)}" not in title:
+        problems.append(
+            f"ROADMAP.md calls {area} published at v{version.group(1)} and the "
+            f"specification's title says {title!r}"
+        )
+    if not any(
+        (root / "specs" / directory / name).is_file()
+        for name in ("schema.json", "openapi.yaml")
+    ):
+        problems.append(
+            f"ROADMAP.md calls {area} published and specs/{directory}/ holds no schema"
+        )
+    return problems
+
+
+def check_phase_line(
+    text: str,
+    defined: list[str],
+    listed: list[str],
+    profiles: dict[str, list[str]],
+    root: Path = ROOT,
+) -> list[str]:
+    """Every way ROADMAP's phase line claims work the repository has finished.
+
+    The phase line says which waves are complete, that the frontend has not
+    started, and that physical print validation and `CP-PIPE` need a printer. The
+    parts that are repository facts are read back: a profile it calls work to do
+    must be unclaimed, a frontend it calls unstarted must be unstarted, and a
+    print path it calls unobserved must have no claimed `PH-*` requirement. The
+    wave range stays prose, because which wave is complete is a planning fact.
+    """
+
+    line = phase_line(text)
+    if not line:
+        return ["ROADMAP.md's Current Status section has no phase line"]
+    problems: list[str] = []
+    for profile in dict.fromkeys(PROFILE_ID.findall(line)):
+        if profile in listed:
+            problems.append(
+                f"ROADMAP.md's phase line names {profile} as work that needs a printer "
+                "and the suite claims it"
+            )
+        elif profile not in defined:
+            problems.append(
+                f"ROADMAP.md's phase line names {profile}, which section 3 does not define"
+            )
+    families = {requirement[:2] for entries in profiles.values() for requirement in entries}
+    if "need a printer" in line and "PH" in families:
+        problems.append(
+            "ROADMAP.md's phase line says physical print validation needs a printer and "
+            "a claimed profile holds a `PH-*` requirement"
+        )
+    if "Frontend" in line and "has not started" in line and frontend_started(root):
+        problems.append(
+            "ROADMAP.md's phase line says Wave 6 (Frontend) has not started and "
+            "frontend/ holds an application"
+        )
+    return problems
+
+
 def workflow_job(text: str, name: str) -> str:
     """The lines of one job in a GitHub Actions workflow, or an empty string."""
 
@@ -702,6 +935,8 @@ def check_roadmap(
     not_tested: dict[str, str],
     not_applicable: dict[str, str],
     mutations_source: str,
+    profiles: dict[str, list[str]],
+    root: Path = ROOT,
 ) -> list[str]:
     """Every way ROADMAP.md's conformance prose disagrees with the suite.
 
@@ -769,6 +1004,8 @@ def check_roadmap(
                     f"ROADMAP.md defers {profile}, which section 3 does not define"
                 )
     problems += check_harness_row(text, mutations_source)
+    problems += check_status_rows(text, listed, profiles, root)
+    problems += check_phase_line(text, defined, listed, profiles, root)
     return problems
 
 
@@ -784,6 +1021,7 @@ def check_claim(
     mutations_text: str | None = None,
     checklist_text: str | None = None,
     workflow_text: str | None = None,
+    root: Path | None = None,
 ) -> list[str]:
     """Every way CONFORMANCE.md, ROADMAP.md, CHECKLIST.md and the suite disagree."""
 
@@ -793,6 +1031,8 @@ def check_claim(
         checklist_text = CHECKLIST.read_text(encoding="utf-8")
     if workflow_text is None:
         workflow_text = WORKFLOW.read_text(encoding="utf-8") if WORKFLOW.is_file() else ""
+    if root is None:
+        root = ROOT
 
     problems: list[str] = []
     defined = specification_profiles(spec_text)
@@ -819,7 +1059,7 @@ def check_claim(
         )
 
     problems += check_roadmap(
-        roadmap_text, defined, listed, not_tested, not_applicable, mutations_text
+        roadmap_text, defined, listed, not_tested, not_applicable, mutations_text, profiles, root
     )
     problems += check_checklist(
         checklist_text, defined, profiles, not_tested, not_applicable
