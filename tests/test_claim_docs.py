@@ -24,6 +24,7 @@ SPEC = check_claim.SPECIFICATION.read_text(encoding="utf-8")
 ROADMAP = check_claim.ROADMAP.read_text(encoding="utf-8")
 MUTATIONS = check_claim.MUTATIONS.read_text(encoding="utf-8")
 CHECKLIST_TEXT = check_claim.CHECKLIST.read_text(encoding="utf-8")
+WORKFLOW = check_claim.WORKFLOW.read_text(encoding="utf-8")
 HARNESS_ROW = next(
     line for line in ROADMAP.splitlines() if check_claim.HARNESS_ITEM in line
 )
@@ -35,6 +36,7 @@ def check(
     roadmap: str = ROADMAP,
     mutations: str = MUTATIONS,
     checklist: str = CHECKLIST_TEXT,
+    workflow: str = WORKFLOW,
 ) -> list[str]:
     return check_claim.check_claim(
         text,
@@ -46,6 +48,7 @@ def check(
         roadmap_text=roadmap,
         mutations_text=mutations,
         checklist_text=checklist,
+        workflow_text=workflow,
     )
 
 
@@ -291,3 +294,96 @@ def test_a_checklist_that_leaves_a_claimed_requirement_to_a_client_is_caught() -
 def test_a_checklist_without_a_conformance_section_is_caught() -> None:
     broken = CHECKLIST_TEXT.replace("# Conformance\n", "# Compliance\n")
     assert "no Conformance section" in " ".join(check(checklist=broken))
+
+
+def test_a_determinism_case_the_workflow_does_not_run_is_caught() -> None:
+    broken = CLAIM.replace("`RO-114` and every `DT-*` case", "and every `DT-*` case")
+    problems = " ".join(check(broken))
+    assert "RO-114" in problems and "filter" in problems
+
+
+def test_a_workflow_filter_the_environments_section_omits_is_caught() -> None:
+    broken = WORKFLOW.replace(
+        "          python tests/conformance/runner.py --filter RO-114 | tee -a "
+        "conformance-determinism-windows.txt\n",
+        "",
+    )
+    problems = " ".join(check(workflow=broken))
+    assert "RO-114" in problems and "test.yml filters" in problems
+
+
+def test_a_workflow_runner_the_environments_section_misstates_is_caught() -> None:
+    broken = WORKFLOW.replace("    runs-on: windows-latest", "    runs-on: windows-2022")
+    problems = " ".join(check(workflow=broken))
+    assert "determinism-windows" in problems and "windows-2022" in problems
+
+
+def test_a_renamed_raster_artifact_is_caught() -> None:
+    broken = WORKFLOW.replace(
+        "name: conformance-rasters-windows", "name: conformance-rasters-win"
+    )
+    problems = " ".join(check(workflow=broken))
+    assert "conformance-rasters-windows" in problems and "no such artifact" in problems
+
+
+def test_a_cross_platform_job_that_stops_needing_windows_is_caught() -> None:
+    broken = WORKFLOW.replace(
+        "    needs: [specification-tests, determinism-windows]",
+        "    needs: [specification-tests]",
+    )
+    problems = " ".join(check(workflow=broken))
+    assert "does not need determinism-windows" in problems
+
+
+def test_a_workflow_without_the_determinism_job_is_caught() -> None:
+    assert "no determinism-windows job" in " ".join(check(workflow="jobs: {}"))
+
+
+def test_a_limitation_that_contradicts_the_recorded_status_is_caught() -> None:
+    broken = CLAIM.replace(
+        "The requirement is reported\n  `not-tested`", "The requirement is reported\n  `not-applicable`"
+    )
+    problems = " ".join(check(broken))
+    assert "AJ-103" in problems and "not-applicable" in problems
+
+
+def test_a_limitation_whose_requirement_gained_a_case_is_caught() -> None:
+    broken = CLAIM.replace("- **`AJ-103`.**", "- **`RO-111`.**")
+    problems = " ".join(check(broken))
+    assert "RO-111" in problems and "record no reason" in problems
+
+
+def test_a_limitation_naming_a_claimed_profile_is_caught() -> None:
+    broken = CLAIM.replace("`CP-PIPE` is not claimed", "`CP-API` is not claimed")
+    problems = " ".join(check(broken))
+    assert "CP-API" in problems and "which the suite claims" in problems
+
+
+def test_a_limitation_leaving_a_claimed_family_untested_is_caught() -> None:
+    broken = CLAIM.replace("so `PH-*` is not", "so `RO-*` is not")
+    problems = " ".join(check(broken))
+    assert "RO-*" in problems and "a claimed profile holds one" in problems
+
+
+def test_a_checklist_status_outside_the_conformance_section_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace(
+        "`AJ-103` reported not-tested and `AP-114` not-applicable",
+        "`AJ-103` reported not-tested and `AP-114` not-tested",
+    )
+    problems = " ".join(check(checklist=broken))
+    assert "AP-114" in problems and "record no such reason" in problems
+
+
+def test_a_checklist_aside_that_untests_a_passing_requirement_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace(
+        "`AJ-103` stays open and is recorded as untested",
+        "`RO-111` stays open and is recorded as untested",
+    )
+    problems = " ".join(check(checklist=broken))
+    assert "RO-111" in problems and "untested" in problems
+
+
+def test_a_checklist_requirement_put_outside_the_claimed_set_is_caught() -> None:
+    broken = CHECKLIST_TEXT.replace("`AP-113` out of the set", "`AP-101` out of the set")
+    problems = " ".join(check(checklist=broken))
+    assert "AP-101" in problems and "out of the claimed set" in problems
