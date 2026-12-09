@@ -280,6 +280,20 @@ have to agree with `PROFILE_REQUIREMENTS` and both reason tables. Without that t
 checklist could keep saying four requirements are untested after one gained a
 case, or keep calling a profile open after the runner claimed it.
 
+[CONFORMANCE.md](../../CONFORMANCE.md)'s own prose is read past its tables. The
+Environments section describes CI, so the cases it says the determinism job runs,
+the runners it names and the raster artifacts it says each platform uploads are
+read back from `.github/workflows/test.yml`, and the **Cross-Platform Rasters** job
+must need both platforms: a job, runner or artifact that changes fails the gate
+until the section says what CI now does. The Limitations section explains the
+requirements the suite cannot execute, so each bullet's labelled requirement must
+be recorded with the status the bullet states, and no limitation may name a
+profile or requirement family the suite claims. CHECKLIST.md's asides outside its
+Conformance section are read the same way: a requirement it calls untested or
+not-applicable, or puts outside the claimed set while a claimed profile contains
+it, fails the gate. Counts that record the past, such as the older changelog
+entries ROADMAP's deferred table quotes, stay prose.
+
 `mutations.py` keeps the cases honest. It applies eight named renderer breakages
 — a group's matrix, its opacity and its visibility ignored, a creation timestamp
 written into the PDF, one font subset cached across documents, the PostScript

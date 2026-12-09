@@ -74,7 +74,21 @@ breakage that replaces a new private attribute cannot leave the row's list short
 profiles it claims, its count of `not-tested` requirements and the ids behind it,
 its `not-applicable` id, the requirement it records as a limitation, the renderer
 families it lists and the profiles it leaves open must agree with
-`PROFILE_REQUIREMENTS` and both reason tables. A profile, a requirement, a status or a count that drifts from the
+`PROFILE_REQUIREMENTS` and both reason tables.
+
+The Environments and Limitations sections are read against what they describe. The
+cases the Environments section says the determinism job runs, the two runners it
+names and the raster artifacts it says each platform uploads are read back from
+`.github/workflows/test.yml`, and the **Cross-Platform Rasters** job must need
+both platforms, so a job, runner or artifact that changes fails here until the
+section says what CI now does. A limitation that names a requirement must name one the
+reason tables still record, with the status the bullet states; a limitation that outlives
+its reason, or names a profile or requirement family the suite claims, fails too.
+Counts that record the past — the older changelog entries ROADMAP's deferred table
+quotes, for one — stay prose, because they describe what a release wrote and not
+what the suite does now.
+
+A profile, a requirement, a status or a count that drifts from the
 suite fails `scripts/test.sh` and with it the **Specification Tests** workflow,
 which runs it against the artifact it publishes.
 

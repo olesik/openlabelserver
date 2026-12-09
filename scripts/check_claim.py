@@ -92,6 +92,34 @@ CHECKLIST_FAMILIES = re.compile(r"Renderer Conformance \(`(CP-[A-Z]+)`: (.+?) ex
 CHECKLIST_FAMILY = re.compile(r"`([A-Z]{2})-\*`")
 CHECKLIST_OPEN = re.compile(r"`(CP-[A-Z]+)` remains open")
 CHECKLIST_LEFT = re.compile(r"`([A-Z]{2}-\d{3})` left to `(CP-[A-Z]+)`")
+# CONFORMANCE.md's Environments section describes what CI runs, so it is read
+# against the workflow that runs it: the cases the determinism job filters, the
+# platforms both jobs run on, the raster artifacts the two platforms upload and
+# the job that needs both. Its Limitations section explains the requirements the
+# suite cannot execute, so each one it names has to still be recorded there.
+WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
+ENVIRONMENTS_HEADING = "## Environments"
+LIMITATIONS_HEADING = "## Limitations"
+REPRODUCING_HEADING = "## Reproducing"
+SUITE_JOB = "specification-tests"
+DETERMINISM_JOB = "determinism-windows"
+RASTERS_JOB = "cross-platform-rasters"
+JOB_HEADING = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
+RUNS_ON = re.compile(r"^\s*runs-on:\s*(\S+)\s*$", re.MULTILINE)
+NEEDS = re.compile(r"^\s*needs:\s*(.+)$", re.MULTILINE)
+CASE_FILTER = re.compile(r"--filter[ =]([A-Za-z0-9-]+)")
+ENVIRONMENT_CASES = re.compile(r"that job runs (.+?) case")
+ENVIRONMENT_PLATFORMS = re.compile(
+    r"The suite runs on `(\S+)` .*?determinism job on `(\S+)`"
+)
+RASTER_ARTIFACT = re.compile(r"`(conformance-rasters-[a-z0-9-]+)`")
+WILDCARD = re.compile(r"`([A-Z]{2})-\*`")
+STATUS_WORDS = re.compile(r"\b(not-tested|untested|not-applicable)\b")
+OUT_OF_SET = re.compile(r"`([A-Z]{2}-\d{3})` out of the set")
+LIMITATION_BULLET = re.compile(r"^- \*\*")
+# The bold label of a limitation names what it explains; other ids a bullet cites
+# (a case it uses as evidence) are not claims that the requirement is unobservable.
+LIMITATION_LABEL = re.compile(r"\*\*(.+?)\*\*")
 
 
 def _section(text: str, heading: str, end: str) -> str:
@@ -407,6 +435,249 @@ def check_checklist(
     return problems
 
 
+def workflow_job(text: str, name: str) -> str:
+    """The lines of one job in a GitHub Actions workflow, or an empty string."""
+
+    block: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        heading = JOB_HEADING.match(line)
+        if heading:
+            if inside:
+                break
+            inside = heading.group(1) == name
+        if inside:
+            block.append(line)
+    return "\n".join(block)
+
+
+def workflow_filters(job_text: str) -> list[str]:
+    """The `--filter` arguments one job passes the runner, in order."""
+
+    return CASE_FILTER.findall(job_text)
+
+
+def workflow_platform(job_text: str) -> str:
+    """The `runs-on` runner of one job, or an empty string when it states none."""
+
+    match = RUNS_ON.search(job_text)
+    return match.group(1).strip("\"'") if match else ""
+
+
+def workflow_needs(job_text: str) -> list[str]:
+    """The jobs one job needs, read from its `needs:` line."""
+
+    match = NEEDS.search(job_text)
+    if match is None:
+        return []
+    return [name.strip(" []\"'") for name in match.group(1).split(",") if name.strip()]
+
+
+def environment_claims(text: str) -> str:
+    """CONFORMANCE.md's Environments section with its wrapped lines joined."""
+
+    return " ".join(_section(text, ENVIRONMENTS_HEADING, LIMITATIONS_HEADING).split())
+
+
+def check_environments(text: str, workflow_text: str) -> list[str]:
+    """Every way CONFORMANCE.md's CI description disagrees with the workflow.
+
+    The Environments section promises what CI does: which cases the determinism
+    job runs, which runners the suite and that job use, which rasters each
+    platform uploads, and that the Cross-Platform Rasters job needs both. Each
+    promise is read back from `test.yml`, so a job that stops running a case, a
+    runner that changes, or a renamed artifact fails here instead of leaving the
+    public claim describing a workflow that no longer exists.
+    """
+
+    problems: list[str] = []
+    section = environment_claims(text)
+    if not section:
+        return ["CONFORMANCE.md has no Environments section"]
+    determinism = workflow_job(workflow_text, DETERMINISM_JOB)
+    if not determinism:
+        return [f"test.yml has no {DETERMINISM_JOB} job"]
+
+    runs = ENVIRONMENT_CASES.search(section)
+    if runs is None:
+        problems.append("CONFORMANCE.md's Environments section names no determinism cases")
+    else:
+        stated = set(REQUIREMENT_ID.findall(runs.group(1)))
+        stated |= set(WILDCARD.findall(runs.group(1)))
+        filtered = set(workflow_filters(determinism))
+        if not stated:
+            problems.append("CONFORMANCE.md's Environments section names no determinism cases")
+        missing = sorted(stated - filtered)
+        extra = sorted(filtered - stated)
+        if missing:
+            problems.append(
+                f"CONFORMANCE.md says the determinism job runs {missing} and test.yml "
+                f"filters {sorted(filtered)}"
+            )
+        if extra:
+            problems.append(
+                f"test.yml makes the determinism job filter {extra} and "
+                "CONFORMANCE.md does not name it"
+            )
+
+    platforms = ENVIRONMENT_PLATFORMS.search(section)
+    if platforms is None:
+        problems.append("CONFORMANCE.md's Environments section names no platforms")
+    else:
+        for job_name, stated_platform in (
+            (SUITE_JOB, platforms.group(1)),
+            (DETERMINISM_JOB, platforms.group(2)),
+        ):
+            actual = workflow_platform(workflow_job(workflow_text, job_name))
+            if actual != stated_platform:
+                problems.append(
+                    f"CONFORMANCE.md says {job_name} runs on {stated_platform} and "
+                    f"test.yml runs it on {actual or 'no stated runner'}"
+                )
+
+    artifacts = set(RASTER_ARTIFACT.findall(section))
+    if not artifacts:
+        problems.append("CONFORMANCE.md's Environments section names no raster artifacts")
+    absent = sorted(name for name in artifacts if name not in workflow_text)
+    if absent:
+        problems.append(
+            f"CONFORMANCE.md names {absent} and test.yml uploads no such artifact"
+        )
+    rasters = workflow_job(workflow_text, RASTERS_JOB)
+    if not rasters:
+        problems.append(f"test.yml has no {RASTERS_JOB} job")
+    else:
+        needs = workflow_needs(rasters)
+        for job_name in (SUITE_JOB, DETERMINISM_JOB):
+            if job_name not in needs:
+                problems.append(
+                    f"CONFORMANCE.md says {RASTERS_JOB} needs both platforms and "
+                    f"test.yml does not need {job_name}"
+                )
+    return problems
+
+
+def limitation_bullets(text: str) -> list[str]:
+    """Every bullet of CONFORMANCE.md's Limitations section, wrapped lines joined."""
+
+    bullets: list[str] = []
+    for line in _section(text, LIMITATIONS_HEADING, REPRODUCING_HEADING).splitlines():
+        if LIMITATION_BULLET.match(line):
+            bullets.append(line.strip())
+        elif bullets and line.strip():
+            bullets[-1] = f"{bullets[-1]} {line.strip()}"
+    return bullets
+
+
+def check_limitations(
+    text: str,
+    defined: list[str],
+    listed: list[str],
+    profiles: dict[str, list[str]],
+    not_tested: dict[str, str],
+    not_applicable: dict[str, str],
+) -> list[str]:
+    """Every way CONFORMANCE.md's Limitations section has outlived its reason.
+
+    A limitation exists because a requirement is recorded as unobservable, so a
+    bullet that names a requirement the reason tables no longer record, a status
+    that contradicts the table, a profile the suite now claims, or a requirement
+    family inside a claimed profile has stopped explaining a gap and started
+    contradicting the claim. Each bullet is read against the reason tables and
+    `PROFILE_REQUIREMENTS`.
+    """
+
+    problems: list[str] = []
+    bullets = limitation_bullets(text)
+    if not bullets:
+        return ["CONFORMANCE.md's Limitations section lists no limitation"]
+    families = {requirement[:2] for entries in profiles.values() for requirement in entries}
+    for bullet in bullets:
+        if "not-tested" in bullet and "not-applicable" in bullet:
+            problems.append(
+                "CONFORMANCE.md's Limitations section calls one requirement both "
+                "not-tested and not-applicable"
+            )
+        label = LIMITATION_LABEL.search(bullet)
+        labelled = REQUIREMENT_ID.findall(label.group(1)) if label else []
+        for requirement in dict.fromkeys(labelled):
+            if requirement not in not_tested and requirement not in not_applicable:
+                problems.append(
+                    f"CONFORMANCE.md justifies {requirement} as a limitation and the "
+                    "reason tables record no reason for it"
+                )
+                continue
+            if "not-tested" in bullet and requirement in not_applicable:
+                problems.append(
+                    f"CONFORMANCE.md calls {requirement} not-tested and the reason "
+                    "tables record it not-applicable"
+                )
+            if "not-applicable" in bullet and requirement in not_tested:
+                problems.append(
+                    f"CONFORMANCE.md calls {requirement} not-applicable and the "
+                    "reason tables record it not-tested"
+                )
+        for profile in dict.fromkeys(PROFILE_ID.findall(bullet)):
+            if profile in listed:
+                problems.append(
+                    f"CONFORMANCE.md's Limitations section names {profile}, which the "
+                    "suite claims"
+                )
+            elif profile not in defined:
+                problems.append(
+                    f"CONFORMANCE.md's Limitations section names {profile}, which "
+                    "section 3 does not define"
+                )
+        for family in dict.fromkeys(WILDCARD.findall(bullet)):
+            if family in families:
+                problems.append(
+                    f"CONFORMANCE.md's Limitations section leaves {family}-* untested "
+                    "and a claimed profile holds one"
+                )
+    return problems
+
+
+def check_checklist_outside(
+    text: str,
+    profiles: dict[str, list[str]],
+    not_tested: dict[str, str],
+    not_applicable: dict[str, str],
+) -> list[str]:
+    """Every way CHECKLIST.md's claims outside its Conformance section are stale.
+
+    The Conformance section is read sentence by sentence; the rest of the file
+    restates the same facts in passing — `AJ-103` recorded as untested, `AP-114`
+    not-applicable, `AP-113` out of the claimed set — and those asides drift the
+    same way. A requirement stated with a status the reason tables do not hold, or
+    one put outside the claimed set while a claimed profile contains it, fails.
+    """
+
+    problems: list[str] = []
+    section = _section(text, CHECKLIST_HEADING, CHECKLIST_END)
+    joined = " ".join(text.replace(section, " ").split()) if section else " ".join(text.split())
+    claimed = {requirement for entries in profiles.values() for requirement in entries}
+    for match in REQUIREMENT_ID.finditer(joined):
+        requirement = match.group(1)
+        window = joined[match.end() : match.end() + 80].split("`")[0]
+        words = set(STATUS_WORDS.findall(window))
+        if "not-applicable" in words and requirement not in not_applicable:
+            problems.append(
+                f"CHECKLIST.md calls {requirement} not-applicable and the reason tables do not"
+            )
+        if words & {"not-tested", "untested"} and requirement not in not_tested:
+            problems.append(
+                f"CHECKLIST.md calls {requirement} untested and the reason tables record "
+                "no such reason"
+            )
+    for requirement in dict.fromkeys(OUT_OF_SET.findall(joined)):
+        if requirement in claimed:
+            problems.append(
+                f"CHECKLIST.md puts {requirement} out of the claimed set and a claimed "
+                "profile contains it"
+            )
+    return problems
+
+
 def expected_non_passes(
     profiles: dict[str, list[str]],
     not_tested: dict[str, str],
@@ -512,6 +783,7 @@ def check_claim(
     roadmap_text: str,
     mutations_text: str | None = None,
     checklist_text: str | None = None,
+    workflow_text: str | None = None,
 ) -> list[str]:
     """Every way CONFORMANCE.md, ROADMAP.md, CHECKLIST.md and the suite disagree."""
 
@@ -519,6 +791,8 @@ def check_claim(
         mutations_text = MUTATIONS.read_text(encoding="utf-8")
     if checklist_text is None:
         checklist_text = CHECKLIST.read_text(encoding="utf-8")
+    if workflow_text is None:
+        workflow_text = WORKFLOW.read_text(encoding="utf-8") if WORKFLOW.is_file() else ""
 
     problems: list[str] = []
     defined = specification_profiles(spec_text)
@@ -549,6 +823,13 @@ def check_claim(
     )
     problems += check_checklist(
         checklist_text, defined, profiles, not_tested, not_applicable
+    )
+    problems += check_checklist_outside(
+        checklist_text, profiles, not_tested, not_applicable
+    )
+    problems += check_environments(claim_text, workflow_text)
+    problems += check_limitations(
+        claim_text, defined, listed, profiles, not_tested, not_applicable
     )
 
     expected = expected_non_passes(profiles, not_tested, not_applicable)
@@ -635,6 +916,7 @@ def main(argv: list[str] | None = None) -> int:
 
     roadmap_text = ROADMAP.read_text(encoding="utf-8")
     checklist_text = CHECKLIST.read_text(encoding="utf-8")
+    workflow_text = WORKFLOW.read_text(encoding="utf-8") if WORKFLOW.is_file() else ""
     problems = check_claim(
         claim_text,
         spec_text,
@@ -644,6 +926,7 @@ def main(argv: list[str] | None = None) -> int:
         report=report,
         roadmap_text=roadmap_text,
         checklist_text=checklist_text,
+        workflow_text=workflow_text,
     )
     if problems:
         for problem in problems:
@@ -653,7 +936,7 @@ def main(argv: list[str] | None = None) -> int:
 
     source = "the report and the runner" if report is not None else "the runner"
     print(
-        f"the claim, the roadmap and the checklist agree with {source}: "
+        f"the claim, the roadmap, the checklist and the workflow agree with {source}: "
         f"{len(runner.PROFILE_REQUIREMENTS)} profiles"
     )
     return 0

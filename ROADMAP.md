@@ -202,6 +202,7 @@ are recorded here so they are not lost, and each names what would schedule it.
 
 ## How This Document Changes
 
+- **CONFORMANCE.md** — The published claim; its claimed table, results table and counts, its Environments section and its Limitations section are checked by `scripts/check_claim.py` — the Environments claims against `.github/workflows/test.yml` and the Limitations claims against the reason tables — so a workflow job, runner or artifact it describes that changed, or a limitation whose requirement gained a case, fails CI
 - **ROADMAP.md** — High-level direction and milestone status (this file); its conformance status row, its v1.0 milestone, its deferred table and the attribute list of its harness row are checked against the suite by `scripts/check_claim.py`, so a profile it calls pending after the suite claimed it, or an attribute list a new mutation has outgrown, fails CI
 - **MILESTONES.md** — Wave definitions and subsystem ownership
 - **CHECKLIST.md** — Granular completion tracking; the profiles and counts its Conformance section restates are checked against the runner and both reason tables by `scripts/check_claim.py`
