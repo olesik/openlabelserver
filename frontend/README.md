@@ -24,7 +24,7 @@ implemented yet.
 cd frontend
 npm install
 npm run dev      # http://127.0.0.1:5173
-npm test         # the shell's tests
+npm test         # shell and route tests
 npm run build    # dist/
 ```
 
