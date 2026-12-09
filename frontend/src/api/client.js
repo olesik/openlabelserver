@@ -1,0 +1,101 @@
+/**
+ * The `/v1` REST API client (API Spec §2.2 and §5.1).
+ *
+ * The browser calls the API under `/v1`, and the dev server forwards that prefix to
+ * the backend (`vite.config.js`), so the app and the API share one origin and the
+ * browser's cross-origin rule does not apply. A request the server rejects throws
+ * `ApiProblem`, built from the RFC 9457 problem document API §5.1 requires, so a
+ * screen can show the reasons the server gave instead of a generic failure.
+ */
+
+// API Spec §2.2: the URI major version is the compatibility boundary this client speaks.
+export const BASE_PATH = "/v1";
+
+// API Spec §5.1: every error response uses this media type.
+export const PROBLEM_MEDIA_TYPE = "application/problem+json";
+
+/**
+ * The RFC 9457 problem document a rejected request carried.
+ *
+ * `message` is the `detail` when the server gave one, else the `title`, so an
+ * uncaught problem still reads as the server's own words. `errors` holds the §5.3
+ * field-level entries, each with a `field` and a `message`.
+ */
+export class ApiProblem extends Error {
+  constructor(problem, status) {
+    super(problem.detail || problem.title || `The API answered ${status}.`);
+    this.name = "ApiProblem";
+    this.type = problem.type;
+    this.title = problem.title;
+    this.status = problem.status ?? status;
+    this.detail = problem.detail;
+    this.instance = problem.instance;
+    this.errors = problem.errors ?? [];
+  }
+}
+
+function target(path, query) {
+  const suffix = path.startsWith("/") ? path : `/${path}`;
+  const search = new URLSearchParams();
+  for (const [name, value] of Object.entries(query ?? {})) {
+    if (value !== undefined && value !== null) {
+      search.append(name, String(value));
+    }
+  }
+  const text = search.toString();
+  return `${BASE_PATH}${suffix}${text ? `?${text}` : ""}`;
+}
+
+function mediaType(response) {
+  const stated = response.headers.get("content-type") ?? "";
+  return stated.split(";", 1)[0].trim().toLowerCase();
+}
+
+async function decoded(response) {
+  const text = await response.text();
+  if (!text) {
+    return null;
+  }
+  const type = mediaType(response);
+  if (type === PROBLEM_MEDIA_TYPE || type === "application/json" || type.endsWith("+json")) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      // A body that names JSON but is not: keep the text rather than hide the failure.
+      return text;
+    }
+  }
+  return text;
+}
+
+function problem(body, response) {
+  const document =
+    body !== null && typeof body === "object" && !Array.isArray(body) ? body : {};
+  const fallback = { title: response.statusText || `HTTP ${response.status}` };
+  return new ApiProblem({ ...fallback, ...document }, response.status);
+}
+
+/**
+ * Send one request to the API and answer the decoded body, or throw `ApiProblem`.
+ *
+ * `body` is a JSON value, so the caller never encodes it; a `204` answers `null`,
+ * because there is nothing to decode. `query` drops `undefined` and `null` values,
+ * so an omitted filter is not written as the string `undefined`.
+ */
+export async function request(path, options = {}) {
+  const { method = "GET", body, query, headers = {} } = options;
+  const init = {
+    method,
+    headers: { accept: `application/json, ${PROBLEM_MEDIA_TYPE}`, ...headers },
+  };
+  if (body !== undefined) {
+    init.headers["content-type"] = init.headers["content-type"] ?? "application/json";
+    init.body = JSON.stringify(body);
+  }
+  const response = await fetch(target(path, query), init);
+  const content = await decoded(response);
+  if (!response.ok) {
+    throw problem(content, response);
+  }
+  return content;
+}
