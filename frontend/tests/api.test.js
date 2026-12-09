@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiProblem, BASE_PATH, PROBLEM_MEDIA_TYPE, request } from "../src/api/client.js";
+import { ApiProblem, BASE_PATH, PROBLEM_MEDIA_TYPE, request, url } from "../src/api/client.js";
 import config from "../vite.config.js";
 
 const { server } = config;
@@ -66,6 +66,13 @@ describe("the API client", () => {
     expect(url.searchParams.get("page")).toBe("2");
     expect(url.searchParams.get("page_size")).toBe("20");
     expect(url.searchParams.has("filter")).toBe(false);
+  });
+
+  it("keeps a path already under the prefix and encodes the query it is given", () => {
+    expect(url("/v1/render-jobs/rnd_1/output")).toBe("/v1/render-jobs/rnd_1/output");
+    expect(url("render-jobs", { status: "completed", page: undefined })).toBe(
+      `${BASE_PATH}/render-jobs?status=completed`,
+    );
   });
 
   it("answers a 204 as null", async () => {
