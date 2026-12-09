@@ -471,18 +471,23 @@ def test_a_tag_trigger_the_row_calls_pending_is_caught(tmp_path: Path) -> None:
 
 def test_the_repository_publishes_no_release_workflow() -> None:
     assert check_claim.release_pipeline() is False
-    assert check_claim.frontend_started() is False
+    # The shell in `frontend/` is the start the roadmap now states.
+    assert check_claim.frontend_started() is True
 
 
 def test_a_frontend_that_started_is_caught_in_the_row_and_the_phase_line(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "frontend" / "src").mkdir(parents=True)
-    problems = " ".join(check_claim.check_status_rows(ROADMAP, list(PROFILE_REQUIREMENTS), PROFILE_REQUIREMENTS, tmp_path))
+    stale = ROADMAP.replace("frontend shell in place", "frontend not started").replace(
+        "Wave 6 (Frontend) has started with the Vue 3 application shell",
+        "Wave 6 (Frontend) has not started",
+    )
+    problems = " ".join(check_claim.check_status_rows(stale, list(PROFILE_REQUIREMENTS), PROFILE_REQUIREMENTS, tmp_path))
     assert "frontend is not started" in problems
     problems = " ".join(
         check_claim.check_phase_line(
-            ROADMAP,
+            stale,
             check_claim.specification_profiles(SPEC),
             list(PROFILE_REQUIREMENTS),
             PROFILE_REQUIREMENTS,
@@ -501,8 +506,8 @@ def test_a_frontend_manifest_with_a_dependency_is_caught(tmp_path: Path) -> None
 
 def test_a_phase_line_naming_a_claimed_profile_is_caught() -> None:
     broken = ROADMAP.replace(
-        "physical print validation and the `CP-PIPE` profile still need a printer",
-        "physical print validation and the `CP-API` profile still need a printer",
+        "the `CP-PIPE` profile still needs a printer",
+        "the `CP-API` profile still needs a printer",
     )
     problems = " ".join(check(roadmap=broken))
     assert "CP-API" in problems and "phase line" in problems

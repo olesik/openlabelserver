@@ -13,7 +13,20 @@ The UI must not contain printer-specific rendering logic. All layout is defined 
 
 ## Status
 
-Scaffolding only. Implementation begins in Wave 7 (Frontend) per [MILESTONES.md](../MILESTONES.md).
+Wave 6 (Frontend) per [MILESTONES.md](../MILESTONES.md). The application shell
+is in place: Vite, Vue 3, Vue Router, the header navigation and one placeholder
+screen each for the editor, preview, library, printers and jobs. No screen is
+implemented yet.
+
+## Development
+
+```bash
+cd frontend
+npm install
+npm run dev      # http://127.0.0.1:5173
+npm test         # the shell's tests
+npm run build    # dist/
+```
 
 ## Ownership
 

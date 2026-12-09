@@ -131,6 +131,9 @@ PHASE_LINE = re.compile(r"^\*\*Phase:\*\*\s*(.+)$", re.MULTILINE)
 STATUS_CELLS = re.compile(r"^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*$", re.MULTILINE)
 SPEC_VERSION = re.compile(r"\bv?(\d+\.\d+)\b")
 RELEASE_TRIGGER = re.compile(r"^\s{0,4}(?:release|tags):", re.MULTILINE)
+# The phase line says the print path needs a printer; a claimed `PH-*` requirement
+# would contradict that, whether the line reads "need" or "needs" a printer.
+PRINTER_CLAIM = re.compile(r"\bneeds? a printer\b")
 GOVERNANCE_FILES = (
     "AGENTS.md",
     "CHANGELOG.md",
@@ -655,7 +658,7 @@ def check_phase_line(
                 f"ROADMAP.md's phase line names {profile}, which section 3 does not define"
             )
     families = {requirement[:2] for entries in profiles.values() for requirement in entries}
-    if "need a printer" in line and "PH" in families:
+    if PRINTER_CLAIM.search(line) and "PH" in families:
         problems.append(
             "ROADMAP.md's phase line says physical print validation needs a printer and "
             "a claimed profile holds a `PH-*` requirement"
