@@ -289,6 +289,32 @@ jobs:
           python3 scripts/compare_cross_format_rasters.py rasters/linux rasters/windows \
             | tee -a "${GITHUB_STEP_SUMMARY}"
 
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install the frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Test the application shell
+        working-directory: frontend
+        run: npm test
+
+      - name: Build the application
+        working-directory: frontend
+        run: npm run build
+
   docker-stub-build:
     name: Docker Stub Build
     runs-on: ubuntu-latest

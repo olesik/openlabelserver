@@ -1,0 +1,22 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+  background: #f6f6f4;
+  color: #1d1d1b;
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    background: #1d1d1b;
+    color: #f6f6f4;
+  }
+}
+
+a {
+  color: inherit;
+}

@@ -8,7 +8,7 @@ This document tracks planned work and current status. It complements [MILESTONES
 
 ## Current Status
 
-**Phase:** Waves 0–5 complete — specifications, platform scaffolding and CI, the renderer, the backend and printing are in place. Wave 6 (Frontend) has not started; physical print validation and the `CP-PIPE` profile still need a printer.
+**Phase:** Waves 0–5 complete — specifications, platform scaffolding and CI, the renderer, the backend and printing are in place. Wave 6 (Frontend) has started with the Vue 3 application shell; the editor, live preview, management screens and physical print validation remain, and the `CP-PIPE` profile still needs a printer.
 
 OpenLabelServer is in early development. The public specifications are published and stable enough for conformance-driven implementation, and the renderer implements them for text, shapes, images, barcodes, QR codes and SVG artwork. The backend serves every operation API §8 publishes and executes the render and print jobs it accepts; printing discovers CUPS queues, applies the CalibrationSpec Section 7 transform and submits and reads back jobs over IPP; the frontend has not started.
 
@@ -21,7 +21,7 @@ OpenLabelServer is in early development. The public specifications are published
 | REST API v1.0 | Published (v1.0 draft) |
 | Conformance specification | Published (v1.0 draft) |
 | Conformance suite | Six profiles executed and claimed — `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND` and `CP-API`; see [CONFORMANCE.md](CONFORMANCE.md). `CP-PIPE` needs a printer and `CP-CLI` needs a client |
-| Reference implementation | Renderer implemented for text, shapes, images, barcodes, QR codes and SVG artwork (`renderer/`); backend serves API §8 and executes render and print jobs (`backend/`); printing discovers CUPS queues, applies calibration profiles and submits and reads back jobs over IPP (`printing/`); frontend not started |
+| Reference implementation | Renderer implemented for text, shapes, images, barcodes, QR codes and SVG artwork (`renderer/`); backend serves API §8 and executes render and print jobs (`backend/`); printing discovers CUPS queues, applies calibration profiles and submits and reads back jobs over IPP (`printing/`); frontend shell in place (`frontend/`: Vue 3, Vue Router and five placeholder screens) |
 | Docker / CI | Platform scaffolding complete; release pipeline pending |
 
 See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
@@ -100,7 +100,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 
 **Goal:** Operate the platform through a browser.
 
-- [ ] Vue 3 application shell
+- [x] Vue 3 application shell (`frontend/`: Vue 3, Vue Router, the header navigation and one placeholder screen each for the editor, preview, library, printers and jobs; see [frontend/README.md](frontend/README.md))
 - [ ] Label editor (RenderSpec authoring)
 - [ ] Live PDF preview
 - [ ] Stock and asset management

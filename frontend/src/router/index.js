@@ -1,0 +1,46 @@
+import { createRouter, createWebHistory } from "vue-router";
+
+import EditorView from "../views/EditorView.vue";
+import JobsView from "../views/JobsView.vue";
+import LibraryView from "../views/LibraryView.vue";
+import PreviewView from "../views/PreviewView.vue";
+import PrintersView from "../views/PrintersView.vue";
+
+export const routes = [
+  { path: "/", redirect: "/editor" },
+  {
+    path: "/editor",
+    name: "editor",
+    component: EditorView,
+    meta: { title: "Editor" },
+  },
+  {
+    path: "/preview",
+    name: "preview",
+    component: PreviewView,
+    meta: { title: "Preview" },
+  },
+  {
+    path: "/library",
+    name: "library",
+    component: LibraryView,
+    meta: { title: "Library" },
+  },
+  {
+    path: "/printers",
+    name: "printers",
+    component: PrintersView,
+    meta: { title: "Printers" },
+  },
+  {
+    path: "/jobs",
+    name: "jobs",
+    component: JobsView,
+    meta: { title: "Jobs" },
+  },
+];
+
+export default createRouter({
+  history: createWebHistory(),
+  routes,
+});
