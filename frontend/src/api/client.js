@@ -34,8 +34,17 @@ export class ApiProblem extends Error {
   }
 }
 
-function target(path, query) {
+/**
+ * The address the browser asks for one API target.
+ *
+ * A path that already starts with `BASE_PATH` is kept as it is, so the
+ * `output_url` a resource publishes (`/v1/render-jobs/rnd_1/output`) is not
+ * prefixed a second time. `query` drops `undefined` and `null` values, so an
+ * omitted filter is not written as the string `undefined`.
+ */
+export function url(path, query) {
   const suffix = path.startsWith("/") ? path : `/${path}`;
+  const under = suffix === BASE_PATH || suffix.startsWith(`${BASE_PATH}/`);
   const search = new URLSearchParams();
   for (const [name, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== null) {
@@ -43,7 +52,7 @@ function target(path, query) {
     }
   }
   const text = search.toString();
-  return `${BASE_PATH}${suffix}${text ? `?${text}` : ""}`;
+  return `${under ? "" : BASE_PATH}${suffix}${text ? `?${text}` : ""}`;
 }
 
 function mediaType(response) {
@@ -80,7 +89,8 @@ function problem(body, response) {
  *
  * `body` is a JSON value, so the caller never encodes it; a `204` answers `null`,
  * because there is nothing to decode. `query` drops `undefined` and `null` values,
- * so an omitted filter is not written as the string `undefined`.
+ * so an omitted filter is not written as the string `undefined`. Use `url()` for a
+ * target the browser loads itself, such as a download link, which is not decoded.
  */
 export async function request(path, options = {}) {
   const { method = "GET", body, query, headers = {} } = options;
@@ -92,7 +102,7 @@ export async function request(path, options = {}) {
     init.headers["content-type"] = init.headers["content-type"] ?? "application/json";
     init.body = JSON.stringify(body);
   }
-  const response = await fetch(target(path, query), init);
+  const response = await fetch(url(path, query), init);
   const content = await decoded(response);
   if (!response.ok) {
     throw problem(content, response);
