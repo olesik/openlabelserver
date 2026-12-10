@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiProblem, BASE_PATH, PROBLEM_MEDIA_TYPE, request, url } from "../src/api/client.js";
+import {
+  ApiProblem,
+  BASE_PATH,
+  PROBLEM_MEDIA_TYPE,
+  request,
+  requestFile,
+  url,
+} from "../src/api/client.js";
 import config from "../vite.config.js";
 
 const { server } = config;
@@ -135,5 +142,40 @@ describe("the API client", () => {
     expect(failure.type).toBeUndefined();
     expect(failure.message).toBe("Bad Gateway");
     expect(failure.errors).toEqual([]);
+  });
+
+  it("answers the file a request carried, with the media type the server gave it", async () => {
+    const response = {
+      ok: true,
+      status: 200,
+      statusText: "",
+      headers: { get: () => "application/pdf" },
+      blob: async () => "pdf-bytes",
+    };
+    const fetch = fakeFetch(response);
+    const file = await requestFile("/render-jobs/rnd_1/output");
+    expect(fetch.mock.calls[0][0]).toBe(`${BASE_PATH}/render-jobs/rnd_1/output`);
+    expect(fetch.mock.calls[0][1].headers.accept).toContain("application/pdf");
+    expect(fetch.mock.calls[0][1].headers.accept).toContain("application/postscript");
+    expect(file).toEqual({ blob: "pdf-bytes", type: "application/pdf" });
+  });
+
+  it("throws the problem document a rejected file request carried", async () => {
+    fakeFetch(
+      answer({
+        status: 409,
+        type: PROBLEM_MEDIA_TYPE,
+        body: {
+          type: "https://openlabelserver.org/errors/conflict",
+          title: "Conflict",
+          status: 409,
+          detail: "The job holds no rendered file.",
+        },
+      }),
+    );
+    const failure = await requestFile("/render-jobs/rnd_1/output").catch((error) => error);
+    expect(failure).toBeInstanceOf(ApiProblem);
+    expect(failure.status).toBe(409);
+    expect(failure.message).toBe("The job holds no rendered file.");
   });
 });
