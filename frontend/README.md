@@ -15,8 +15,9 @@ The UI must not contain printer-specific rendering logic. All layout is defined 
 
 Wave 6 (Frontend) per [MILESTONES.md](../MILESTONES.md). The application shell
 is in place: Vite, Vue 3, Vue Router and the header navigation. The jobs screen
-lists render jobs, submits one and links a completed job's output. The editor,
-preview, library and printers screens are placeholders.
+lists render jobs, submits one and links a completed job's output, and the
+preview screen submits one and shows the file it rendered. The editor, library
+and printers screens are placeholders.
 
 ## Development
 
@@ -24,7 +25,7 @@ preview, library and printers screens are placeholders.
 cd frontend
 npm install
 npm run dev      # http://127.0.0.1:5173
-npm test         # shell, route, API client and jobs screen tests
+npm test         # shell, route, API client, jobs and preview screen tests
 npm run build    # dist/
 ```
 
@@ -65,6 +66,27 @@ the server rendered and not a second render, and the file name is the job id and
 its format's usual extension. The link needs the dev proxy above, like every
 other API call. The backend's job resource publishes no `output_url` today — the
 contract makes the field optional — so the screen falls back to the operation.
+
+## Preview
+
+`src/views/PreviewView.vue` shows the page a template renders. The API publishes
+no preview operation, so a preview is a render job: the screen submits
+`POST /v1/render-jobs` with the template id and `output.format`, reads
+`GET /v1/render-jobs/{job_id}` every half second until the server records
+`completed`, `failed` or `cancelled`, and then asks
+`GET /v1/render-jobs/{job_id}/output` for the file. A PDF is shown in the page
+from a blob URL; PostScript is handed to the browser's download, because a
+browser does not display it. A job that failed shows the §5.5 `error` it carries,
+and a rejection shows the §5.3 `errors`. The screen stops reading after a minute
+and says so rather than spinning, and it stops when it is left.
+
+`requestFile()` in `src/api/client.js` is the client's call for a file: it asks
+for PDF, PostScript or a problem document and answers the blob with the media
+type the server gave it, so a rejected output request still carries the problem
+document's reasons.
+
+A preview of a document that is not stored is not offered yet: it needs the
+editor. The screen reads a template the server holds.
 
 ## Ownership
 

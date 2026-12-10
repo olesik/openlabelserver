@@ -109,3 +109,31 @@ export async function request(path, options = {}) {
   }
   return content;
 }
+
+/**
+ * Send one request and answer the file it carried, or throw `ApiProblem`.
+ *
+ * A rendered page is a PDF or PostScript file, which `request()` cannot answer
+ * because it decodes JSON. The answer is the blob and the media type the server
+ * gave it, so a screen can show a PDF and hand a PostScript file over to the
+ * browser's download. A rejected request still carries the §5.1 problem
+ * document, so its reasons survive here too.
+ */
+export async function requestFile(path, options = {}) {
+  const { method = "GET", query, headers = {} } = options;
+  const init = {
+    method,
+    headers: {
+      accept: `application/pdf, application/postscript, ${PROBLEM_MEDIA_TYPE}`,
+      ...headers,
+    },
+  };
+  const response = await fetch(url(path, query), init);
+  if (!response.ok) {
+    throw problem(await decoded(response), response);
+  }
+  return {
+    blob: await response.blob(),
+    type: mediaType(response) || "application/octet-stream",
+  };
+}
