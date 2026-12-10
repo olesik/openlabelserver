@@ -39,6 +39,10 @@ FROM base AS app
 COPY backend/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 COPY backend/ /app/backend/
+# A render job renders in this process and a print job submits from it
+# (`backend/execution.py` imports both), so the two subsystems ship beside it.
+COPY renderer/ /app/renderer/
+COPY printing/ /app/printing/
 # Every accepted body is checked against its published schema (API §5.3): RenderSpec
 # for templates, StockSpec and CalibrationSpec for their resources.
 COPY specs/renderspec/schema.json /app/specs/renderspec/schema.json

@@ -33,9 +33,11 @@ npm run build    # dist/
 
 The browser calls the REST API under `/v1` (API Spec §2.2). The Vite dev server
 forwards that prefix to the backend named by `VITE_API_URL`, which defaults to
-`http://127.0.0.1:8000` and is what `docker/docker-compose.dev.yml` sets for the
-containerized stack. The app and the API then share one origin, so the browser's
-cross-origin rule does not apply and no backend change is needed.
+`http://127.0.0.1:8000`. The built app does the same in its container:
+`scripts/frontend_server.py` forwards `/v1` to `OLS_API_URL`, which
+`docker/docker-compose.yml` sets to `http://backend:8000`. The app and the API
+then share one origin, so the browser's cross-origin rule does not apply and no
+backend change is needed.
 
 `src/api/client.js` is the only module that speaks to the API:
 
@@ -87,6 +89,24 @@ document's reasons.
 
 A preview of a document that is not stored is not offered yet: it needs the
 editor. The screen reads a template the server holds.
+## Serving the built app
+
+The `app` target of `docker/frontend/Dockerfile` builds the bundle and serves it
+with `scripts/frontend_server.py`. One address answers the browser: `/health` is
+the container's health, `/v1/...` is forwarded to the backend named by
+`OLS_API_URL` (`http://backend:8000` in the Compose stack), and every other path
+is a file in `dist/`, with `index.html` for a router path so a reload of `/jobs`
+is the app and not a 404. The forwarding keeps the app and the API on one
+origin, like the dev server above, so the backend needs no cross-origin change.
+
+```bash
+BUILD_TARGET=app docker compose -f docker/docker-compose.yml build frontend
+BUILD_TARGET=app docker compose -f docker/docker-compose.yml up -d
+```
+
+`docker compose up` builds the frontend and the backend applications, so the
+stack serves this bundle and the API it forwards to. `BUILD_TARGET=stub` builds
+the placeholders instead.
 
 ## Ownership
 

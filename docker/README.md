@@ -22,8 +22,12 @@ Application source lives outside this directory (`backend/`, `frontend/`,
 
 | Target | Purpose |
 |--------|---------|
-| `stub` | Runnable placeholder until application code lands (default) |
-| `app` | Full service image; requires the corresponding application directory |
+| `stub` | Runnable placeholder; `BUILD_TARGET=stub` asks for it |
+| `app` | Full service image (the default for `backend` and `frontend`) |
+
+The `backend` and `frontend` services build their `app` target, so the stack
+serves the application. The `renderer` and `printing` services keep the `stub`
+target, because the backend renders and submits in its own process.
 
 ## Quick Start
 
@@ -33,8 +37,14 @@ From the repository root:
 # Validate compose configuration
 docker compose -f docker/docker-compose.yml config
 
-# Build stub images (no application code required)
+# Build the application images (the backend and the frontend bundle)
 docker compose -f docker/docker-compose.yml build
+
+# Serve it: http://127.0.0.1:5173 gets the built app and its /v1 API
+docker compose -f docker/docker-compose.yml up
+
+# Build the placeholders instead
+BUILD_TARGET=stub docker compose -f docker/docker-compose.yml build
 
 # Start the development stack
 docker compose -f docker/docker-compose.yml -f docker/docker-compose.dev.yml up
@@ -60,13 +70,9 @@ docker compose \
   up -d
 ```
 
-When application subsystems are ready, build with the `app` target:
-
-```bash
-docker compose -f docker/docker-compose.yml build --build-arg BUILD_TARGET=app
-```
-
-Or set `BUILD_TARGET=app` in an environment file consumed by Compose.
+The stack builds the `app` target for the backend and the frontend, so the
+production stack serves the built Vue bundle and the API it forwards `/v1` to.
+Set `BUILD_TARGET=stub` in the environment to build the placeholders instead.
 
 ## Services
 
@@ -83,6 +89,10 @@ Or set `BUILD_TARGET=app` in an environment file consumed by Compose.
 Common variables are documented inline in `docker-compose.yml`. Override them
 with a local `.env` file at the repository root or via `docker-compose.override.yml`
 (gitignored).
+
+The frontend `app` target serves its bundle and forwards `/v1` to the backend in
+`OLS_API_URL` (Compose sets `http://backend:8000`), so the browser and the API
+share one origin and no cross-origin rule applies.
 
 For smaller build contexts, copy or symlink `docker/.dockerignore` to the
 repository root as `.dockerignore` once the Platform team adopts it project-wide.

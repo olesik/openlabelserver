@@ -333,13 +333,17 @@ jobs:
           push: false
           tags: openlabelserver/ci:test
 
+      # The stack builds the applications by default, so a stub build states the
+      # target it wants instead of taking the default.
       - name: Build service stub images
         run: |
-          docker compose -f docker/docker-compose.yml build backend frontend renderer printing
+          BUILD_TARGET=stub docker compose -f docker/docker-compose.yml build \
+            backend frontend renderer printing
 
       - name: Verify stub health endpoints
         run: |
-          docker compose -f docker/docker-compose.yml up -d backend renderer printing
+          BUILD_TARGET=stub docker compose -f docker/docker-compose.yml up -d \
+            --no-build backend renderer printing
           for port in 8000 8001; do
             for attempt in $(seq 1 30); do
               if curl -fsS "http://127.0.0.1:${port}/health" >/dev/null; then
@@ -356,4 +360,36 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8000/health
           curl -fsS http://127.0.0.1:8001/health
+          docker compose -f docker/docker-compose.yml down
+
+      # The stack a deployment runs: the built bundle, and the API it forwards
+      # `/v1` to, on one origin.
+      - name: Serve the application stack
+        run: |
+          docker compose -f docker/docker-compose.yml build backend frontend
+          docker compose -f docker/docker-compose.yml up -d --no-build || {
+            docker compose -f docker/docker-compose.yml logs
+            exit 1
+          }
+          for attempt in $(seq 1 60); do
+            if curl -fsS "http://127.0.0.1:5173/health" >/dev/null \
+              && curl -fsS "http://127.0.0.1:8000/v1/health" >/dev/null; then
+              break
+            fi
+            if [[ "${attempt}" -eq 60 ]]; then
+              echo "Timed out waiting for the application stack" >&2
+              docker compose -f docker/docker-compose.yml logs
+              exit 1
+            fi
+            sleep 2
+          done
+          # A browser gets the bundle at the root and on a router path.
+          curl -fsS http://127.0.0.1:5173/ | grep -q 'id="app"'
+          curl -fsS http://127.0.0.1:5173/jobs | grep -q 'id="app"'
+          # /v1 leaves the frontend and is answered by the backend.
+          curl -fsS http://127.0.0.1:5173/v1/health | grep -q '"status":"ok"'
+          # A request the app itself makes reaches the API through the same origin.
+          curl -fsS -X POST http://127.0.0.1:5173/v1/templates \
+            -H 'Content-Type: application/json' \
+            --data-binary @specs/renderspec/examples/simple_label.json | grep -q '"id"'
           docker compose -f docker/docker-compose.yml down

@@ -13,11 +13,9 @@ services:
 
   frontend:
     restart: "no"
-    environment:
-      OLS_ENV: development
-      VITE_API_URL: http://localhost:8000
-    volumes:
-      - ../frontend:/app/frontend:ro
+    # The image serves the bundle it built and forwards /v1 to OLS_API_URL, so a
+    # bind mount here would hide the bundle. `npm run dev` in `frontend/` is the
+    # live-reload loop; this stack serves the build.
 
   renderer:
     restart: "no"
