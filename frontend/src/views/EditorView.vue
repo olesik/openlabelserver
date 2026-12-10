@@ -246,11 +246,12 @@ function select(entry) {
  * Write a property the panel changed, or remove it when the field was cleared,
  * so an optional property stays absent rather than becoming an empty string.
  *
- * The document is no longer the one the server answered about, so the validate
- * and save messages are cleared: a stale "accepts this document" would describe
- * a document that is no longer on screen.
+ * The document is no longer the one the server answered about, so every answer
+ * on screen is cleared: a stale "accepts this document" or a stale rejection
+ * would describe a document that is no longer on screen.
  */
 function change(field, event) {
+  problem.value = null;
   checked.value = null;
   saved.value = null;
   const object = selected.value.object;

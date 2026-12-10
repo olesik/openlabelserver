@@ -104,6 +104,11 @@ async function selectObject(wrapper, id) {
   await flushPromises();
 }
 
+async function press(wrapper, label) {
+  await wrapper.findAll("button").find((button) => button.text() === label).trigger("click");
+  await flushPromises();
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -144,8 +149,7 @@ describe("the label editor", () => {
     await open(wrapper);
     await selectObject(wrapper, "shipping.barcode");
     await wrapper.find("#object-content").setValue("XYZ-9");
-    await wrapper.findAll("button").find((button) => button.text() === "Validate").trigger("click");
-    await flushPromises();
+    await press(wrapper, "Validate");
 
     expect(fetch).toHaveBeenCalledTimes(2);
     const [target, init] = fetch.mock.calls[1];
@@ -184,8 +188,7 @@ describe("the label editor", () => {
     await open(wrapper);
     await selectObject(wrapper, "title");
     await wrapper.find("#object-x").setValue("");
-    await wrapper.findAll("button").find((button) => button.text() === "Validate").trigger("click");
-    await flushPromises();
+    await press(wrapper, "Validate");
 
     const sent = JSON.parse(fetch.mock.calls[1][1].body);
     expect(sent.layers[1].objects[0]).not.toHaveProperty("x");
@@ -209,26 +212,72 @@ describe("the label editor", () => {
     fetches(
       answer({ body: template() }),
       answer({ body: { valid: true } }),
+      answer({ body: { valid: true } }),
+      answer({ body: { valid: true } }),
       answer({ body: template({ updated_at: "2026-06-27T09:00:00Z" }) }),
     );
     const wrapper = mount(EditorView);
+    const accepted = "The server accepts this document.";
 
     await open(wrapper);
     await selectObject(wrapper, "title");
-    await wrapper.findAll("button").find((button) => button.text() === "Validate").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("The server accepts this document.");
+    await press(wrapper, "Validate");
+    expect(wrapper.text()).toContain(accepted);
 
     await wrapper.find("#object-content").setValue("Edited");
-    expect(wrapper.text()).not.toContain("The server accepts this document.");
+    expect(wrapper.text()).not.toContain(accepted);
 
-    await wrapper.findAll("button").find((button) => button.text() === "Save").trigger("click");
-    await flushPromises();
+    await press(wrapper, "Validate");
+    expect(wrapper.text()).toContain(accepted);
+    await wrapper.find("#object-wrap").setValue(true);
+    expect(wrapper.text()).not.toContain(accepted);
+
+    await press(wrapper, "Validate");
+    expect(wrapper.text()).toContain(accepted);
+    await wrapper.find("#object-align").setValue("center");
+    expect(wrapper.text()).not.toContain(accepted);
+
+    await press(wrapper, "Save");
     expect(wrapper.text()).toContain("Saved.");
 
     await selectObject(wrapper, "frame");
     await wrapper.find("#object-width").setValue("90");
     expect(wrapper.text()).not.toContain("Saved.");
+  });
+
+  it("clears a rejected answer when the property it names changes", async () => {
+    fetches(
+      answer({ body: template() }),
+      answer({
+        status: 422,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/validation-error",
+          title: "Validation Error",
+          status: 422,
+          detail: "RenderSpec document failed schema validation.",
+          errors: [
+            {
+              field: "layers[1].objects[0].font_size",
+              code: "minimum",
+              message: "must be greater than 0",
+            },
+          ],
+        },
+      }),
+    );
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-font_size").setValue("0");
+    await press(wrapper, "Validate");
+    expect(wrapper.find("[role='alert']").text()).toContain(
+      "layers[1].objects[0].font_size",
+    );
+
+    await wrapper.find("#object-font_size").setValue("12");
+    expect(wrapper.find("[role='alert']").exists()).toBe(false);
   });
 
   it("shows the field errors a rejected document carries", async () => {
@@ -258,8 +307,7 @@ describe("the label editor", () => {
     await open(wrapper);
     await selectObject(wrapper, "title");
     await wrapper.find("#object-font_size").setValue("0");
-    await wrapper.findAll("button").find((button) => button.text() === "Validate").trigger("click");
-    await flushPromises();
+    await press(wrapper, "Validate");
 
     const alert = wrapper.find("[role='alert']");
     expect(alert.text()).toContain(detail);
@@ -280,8 +328,7 @@ describe("the label editor", () => {
     await open(wrapper);
     await selectObject(wrapper, "title");
     await wrapper.find("#object-content").setValue("Edited");
-    await wrapper.findAll("button").find((button) => button.text() === "Save").trigger("click");
-    await flushPromises();
+    await press(wrapper, "Save");
 
     expect(fetch).toHaveBeenCalledTimes(2);
     const [target, init] = fetch.mock.calls[1];
