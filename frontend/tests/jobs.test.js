@@ -3,17 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import JobsView from "../src/views/JobsView.vue";
 
-function page(jobs) {
+function page(jobs, { index = 1, count = jobs.length, pages = 1 } = {}) {
   return {
     object: "list",
     data: jobs,
     pagination: {
-      page: 1,
+      page: index,
       page_size: 20,
-      total_items: jobs.length,
-      total_pages: 1,
-      has_next: false,
-      has_previous: false,
+      total_items: count,
+      total_pages: pages,
+      has_next: index < pages,
+      has_previous: index > 1,
     },
   };
 }
@@ -133,7 +133,7 @@ describe("the jobs screen", () => {
       template_id: "shipping-label",
       output: { format: "postscript" },
     });
-    expect(fetch.mock.calls[2][0]).toBe("/v1/render-jobs");
+    expect(fetch.mock.calls[2][0]).toBe("/v1/render-jobs?page=1");
     expect(wrapper.text()).toContain(`Submitted ${accepted.id} with status queued.`);
     expect(wrapper.find("tbody tr").text()).toContain("completed");
     expect(wrapper.find("tbody a").attributes("href")).toBe(
@@ -196,5 +196,151 @@ describe("the jobs screen", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(wrapper.find("[role='alert']").exists()).toBe(false);
     expect(wrapper.find("tbody tr").text()).toContain("queued");
+  });
+
+  it("reads one page at a time and says which page it shows", async () => {
+    const fetch = fetches(
+      answer({ body: page([job({ id: "rnd_a" })], { count: 45, pages: 3 }) }),
+      answer({ body: page([job({ id: "rnd_b" })], { index: 2, count: 45, pages: 3 }) }),
+    );
+    const wrapper = await mounted();
+    const pager = () =>
+      wrapper.findAll(".jobs__pager button").map((button) => ({
+        text: button.text(),
+        disabled: button.attributes("disabled") !== undefined,
+      }));
+
+    expect(fetch.mock.calls[0][0]).toBe("/v1/render-jobs?page=1");
+    expect(wrapper.text()).toContain("45 render jobs");
+    expect(wrapper.text()).toContain("Page 1 of 3");
+    expect(pager()).toEqual([
+      { text: "Previous", disabled: true },
+      { text: "Next", disabled: false },
+    ]);
+
+    await wrapper.findAll(".jobs__pager button")[1].trigger("click");
+    await flushPromises();
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/render-jobs?page=2");
+    expect(wrapper.find("tbody tr").text()).toContain("rnd_b");
+    expect(wrapper.text()).toContain("Page 2 of 3");
+    // The third page is the last one, so Next stays offered here.
+    expect(pager()).toEqual([
+      { text: "Previous", disabled: false },
+      { text: "Next", disabled: false },
+    ]);
+  });
+
+  it("reads page one of the status the filter names", async () => {
+    const fetch = fetches(
+      answer({ body: page([job()]) }),
+      answer({ body: page([job({ id: "rnd_done", status: "completed" })]) }),
+    );
+    const wrapper = await mounted();
+
+    await wrapper.find("select[name='status']").setValue("completed");
+    await flushPromises();
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/render-jobs?page=1&status=completed");
+    expect(wrapper.find("tbody tr").text()).toContain("rnd_done");
+    expect(wrapper.text()).toContain("1 render job with the status completed");
+  });
+
+  it("says when no job holds the status the filter names", async () => {
+    fetches(answer({ body: page([job()]) }), answer({ body: page([], { count: 0, pages: 0 }) }));
+    const wrapper = await mounted();
+
+    await wrapper.find("select[name='status']").setValue("failed");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("No render job holds the status failed.");
+    expect(wrapper.find("table").exists()).toBe(false);
+  });
+
+  it("cancels a pending job through the operation §8.7 publishes", async () => {
+    const queued = job({ id: "rnd_q" });
+    const fetch = fetches(
+      answer({ body: page([queued]) }),
+      answer({ body: { ...queued, status: "cancelled" } }),
+      answer({ body: page([{ ...queued, status: "cancelled" }]) }),
+    );
+    const wrapper = await mounted();
+
+    await wrapper.find("tbody button").trigger("click");
+    await flushPromises();
+
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const [target, init] = fetch.mock.calls[1];
+    expect(target).toBe("/v1/render-jobs/rnd_q");
+    expect(init.method).toBe("DELETE");
+    expect(fetch.mock.calls[2][0]).toBe("/v1/render-jobs?page=1");
+    const status = wrapper.find("[role='status']").text();
+    expect(status).toContain("Cancelled rnd_q");
+    expect(status).toContain("cancelled");
+    expect(wrapper.find("tbody tr").text()).toContain("cancelled");
+  });
+
+  it("offers Cancel only for a job the lifecycle still lets reach cancelled", async () => {
+    fetches(
+      answer({
+        body: page([job({ id: "rnd_q" }), job({ id: "rnd_c", status: "completed" })]),
+      }),
+    );
+    const wrapper = await mounted();
+    const rows = wrapper.findAll("tbody tr");
+
+    expect(rows[0].find("button").text()).toBe("Cancel");
+    expect(rows[1].find("button").exists()).toBe(false);
+    expect(rows[1].text()).toContain("—");
+  });
+
+  it("shows the reason the server gave when it refuses a cancel", async () => {
+    const detail = 'The render job "rnd_q" has already finished.';
+    fetches(
+      answer({ body: page([job({ id: "rnd_q" })]) }),
+      answer({
+        status: 409,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/conflict",
+          title: "Conflict",
+          status: 409,
+          detail,
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await wrapper.find("tbody button").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[role='alert']").text()).toContain(detail);
+    expect(wrapper.text()).not.toContain("Cancelled rnd_q");
+  });
+
+  it("steps back a page when the page it was reading is now empty", async () => {
+    const first = job({ id: "rnd_a" });
+    const second = job({ id: "rnd_b" });
+    const fetch = fetches(
+      answer({ body: page([first], { count: 21, pages: 2 }) }),
+      answer({ body: page([second], { index: 2, count: 21, pages: 2 }) }),
+      answer({ body: { ...second, status: "cancelled" } }),
+      answer({ body: page([], { index: 2, count: 20, pages: 2 }) }),
+      answer({ body: page([first], { count: 20, pages: 1 }) }),
+    );
+    const wrapper = await mounted();
+
+    await wrapper.findAll(".jobs__pager button")[1].trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Page 2 of 2");
+
+    await wrapper.find("tbody button").trigger("click");
+    await flushPromises();
+
+    expect(fetch.mock.calls[2][0]).toBe("/v1/render-jobs/rnd_b");
+    expect(fetch.mock.calls[3][0]).toBe("/v1/render-jobs?page=2");
+    expect(fetch.mock.calls[4][0]).toBe("/v1/render-jobs?page=1");
+    expect(wrapper.find("tbody tr").text()).toContain("rnd_a");
+    expect(wrapper.find(".jobs__pager").exists()).toBe(false);
   });
 });
