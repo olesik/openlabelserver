@@ -94,15 +94,28 @@ stored. Both are the §8.3 routes; the screen adds no interface. A property chan
 clears every answer on screen — accepted, saved or rejected — because the
 document the server answered about is no longer the one on screen.
 
-The screen does not author a layout from nothing: no published operation creates
-a RenderSpec document, so it opens a stored template. It does not edit a property
-that holds a list (`points`, `transforms`, `assets`, `fonts`), it does not move
-objects on a canvas, and it does not show the page — save, then open Preview with
-the same template id. `frontend/tests/editor.test.js` mounts the screen against a
-mocked `fetch` and pins the read, the fields offered per object type, the property
-removed when cleared, the required properties that keep their value, the validate
-and save requests, the answers a change clears,
-the save's own answer and the reasons shown on a rejection. No browser has shown this screen yet.
+Create stores a new template from the document on screen. `POST /v1/templates` is
+the operation API §8.3 publishes for that: it takes a whole RenderSpec document,
+validates it and stores it under `document.id`. The form asks for a new id and a
+new name, the screen sends the document with those and without the metadata
+timestamps the copy inherited, and the answer is the stored template. The screen
+then holds that resource and goes on editing it under its new id, so its next Save
+replaces the template it created. The name starts as the open document's name and
+` copy`; a `409` means the id is taken and its detail is shown, and a `422` names
+the fields the server rejected.
+
+The screen does not author a layout from nothing and it cannot add an object: it
+opens a stored template, changes the properties of the objects that template
+holds, and stores a copy of it under a new id. It does not edit a property that
+holds a list (`points`, `transforms`, `assets`, `fonts`), it does not move objects
+on a canvas, and it does not show the page — save, then open Preview with the same
+template id. `frontend/tests/editor.test.js` mounts the screen against a mocked
+`fetch` and pins the read, the fields offered per object type, the property removed
+when cleared, the required properties that keep their value, the validate and save
+requests, the answers a change clears, the save's own answer, the template it
+creates and the reasons shown on a rejection. The screen and its create form have
+been used in Chromium against a live backend; the tests still mount it in jsdom
+against a mocked `fetch`.
 
 ## Preview
 

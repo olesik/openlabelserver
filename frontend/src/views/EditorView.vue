@@ -4,9 +4,8 @@
     <p>
       This screen edits a template the server stores. It reads the RenderSpec
       document — its page, its stock, its layers and its objects — and changes the
-      properties RenderSpec publishes. The API publishes no operation that authors
-      a layout from nothing, so open a stored template here; the layout stays
-      whatever the document says.
+      properties RenderSpec publishes. Open a stored template, or create a new one
+      from the document on screen; the layout stays whatever the document says.
     </p>
 
     <form class="editor__open" @submit.prevent="openTemplate">
@@ -168,6 +167,35 @@
       <p v-if="saved" class="editor__saved" role="status">
         Saved. The server holds this document with the id {{ saved.id }}{{ saved.updated_at ? `, updated ${saved.updated_at}` : "" }}.
       </p>
+      <p v-if="created" class="editor__saved" role="status">
+        Created. The server holds a new template with the id {{ created.id }}.
+        This screen now edits it.
+      </p>
+
+      <form class="editor__create" @submit.prevent="create">
+        <h3>New template from this document</h3>
+        <p class="editor__create-hint">
+          The server stores a copy of this document under the id and name you give,
+          through the create operation API §8.3 publishes. The stored template this
+          screen opened is left as it is.
+        </p>
+        <label class="editor__field">
+          New template ID
+          <input
+            v-model="newId"
+            name="new_id"
+            required
+            pattern="[a-zA-Z0-9_-]+"
+          />
+        </label>
+        <label class="editor__field">
+          New name
+          <input v-model="newName" name="new_name" required />
+        </label>
+        <button type="submit" :disabled="creating">
+          {{ creating ? "Creating…" : "Create" }}
+        </button>
+      </form>
 
       <p class="editor__note">
         Save the document, then open the Preview screen with this template id to see
@@ -193,6 +221,10 @@ const dirty = ref(false);
 const checked = ref(null);
 const saved = ref(null);
 const requiredNote = ref(null);
+const created = ref(null);
+const creating = ref(false);
+const newId = ref("");
+const newName = ref("");
 
 const entries = computed(() => objectsOf(edited.value));
 
@@ -229,6 +261,7 @@ async function openTemplate() {
   problem.value = null;
   checked.value = null;
   saved.value = null;
+  created.value = null;
   requiredNote.value = null;
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
@@ -236,6 +269,8 @@ async function openTemplate() {
     templateId.value = template.document.id ?? id;
     selected.value = null;
     dirty.value = false;
+    newId.value = "";
+    newName.value = `${edited.value.name ?? id} copy`;
   } catch (error) {
     problem.value = error;
     edited.value = null;
@@ -266,6 +301,7 @@ function change(field, event) {
   problem.value = null;
   checked.value = null;
   saved.value = null;
+  created.value = null;
   requiredNote.value = null;
   const object = selected.value.object;
   if (field.kind === "boolean") {
@@ -302,6 +338,7 @@ async function validate() {
   problem.value = null;
   checked.value = null;
   saved.value = null;
+  created.value = null;
   requiredNote.value = null;
   try {
     checked.value = await request(`/templates/${encodeURIComponent(edited.value.id)}/validate`, {
@@ -325,6 +362,7 @@ async function save() {
   problem.value = null;
   checked.value = null;
   saved.value = null;
+  created.value = null;
   requiredNote.value = null;
   try {
     const template = await request(`/templates/${encodeURIComponent(edited.value.id)}`, {
@@ -339,6 +377,46 @@ async function save() {
     problem.value = error;
   } finally {
     busy.value = false;
+  }
+}
+
+/**
+ * Store a copy of the document on screen as a new template (API §8.3).
+ *
+ * The create operation is how a document joins the catalog, and it validates the
+ * body before storing it. The copy takes the id and name the form names and drops
+ * the metadata timestamps, which describe the template it was copied from rather
+ * than the new one. The answer is the stored template, so the screen holds what
+ * the server stored and goes on editing it under its new id.
+ */
+async function create() {
+  const id = newId.value.trim();
+  if (!id) {
+    return;
+  }
+  creating.value = true;
+  problem.value = null;
+  checked.value = null;
+  saved.value = null;
+  created.value = null;
+  requiredNote.value = null;
+  try {
+    const { created_at, updated_at, ...document } = edited.value;
+    const template = await request("/templates", {
+      method: "POST",
+      body: { ...document, id, name: newName.value.trim() || document.name },
+    });
+    edited.value = template.document ?? template;
+    templateId.value = edited.value.id ?? id;
+    selected.value = null;
+    dirty.value = false;
+    created.value = template;
+    newId.value = "";
+    newName.value = `${edited.value.name ?? id} copy`;
+  } catch (error) {
+    problem.value = error;
+  } finally {
+    creating.value = false;
   }
 }
 </script>
@@ -461,6 +539,28 @@ async function save() {
 }
 
 .editor__note {
+  color: #5b5b54;
+}
+
+.editor__create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  margin: 1.5rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid #d8d8d3;
+}
+
+.editor__create h3 {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.editor__create-hint {
+  flex-basis: 100%;
+  margin: 0;
   color: #5b5b54;
 }
 </style>
