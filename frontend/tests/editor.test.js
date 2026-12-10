@@ -205,6 +205,32 @@ describe("the label editor", () => {
     expect(wrapper.text()).toContain("Unsaved changes.");
   });
 
+  it("clears the validate and save messages when a property changes", async () => {
+    fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+      answer({ body: template({ updated_at: "2026-06-27T09:00:00Z" }) }),
+    );
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.findAll("button").find((button) => button.text() === "Validate").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("The server accepts this document.");
+
+    await wrapper.find("#object-content").setValue("Edited");
+    expect(wrapper.text()).not.toContain("The server accepts this document.");
+
+    await wrapper.findAll("button").find((button) => button.text() === "Save").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Saved.");
+
+    await selectObject(wrapper, "frame");
+    await wrapper.find("#object-width").setValue("90");
+    expect(wrapper.text()).not.toContain("Saved.");
+  });
+
   it("shows the field errors a rejected document carries", async () => {
     const detail = "RenderSpec document failed schema validation.";
     fetches(
