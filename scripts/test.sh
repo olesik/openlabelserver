@@ -83,6 +83,9 @@ python3 -m pytest -q tests/test_gate_contract.py
 echo "==> Testing the server the frontend image runs"
 python3 -m pytest -q tests/test_frontend_server.py
 
+echo "==> Testing the build the Compose stack serves"
+python3 -m pytest -q tests/test_compose_app_stack.py
+
 echo "==> Checking the CUPS/IPP peer the printing tests discover from"
 python3 -m pytest -q -rs tests/test_printing_peer.py
 

@@ -32,9 +32,11 @@ npm run build    # dist/
 
 The browser calls the REST API under `/v1` (API Spec §2.2). The Vite dev server
 forwards that prefix to the backend named by `VITE_API_URL`, which defaults to
-`http://127.0.0.1:8000` and is what `docker/docker-compose.dev.yml` sets for the
-containerized stack. The app and the API then share one origin, so the browser's
-cross-origin rule does not apply and no backend change is needed.
+`http://127.0.0.1:8000`. The built app does the same in its container:
+`scripts/frontend_server.py` forwards `/v1` to `OLS_API_URL`, which
+`docker/docker-compose.yml` sets to `http://backend:8000`. The app and the API
+then share one origin, so the browser's cross-origin rule does not apply and no
+backend change is needed.
 
 `src/api/client.js` is the only module that speaks to the API:
 
@@ -81,8 +83,9 @@ BUILD_TARGET=app docker compose -f docker/docker-compose.yml build frontend
 BUILD_TARGET=app docker compose -f docker/docker-compose.yml up -d
 ```
 
-The stack builds the `stub` target by default, which answers `/health` only. A
-screen that shows data also needs the backend's `app` target, so build both.
+`docker compose up` builds the frontend and the backend applications, so the
+stack serves this bundle and the API it forwards to. `BUILD_TARGET=stub` builds
+the placeholders instead.
 
 ## Ownership
 
