@@ -315,6 +315,18 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      - name: Install the browser the smoke test drives
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      # The unit tests mount every screen in jsdom against a mocked fetch, so a
+      # bundle that builds but cannot run - a router path the server answers with
+      # a 404, a module that throws as it loads - passes them. This opens each
+      # screen in the built bundle, with /v1 forwarded to a stub API.
+      - name: Open every screen in the built application
+        working-directory: frontend
+        run: npm run test:browser
+
   docker-stub-build:
     name: Docker Stub Build
     runs-on: ubuntu-latest

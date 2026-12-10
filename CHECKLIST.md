@@ -240,14 +240,15 @@ sections and a screen for each. Two screens speak to the API. `JobsView.vue`
 lists the render jobs, submits one and links a completed job's file.
 `PreviewView.vue` submits a render job for a stored template, reads it to an end
 and shows the page it rendered, a PDF in the page and PostScript as a download.
-The other three screens are placeholders, and no browser has displayed these
-two: the tests mount them in jsdom against a mocked `fetch`, and the requests
-they make were called against a live backend through the dev proxy. The `app`
+The other three screens are placeholders. The unit tests mount every screen in
+jsdom against a mocked `fetch`, and one browser smoke test opens the built
+bundle in Chromium with `/v1` forwarded to a stub API, so a build that cannot run
+fails the **Frontend** job. The `app`
 target of `docker/frontend/Dockerfile` serves the built bundle and forwards
 `/v1` to the backend, and `docker compose up` builds that target. An item is
 checked once all of it is implemented, so only the finished ones are checked.
 
-- [x] Vue Application: the shell, its routing and the two screens that speak to the API (the **Frontend** CI job runs the tests and builds `dist/`)
+- [x] Vue Application: the shell, its routing and the two screens that speak to the API (the **Frontend** CI job runs the tests, builds `dist/` and opens every screen in Chromium against a stub API)
 - [ ] Label Editor (a first slice is in place: `EditorView.vue` reads a stored template, edits the properties RenderSpec publishes for each object type, keeps the value of a property its type requires, validates the document through `POST /v1/templates/{template_id}/validate` and saves it with `PUT`; authoring a new document, adding objects, moving them on a canvas and a rendered page beside the form are not built)
 - [ ] Live Preview (the preview screen shows what a stored template renders; seeing a document change as it is edited needs the editor)
 - [ ] Asset Manager

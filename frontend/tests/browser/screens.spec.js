@@ -1,0 +1,60 @@
+import { expect, test } from "@playwright/test";
+
+/**
+ * The browser smoke test: load the built bundle and open every screen.
+ *
+ * The unit tests mount each screen in jsdom against a mocked `fetch`, so they
+ * cannot see a bundle that does not build into a working application: a router
+ * path the server answers with a 404, a module that throws as it loads, a
+ * component that fails to mount in a real browser. This test loads `dist/`
+ * through the server the `app` image runs, with `/v1` forwarded to a stub API
+ * (`stub_backend.py`), and requires every screen to render its heading and the
+ * application shell with no uncaught error in the page.
+ *
+ * The five paths are the ones `tests/routes.test.js` holds the router to, so a
+ * sixth screen fails there until it joins this list.
+ */
+const screens = [
+  { path: "/editor", heading: "Label editor" },
+  { path: "/preview", heading: "Preview" },
+  { path: "/library", heading: "Library" },
+  { path: "/printers", heading: "Printers" },
+  { path: "/jobs", heading: "Jobs" },
+];
+
+async function open(page, path) {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const response = await page.goto(path);
+  expect(response?.ok(), `${path} was answered ${response?.status()}`).toBe(true);
+  return errors;
+}
+
+for (const screen of screens) {
+  test(`${screen.path} renders in the browser`, async ({ page }) => {
+    const errors = await open(page, screen.path);
+
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(screen.heading);
+    await expect(page.locator(".shell")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
+
+    expect(errors, `the page threw while ${screen.path} mounted`).toEqual([]);
+  });
+}
+
+test("the root path is the editor", async ({ page }) => {
+  await open(page, "/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Label editor");
+});
+
+test("the jobs screen reads the API through the server that serves the bundle", async ({
+  page,
+}) => {
+  // The stub holds no jobs, so this text is the answer the screen built from the
+  // §6.2 envelope it received. A bundle that could not reach `/v1` shows a
+  // problem instead, and a page that never mounted cannot show either.
+  const errors = await open(page, "/jobs");
+
+  await expect(page.getByText("No render jobs yet.")).toBeVisible();
+  expect(errors).toEqual([]);
+});

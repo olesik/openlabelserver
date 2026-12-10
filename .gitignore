@@ -192,6 +192,9 @@ pnpm-debug.log*
 frontend/dist/
 frontend/.vite/
 frontend/.nuxt/
+# What a browser test leaves behind: traces, screenshots and the report.
+frontend/test-results/
+frontend/playwright-report/
 
 # ==========================
 # IDEs / Editors

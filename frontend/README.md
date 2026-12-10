@@ -27,6 +27,7 @@ npm install
 npm run dev      # http://127.0.0.1:5173
 npm test         # shell, route, API client, jobs, preview and editor screen tests
 npm run build    # dist/
+npm run test:browser   # every screen in the built bundle, in Chromium (see below)
 ```
 
 ## API access
@@ -124,6 +125,33 @@ document's reasons.
 
 A preview of a document that is not stored is not offered yet: it needs the
 editor. The screen reads a template the server holds.
+## Browser smoke test
+
+`tests/browser/screens.spec.js` is the one test that drives a real browser. The
+unit tests mount every screen in jsdom against a mocked `fetch`, so they cannot
+see a bundle that builds but does not run: a router path the server answers with
+a 404, a module that throws as it loads, a component that fails to mount in
+Chromium. The smoke test loads the built `dist/` through
+`scripts/frontend_server.py` — the server the `app` image runs — with `/v1`
+forwarded to `tests/browser/stub_backend.py`, and requires each of the five
+screens to render its heading and the shell with no uncaught error in the page.
+Two more cases cover the root redirect and the jobs list, which must show the
+empty catalog the stub answered, so a bundle that cannot reach `/v1` fails too.
+
+```bash
+npx playwright install chromium   # once per machine
+npm run build
+npm run test:browser
+```
+
+The stub API answers `/v1/health` and `GET /v1/render-jobs` with the §6.2
+envelope and serves nothing else; it stores nothing and is not the backend. The
+configuration starts both servers on `127.0.0.1:4173` and `127.0.0.1:8100`, so a
+dev server on `:5173` neither answers for the bundle nor hides a broken build.
+`OLS_PYTHON` names the Python that starts them when `python3` is not the right
+one. The **Frontend** CI job builds the bundle, installs Chromium and runs this
+test.
+
 ## Serving the built app
 
 The `app` target of `docker/frontend/Dockerfile` builds the bundle and serves it
