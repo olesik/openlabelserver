@@ -79,7 +79,12 @@ the group. Selecting an object opens the properties RenderSpec §8.1 and §8.2
 publish for its type — the transform, `visible` and `opacity`, then `content`,
 `font_size`, `symbology`, `fill_color` and the rest of that type's fields. The
 screen writes the property that changed and removes one that is cleared, so an
-optional property stays absent rather than becoming an empty string.
+optional property stays absent rather than becoming an empty string. A property
+the RenderSpec schema requires of that type — `content` of a `text`, `width` and
+`height` of a `rect` or `image`, `symbology` of a `barcode`, and the like — is
+marked `(required)`, offers no `Default` choice, and keeps its stored value when
+the field is cleared, with the screen saying why. So a change cannot make a
+document the server must reject.
 
 Validate sends the document to `POST /v1/templates/{template_id}/validate`, the
 stateless operation API §8.3 publishes, and shows the §5.3 `errors` a rejection
@@ -95,7 +100,8 @@ that holds a list (`points`, `transforms`, `assets`, `fonts`), it does not move
 objects on a canvas, and it does not show the page — save, then open Preview with
 the same template id. `frontend/tests/editor.test.js` mounts the screen against a
 mocked `fetch` and pins the read, the fields offered per object type, the property
-removed when cleared, the validate and save requests, the answers a change clears,
+removed when cleared, the required properties that keep their value, the validate
+and save requests, the answers a change clears,
 the save's own answer and the reasons shown on a rejection. No browser has shown this screen yet.
 
 ## Preview

@@ -92,14 +92,17 @@
               <code>{{ selected.path }}</code>
             </p>
             <p v-if="fields.length === 0">This object type publishes no editable property.</p>
-            <form class="editor__properties" @input="dirty = true" @change="dirty = true">
+            <form class="editor__properties">
               <label
                 v-for="field in fields"
                 :key="field.name"
                 class="editor__field"
                 :for="fieldId(field)"
               >
-                <span>{{ field.label }}</span>
+                <span>
+                  {{ field.label }}
+                  <template v-if="field.required">(required)</template>
+                </span>
                 <input
                   v-if="field.kind === 'number'"
                   :id="fieldId(field)"
@@ -124,7 +127,7 @@
                   :value="selected.object[field.name] ?? ''"
                   @change="change(field, $event)"
                 >
-                  <option value="">Default</option>
+                  <option v-if="!field.required" value="">Default</option>
                   <option v-for="option in field.options" :key="option" :value="option">
                     {{ option }}
                   </option>
@@ -150,6 +153,7 @@
         <span v-if="dirty" class="editor__dirty">Unsaved changes.</span>
       </div>
 
+      <p v-if="requiredNote" class="editor__required" role="status">{{ requiredNote }}</p>
       <p v-if="checked" class="editor__checked" role="status">
         The server accepts this document.
         <template v-if="checked.warnings?.length">
@@ -188,6 +192,7 @@ const busy = ref(false);
 const dirty = ref(false);
 const checked = ref(null);
 const saved = ref(null);
+const requiredNote = ref(null);
 
 const entries = computed(() => objectsOf(edited.value));
 
@@ -224,6 +229,7 @@ async function openTemplate() {
   problem.value = null;
   checked.value = null;
   saved.value = null;
+  requiredNote.value = null;
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
     edited.value = template.document;
@@ -240,6 +246,7 @@ async function openTemplate() {
 
 function select(entry) {
   selected.value = entry;
+  requiredNote.value = null;
 }
 
 /**
@@ -249,11 +256,17 @@ function select(entry) {
  * The document is no longer the one the server answered about, so every answer
  * on screen is cleared: a stale "accepts this document" or a stale rejection
  * would describe a document that is no longer on screen.
+ *
+ * A property the schema requires of this type is not deleted when its field is
+ * cleared, because RenderSpec would reject the document. The field keeps the
+ * stored value and the screen says why, so a change cannot make a document the
+ * server must reject.
  */
 function change(field, event) {
   problem.value = null;
   checked.value = null;
   saved.value = null;
+  requiredNote.value = null;
   const object = selected.value.object;
   if (field.kind === "boolean") {
     if (event.target.checked) {
@@ -261,16 +274,23 @@ function change(field, event) {
     } else {
       delete object[field.name];
     }
+    dirty.value = true;
     return;
   }
   const raw = event.target.value;
   if (raw === "") {
+    if (field.required) {
+      event.target.value = object[field.name] ?? "";
+      requiredNote.value = `RenderSpec requires ${field.name} for a ${object.type} object, so the editor keeps its value.`;
+      return;
+    }
     delete object[field.name];
   } else if (field.kind === "number") {
     object[field.name] = Number(raw);
   } else {
     object[field.name] = raw;
   }
+  dirty.value = true;
 }
 
 /**
@@ -282,6 +302,7 @@ async function validate() {
   problem.value = null;
   checked.value = null;
   saved.value = null;
+  requiredNote.value = null;
   try {
     checked.value = await request(`/templates/${encodeURIComponent(edited.value.id)}/validate`, {
       method: "POST",
@@ -304,6 +325,7 @@ async function save() {
   problem.value = null;
   checked.value = null;
   saved.value = null;
+  requiredNote.value = null;
   try {
     const template = await request(`/templates/${encodeURIComponent(edited.value.id)}`, {
       method: "PUT",
@@ -425,6 +447,10 @@ async function save() {
 }
 
 .editor__dirty {
+  color: #8a5a00;
+}
+
+.editor__required {
   color: #8a5a00;
 }
 

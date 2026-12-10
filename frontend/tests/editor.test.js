@@ -208,6 +208,82 @@ describe("the label editor", () => {
     expect(wrapper.text()).toContain("Unsaved changes.");
   });
 
+  it("keeps a property RenderSpec requires when its field is cleared", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("");
+    await flushPromises();
+
+    expect(wrapper.find("#object-content").element.value).toBe("OpenLabel");
+    expect(wrapper.find(".editor__required").text()).toContain(
+      "RenderSpec requires content",
+    );
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+
+    await wrapper.find("#object-font_size").setValue("");
+    expect(wrapper.find("#object-font_size").element.value).toBe("");
+
+    await selectObject(wrapper, "frame");
+    await wrapper.find("#object-width").setValue("");
+    expect(wrapper.find("#object-width").element.value).toBe("100");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[0].content).toBe("OpenLabel");
+    expect(sent.layers[1].objects[0]).not.toHaveProperty("font_size");
+    expect(sent.layers[0].objects[0].width).toBe(100);
+  });
+
+  it("marks the properties the selected type requires", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    const text = wrapper
+      .findAll(".editor__properties label")
+      .map((label) => label.text());
+    expect(text.find((label) => label.startsWith("Content"))).toContain("(required)");
+    expect(text.find((label) => label.startsWith("Font size"))).not.toContain(
+      "(required)",
+    );
+
+    await selectObject(wrapper, "shipping.barcode");
+    const barcode = wrapper
+      .findAll(".editor__properties label")
+      .map((label) => label.text());
+    expect(barcode.find((label) => label.startsWith("Symbology"))).toContain(
+      "(required)",
+    );
+  });
+
+  it("offers no Default choice for a property its type requires", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await selectObject(wrapper, "shipping.barcode");
+    const symbologies = wrapper
+      .find("#object-symbology")
+      .findAll("option")
+      .map((option) => option.text());
+    expect(symbologies).not.toContain("Default");
+    expect(symbologies).toContain("code128");
+
+    await selectObject(wrapper, "title");
+    const alignments = wrapper
+      .find("#object-align")
+      .findAll("option")
+      .map((option) => option.text());
+    expect(alignments).toContain("Default");
+  });
+
   it("clears the validate and save messages when a property changes", async () => {
     fetches(
       answer({ body: template() }),

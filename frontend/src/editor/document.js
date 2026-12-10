@@ -20,9 +20,12 @@ const COMMON_FIELDS = [
 // RenderSpec §8.2: the type-specific properties this screen edits. A property
 // that holds a list (`points`, `transforms`, `assets`, `fonts`) is not edited
 // here, and a `group` is edited through its children.
+//
+// `required` marks a property the RenderSpec schema names in this type's
+// `required` list, so the panel keeps its value when the field is cleared.
 const TYPE_FIELDS = {
   text: [
-    { name: "content", label: "Content", kind: "text" },
+    { name: "content", label: "Content", kind: "text", required: true },
     { name: "font_family", label: "Font family", kind: "text" },
     { name: "font_size", label: "Font size (pt)", kind: "number" },
     { name: "font_weight", label: "Font weight", kind: "text" },
@@ -46,8 +49,8 @@ const TYPE_FIELDS = {
     { name: "line_spacing", label: "Line spacing", kind: "number" },
   ],
   rect: [
-    { name: "width", label: "Width (mm)", kind: "number" },
-    { name: "height", label: "Height (mm)", kind: "number" },
+    { name: "width", label: "Width (mm)", kind: "number", required: true },
+    { name: "height", label: "Height (mm)", kind: "number", required: true },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
@@ -55,21 +58,21 @@ const TYPE_FIELDS = {
     { name: "ry", label: "Corner radius Y (mm)", kind: "number" },
   ],
   circle: [
-    { name: "r", label: "Radius (mm)", kind: "number" },
+    { name: "r", label: "Radius (mm)", kind: "number", required: true },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
   ellipse: [
-    { name: "rx", label: "Radius X (mm)", kind: "number" },
-    { name: "ry", label: "Radius Y (mm)", kind: "number" },
+    { name: "rx", label: "Radius X (mm)", kind: "number", required: true },
+    { name: "ry", label: "Radius Y (mm)", kind: "number", required: true },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
   line: [
-    { name: "x2", label: "End X (mm)", kind: "number" },
-    { name: "y2", label: "End Y (mm)", kind: "number" },
+    { name: "x2", label: "End X (mm)", kind: "number", required: true },
+    { name: "y2", label: "End Y (mm)", kind: "number", required: true },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
@@ -83,23 +86,24 @@ const TYPE_FIELDS = {
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
   path: [
-    { name: "d", label: "Path commands", kind: "text" },
+    { name: "d", label: "Path commands", kind: "text", required: true },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
   image: [
-    { name: "asset_id", label: "Asset ID", kind: "text" },
-    { name: "width", label: "Width (mm)", kind: "number" },
-    { name: "height", label: "Height (mm)", kind: "number" },
+    { name: "asset_id", label: "Asset ID", kind: "text", required: true },
+    { name: "width", label: "Width (mm)", kind: "number", required: true },
+    { name: "height", label: "Height (mm)", kind: "number", required: true },
     { name: "preserve_aspect_ratio", label: "Keep the aspect ratio", kind: "boolean" },
   ],
   barcode: [
-    { name: "content", label: "Content", kind: "text" },
+    { name: "content", label: "Content", kind: "text", required: true },
     {
       name: "symbology",
       label: "Symbology",
       kind: "select",
+      required: true,
       options: [
         "code128",
         "code39",
@@ -112,8 +116,8 @@ const TYPE_FIELDS = {
         "pdf417",
       ],
     },
-    { name: "width", label: "Width (mm)", kind: "number" },
-    { name: "height", label: "Height (mm)", kind: "number" },
+    { name: "width", label: "Width (mm)", kind: "number", required: true },
+    { name: "height", label: "Height (mm)", kind: "number", required: true },
     { name: "draw_text", label: "Draw the caption", kind: "boolean" },
     { name: "color", label: "Bar colour", kind: "text" },
     { name: "background_color", label: "Background colour", kind: "text" },
@@ -122,8 +126,8 @@ const TYPE_FIELDS = {
     { name: "caption_gap", label: "Caption gap (mm)", kind: "number" },
   ],
   qrcode: [
-    { name: "content", label: "Content", kind: "text" },
-    { name: "size", label: "Size (mm)", kind: "number" },
+    { name: "content", label: "Content", kind: "text", required: true },
+    { name: "size", label: "Size (mm)", kind: "number", required: true },
     {
       name: "error_correction",
       label: "Error correction",
@@ -138,8 +142,9 @@ const TYPE_FIELDS = {
 
 /**
  * The properties the editor offers for one object type: the §8.1 common ones,
- * then the §8.2 ones that type publishes. A type the specification does not
- * publish keeps only the common properties.
+ * then the §8.2 ones that type publishes, each marked `required` when the
+ * schema requires it of that type. A type the specification does not publish
+ * keeps only the common properties.
  */
 export function fieldsFor(type) {
   return [...COMMON_FIELDS, ...(TYPE_FIELDS[type] ?? [])];
