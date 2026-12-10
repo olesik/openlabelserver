@@ -1,0 +1,189 @@
+/**
+ * The RenderSpec document as the editor walks and edits it (RenderSpec §4–§9).
+ *
+ * The editor carries no layout of its own. It reads the layers and objects the
+ * document holds, and offers the properties RenderSpec publishes for each object
+ * type, so a change is a change to the document the server validates and renders.
+ */
+
+// RenderSpec §8.1: every RenderObject carries these, whatever its type.
+const COMMON_FIELDS = [
+  { name: "x", label: "X (mm)", kind: "number" },
+  { name: "y", label: "Y (mm)", kind: "number" },
+  { name: "rotation", label: "Rotation (degrees)", kind: "number" },
+  { name: "scale_x", label: "Scale X", kind: "number" },
+  { name: "scale_y", label: "Scale Y", kind: "number" },
+  { name: "opacity", label: "Opacity", kind: "number" },
+  { name: "visible", label: "Visible", kind: "boolean" },
+];
+
+// RenderSpec §8.2: the type-specific properties this screen edits. A property
+// that holds a list (`points`, `transforms`, `assets`, `fonts`) is not edited
+// here, and a `group` is edited through its children.
+const TYPE_FIELDS = {
+  text: [
+    { name: "content", label: "Content", kind: "text" },
+    { name: "font_family", label: "Font family", kind: "text" },
+    { name: "font_size", label: "Font size (pt)", kind: "number" },
+    { name: "font_weight", label: "Font weight", kind: "text" },
+    { name: "font_style", label: "Font style", kind: "text" },
+    { name: "color", label: "Colour", kind: "text" },
+    { name: "width", label: "Width (mm)", kind: "number" },
+    { name: "height", label: "Height (mm)", kind: "number" },
+    {
+      name: "align",
+      label: "Align",
+      kind: "select",
+      options: ["left", "center", "right", "justify"],
+    },
+    {
+      name: "valign",
+      label: "Vertical align",
+      kind: "select",
+      options: ["top", "middle", "bottom"],
+    },
+    { name: "wrap", label: "Wrap", kind: "boolean" },
+    { name: "line_spacing", label: "Line spacing", kind: "number" },
+  ],
+  rect: [
+    { name: "width", label: "Width (mm)", kind: "number" },
+    { name: "height", label: "Height (mm)", kind: "number" },
+    { name: "fill_color", label: "Fill colour", kind: "text" },
+    { name: "stroke_color", label: "Stroke colour", kind: "text" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+    { name: "rx", label: "Corner radius X (mm)", kind: "number" },
+    { name: "ry", label: "Corner radius Y (mm)", kind: "number" },
+  ],
+  circle: [
+    { name: "r", label: "Radius (mm)", kind: "number" },
+    { name: "fill_color", label: "Fill colour", kind: "text" },
+    { name: "stroke_color", label: "Stroke colour", kind: "text" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+  ],
+  ellipse: [
+    { name: "rx", label: "Radius X (mm)", kind: "number" },
+    { name: "ry", label: "Radius Y (mm)", kind: "number" },
+    { name: "fill_color", label: "Fill colour", kind: "text" },
+    { name: "stroke_color", label: "Stroke colour", kind: "text" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+  ],
+  line: [
+    { name: "x2", label: "End X (mm)", kind: "number" },
+    { name: "y2", label: "End Y (mm)", kind: "number" },
+    { name: "stroke_color", label: "Stroke colour", kind: "text" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+  ],
+  polyline: [
+    { name: "stroke_color", label: "Stroke colour", kind: "text" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+  ],
+  polygon: [
+    { name: "fill_color", label: "Fill colour", kind: "text" },
+    { name: "stroke_color", label: "Stroke colour", kind: "text" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+  ],
+  path: [
+    { name: "d", label: "Path commands", kind: "text" },
+    { name: "fill_color", label: "Fill colour", kind: "text" },
+    { name: "stroke_color", label: "Stroke colour", kind: "text" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+  ],
+  image: [
+    { name: "asset_id", label: "Asset ID", kind: "text" },
+    { name: "width", label: "Width (mm)", kind: "number" },
+    { name: "height", label: "Height (mm)", kind: "number" },
+    { name: "preserve_aspect_ratio", label: "Keep the aspect ratio", kind: "boolean" },
+  ],
+  barcode: [
+    { name: "content", label: "Content", kind: "text" },
+    {
+      name: "symbology",
+      label: "Symbology",
+      kind: "select",
+      options: [
+        "code128",
+        "code39",
+        "ean13",
+        "ean8",
+        "upca",
+        "upce",
+        "itf",
+        "codabar",
+        "pdf417",
+      ],
+    },
+    { name: "width", label: "Width (mm)", kind: "number" },
+    { name: "height", label: "Height (mm)", kind: "number" },
+    { name: "draw_text", label: "Draw the caption", kind: "boolean" },
+    { name: "color", label: "Bar colour", kind: "text" },
+    { name: "background_color", label: "Background colour", kind: "text" },
+    { name: "caption_font_family", label: "Caption font family", kind: "text" },
+    { name: "caption_font_size", label: "Caption font size (pt)", kind: "number" },
+    { name: "caption_gap", label: "Caption gap (mm)", kind: "number" },
+  ],
+  qrcode: [
+    { name: "content", label: "Content", kind: "text" },
+    { name: "size", label: "Size (mm)", kind: "number" },
+    {
+      name: "error_correction",
+      label: "Error correction",
+      kind: "select",
+      options: ["L", "M", "Q", "H"],
+    },
+    { name: "color", label: "Colour", kind: "text" },
+    { name: "background_color", label: "Background colour", kind: "text" },
+  ],
+  group: [],
+};
+
+/**
+ * The properties the editor offers for one object type: the §8.1 common ones,
+ * then the §8.2 ones that type publishes. A type the specification does not
+ * publish keeps only the common properties.
+ */
+export function fieldsFor(type) {
+  return [...COMMON_FIELDS, ...(TYPE_FIELDS[type] ?? [])];
+}
+
+function walk(objects, layerId, prefix, entries) {
+  objects.forEach((object, index) => {
+    const path = `${prefix}.objects[${index}]`;
+    entries.push({ layerId, path, object });
+    if (Array.isArray(object.objects)) {
+      walk(object.objects, layerId, path, entries);
+    }
+  });
+}
+
+/**
+ * Every object in the document, in the order the renderer draws them.
+ *
+ * A layer's objects come first, and a `group`'s children directly after the
+ * group, with the path of each object so the panel can name where it sits
+ * (`layers[1].objects[0].objects[2]`). The objects are the document's own, so an
+ * edit made through an entry changes the document that is validated and saved.
+ */
+export function objectsOf(document) {
+  const entries = [];
+  (document?.layers ?? []).forEach((layer, index) => {
+    walk(layer.objects ?? [], layer.id ?? `layers[${index}]`, `layers[${index}]`, entries);
+  });
+  return entries;
+}
+
+/**
+ * A one-line description of an object for the outline: what it says or draws.
+ */
+export function describe(object) {
+  const values = [];
+  if (typeof object.content === "string" && object.content) {
+    values.push(`"${object.content}"`);
+  }
+  if (typeof object.symbology === "string") {
+    values.push(object.symbology);
+  }
+  if (typeof object.asset_id === "string") {
+    values.push(object.asset_id);
+  }
+  return values.length ? values.join(" ") : "—";
+}
