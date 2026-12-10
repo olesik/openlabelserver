@@ -367,7 +367,10 @@ jobs:
       - name: Serve the application stack
         run: |
           docker compose -f docker/docker-compose.yml build backend frontend
-          docker compose -f docker/docker-compose.yml up -d --no-build
+          docker compose -f docker/docker-compose.yml up -d --no-build || {
+            docker compose -f docker/docker-compose.yml logs
+            exit 1
+          }
           for attempt in $(seq 1 60); do
             if curl -fsS "http://127.0.0.1:5173/health" >/dev/null \
               && curl -fsS "http://127.0.0.1:8000/v1/health" >/dev/null; then

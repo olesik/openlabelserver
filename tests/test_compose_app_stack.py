@@ -16,6 +16,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = ROOT / "docker" / "docker-compose.yml"
+BACKEND_DOCKERFILE = ROOT / "docker" / "backend" / "Dockerfile"
 DEV_COMPOSE = ROOT / "docker" / "docker-compose.dev.yml"
 PROD_COMPOSE = ROOT / "docker" / "docker-compose.prod.yml"
 
@@ -52,6 +53,16 @@ def test_the_bundle_forwards_the_api_prefix_to_the_backend() -> None:
     frontend = services(COMPOSE)["frontend"]
     assert frontend["environment"]["OLS_API_URL"] == "http://backend:8000"
     assert frontend["ports"] == ["${OLS_FRONTEND_PORT:-5173}:5173"]
+
+
+def test_the_backend_image_ships_the_modules_it_imports() -> None:
+    # `backend/main.py` imports `printing` and `backend/execution.py` imports
+    # `renderer` and `printing`. The image copied only `backend/`, so it started
+    # and exited with a module it could not find; the stack reported it as an
+    # unhealthy dependency.
+    text = BACKEND_DOCKERFILE.read_text(encoding="utf-8")
+    for directory in ("backend", "renderer", "printing"):
+        assert f"COPY {directory}/ /app/{directory}/" in text
 
 
 def test_the_dev_override_does_not_hide_the_served_bundle() -> None:
