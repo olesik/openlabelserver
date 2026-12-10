@@ -53,7 +53,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 - [x] Repository structure (`backend/`, `frontend/`, `renderer/`, etc.)
 - [x] GitHub configuration (issue templates, PR template, CODEOWNERS)
 - [x] Docker Compose skeleton
-- [ ] FastAPI and Vue application skeletons
+- [x] FastAPI and Vue application skeletons (`backend/main.py` is the FastAPI application that serves API §8, and `frontend/` is the Vue 3 application shell the v0.5 item below describes)
 - [x] CI pipeline (lint, schema validation)
 
 ### v0.2 — Render Pipeline
