@@ -66,6 +66,24 @@ its format's usual extension. The link needs the dev proxy above, like every
 other API call. The backend's job resource publishes no `output_url` today — the
 contract makes the field optional — so the screen falls back to the operation.
 
+## Serving the built app
+
+The `app` target of `docker/frontend/Dockerfile` builds the bundle and serves it
+with `scripts/frontend_server.py`. One address answers the browser: `/health` is
+the container's health, `/v1/...` is forwarded to the backend named by
+`OLS_API_URL` (`http://backend:8000` in the Compose stack), and every other path
+is a file in `dist/`, with `index.html` for a router path so a reload of `/jobs`
+is the app and not a 404. The forwarding keeps the app and the API on one
+origin, like the dev server above, so the backend needs no cross-origin change.
+
+```bash
+BUILD_TARGET=app docker compose -f docker/docker-compose.yml build frontend
+BUILD_TARGET=app docker compose -f docker/docker-compose.yml up -d
+```
+
+The stack builds the `stub` target by default, which answers `/health` only. A
+screen that shows data also needs the backend's `app` target, so build both.
+
 ## Ownership
 
 Owned by the **Frontend** subsystem. See [AGENTS.md](../AGENTS.md).
