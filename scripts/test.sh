@@ -80,6 +80,9 @@ python3 scripts/conformance_summary.py --check
 echo "==> Testing the skipped-gate contract of the check entrypoints"
 python3 -m pytest -q tests/test_gate_contract.py
 
+echo "==> Testing the server the frontend image runs"
+python3 -m pytest -q tests/test_frontend_server.py
+
 echo "==> Checking the CUPS/IPP peer the printing tests discover from"
 python3 -m pytest -q -rs tests/test_printing_peer.py
 

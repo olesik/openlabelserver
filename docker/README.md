@@ -84,6 +84,10 @@ Common variables are documented inline in `docker-compose.yml`. Override them
 with a local `.env` file at the repository root or via `docker-compose.override.yml`
 (gitignored).
 
+The frontend `app` target serves its bundle and forwards `/v1` to the backend in
+`OLS_API_URL` (Compose sets `http://backend:8000`), so the browser and the API
+share one origin and no cross-origin rule applies.
+
 For smaller build contexts, copy or symlink `docker/.dockerignore` to the
 repository root as `.dockerignore` once the Platform team adopts it project-wide.
 
