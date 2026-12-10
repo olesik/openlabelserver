@@ -2,6 +2,12 @@
 # Usage (from repository root):
 #   docker compose -f docker/docker-compose.yml config
 #   docker compose -f docker/docker-compose.yml up
+#
+# `up` serves the application: the frontend and backend services build their
+# `app` target, so the browser gets the built Vue bundle and the API it forwards
+# `/v1` to. `BUILD_TARGET=stub` builds the placeholders instead, which is how CI
+# checks them; the renderer and printing services stay placeholders, because the
+# backend renders and submits in its own process.
 
 name: openlabelserver
 
@@ -22,7 +28,7 @@ services:
       context: ..
       dockerfile: docker/backend/Dockerfile
       args:
-        BUILD_TARGET: ${BUILD_TARGET:-stub}
+        BUILD_TARGET: ${BUILD_TARGET:-app}
     image: openlabelserver/backend:${OLS_IMAGE_TAG:-dev}
     environment:
       OLS_ENV: ${OLS_ENV:-development}
@@ -45,7 +51,7 @@ services:
       context: ..
       dockerfile: docker/frontend/Dockerfile
       args:
-        BUILD_TARGET: ${BUILD_TARGET:-stub}
+        BUILD_TARGET: ${BUILD_TARGET:-app}
     image: openlabelserver/frontend:${OLS_IMAGE_TAG:-dev}
     environment:
       OLS_ENV: ${OLS_ENV:-development}
