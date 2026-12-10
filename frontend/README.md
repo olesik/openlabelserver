@@ -25,7 +25,7 @@ and printers screens are placeholders.
 cd frontend
 npm install
 npm run dev      # http://127.0.0.1:5173
-npm test         # shell, route, API client, jobs and preview screen tests
+npm test         # shell, route, API client, jobs, preview and editor screen tests
 npm run build    # dist/
 ```
 
@@ -68,6 +68,41 @@ the server rendered and not a second render, and the file name is the job id and
 its format's usual extension. The link needs the dev proxy above, like every
 other API call. The backend's job resource publishes no `output_url` today — the
 contract makes the field optional — so the screen falls back to the operation.
+
+## Editor
+
+`src/views/EditorView.vue` edits a template the server stores. It asks for a
+template id, reads `GET /v1/templates/{template_id}` and shows the RenderSpec
+document: the page size, the stock grid or page-absolute mode, and every layer
+and object in the order the renderer draws them, with a group's children under
+the group. Selecting an object opens the properties RenderSpec §8.1 and §8.2
+publish for its type — the transform, `visible` and `opacity`, then `content`,
+`font_size`, `symbology`, `fill_color` and the rest of that type's fields. The
+screen writes the property that changed and removes one that is cleared, so an
+optional property stays absent rather than becoming an empty string. A property
+the RenderSpec schema requires of that type — `content` of a `text`, `width` and
+`height` of a `rect` or `image`, `symbology` of a `barcode`, and the like — is
+marked `(required)`, offers no `Default` choice, and keeps its stored value when
+the field is cleared, with the screen saying why. So a change cannot make a
+document the server must reject.
+
+Validate sends the document to `POST /v1/templates/{template_id}/validate`, the
+stateless operation API §8.3 publishes, and shows the §5.3 `errors` a rejection
+names. Save replaces the stored document with `PUT /v1/templates/{template_id}`
+and shows the resource the server answers, so the screen holds what the server
+stored. Both are the §8.3 routes; the screen adds no interface. A property change
+clears every answer on screen — accepted, saved or rejected — because the
+document the server answered about is no longer the one on screen.
+
+The screen does not author a layout from nothing: no published operation creates
+a RenderSpec document, so it opens a stored template. It does not edit a property
+that holds a list (`points`, `transforms`, `assets`, `fonts`), it does not move
+objects on a canvas, and it does not show the page — save, then open Preview with
+the same template id. `frontend/tests/editor.test.js` mounts the screen against a
+mocked `fetch` and pins the read, the fields offered per object type, the property
+removed when cleared, the required properties that keep their value, the validate
+and save requests, the answers a change clears,
+the save's own answer and the reasons shown on a rejection. No browser has shown this screen yet.
 
 ## Preview
 
