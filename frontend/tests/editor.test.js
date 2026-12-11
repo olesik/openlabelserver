@@ -718,6 +718,90 @@ describe("the label editor", () => {
     );
     expect(wrapper.findAll(".editor__object")).toHaveLength(4);
   });
+
+  it("deletes the selected object from the layer that holds it", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await press(wrapper, "Delete this object");
+
+    const ids = wrapper.findAll(".editor__object").map((button) => button.text());
+    expect(ids).toHaveLength(3);
+    expect(ids.join(" ")).not.toContain("title");
+    expect(wrapper.find(".editor__removed").text()).toContain("Removed title");
+    expect(wrapper.text()).toContain("Select an object to change its properties.");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects).toHaveLength(1);
+    expect(sent.layers[1].objects[0].id).toBe("codes");
+  });
+
+  it("deletes a group's child and keeps the group", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "shipping.barcode");
+    await press(wrapper, "Delete this object");
+
+    const ids = wrapper.findAll(".editor__object").map((button) => button.text());
+    expect(ids.join(" ")).not.toContain("shipping.barcode");
+    expect(ids.join(" ")).toContain("codes");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[1].id).toBe("codes");
+    expect(sent.layers[1].objects[1].objects).toEqual([]);
+  });
+
+  it("keeps the layer when its last object goes", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "frame");
+    await press(wrapper, "Delete this object");
+
+    expect(wrapper.text()).toContain("0 objects");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects).toEqual([]);
+    expect(sent.layers).toHaveLength(2);
+  });
+
+  it("drops the server's answer when an object is deleted", async () => {
+    fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.find(".editor__delete").exists()).toBe(false);
+
+    await selectObject(wrapper, "title");
+    await press(wrapper, "Validate");
+    expect(wrapper.text()).toContain("The server accepts this document.");
+
+    await press(wrapper, "Delete this object");
+
+    expect(wrapper.text()).not.toContain("The server accepts this document.");
+    expect(wrapper.find(".editor__removed").text()).toContain("Removed title");
+  });
 });
 
 describe("the label editor's preview", () => {

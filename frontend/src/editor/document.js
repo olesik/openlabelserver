@@ -196,6 +196,36 @@ export function objectsOf(document) {
 }
 
 /**
+ * Remove the object at `path` from the document, where `path` is the one
+ * `objectsOf()` gave it (`layers[1].objects[0].objects[2]`).
+ *
+ * The object is the document's own, so it leaves the layer that holds it or
+ * the group inside that layer, and the rest of the layer keeps its order. An
+ * empty layer and an empty group are valid RenderSpec documents, so nothing else
+ * changes. A path that no longer names an object removes nothing.
+ */
+export function removeObject(document, path) {
+  const match = /^layers\[(\d+)\](?:\.objects\[(\d+)\])+$/.exec(path ?? "");
+  if (!match) {
+    return false;
+  }
+  const layer = document?.layers?.[Number(match[1])];
+  const indices = [...path.matchAll(/objects\[(\d+)\]/g)].map((found) =>
+    Number(found[1]),
+  );
+  let owner = layer;
+  for (const index of indices.slice(0, -1)) {
+    owner = owner?.objects?.[index];
+  }
+  const last = indices[indices.length - 1];
+  if (!Array.isArray(owner?.objects) || last >= owner.objects.length) {
+    return false;
+  }
+  owner.objects.splice(last, 1);
+  return true;
+}
+
+/**
  * A one-line description of an object for the outline: what it says or draws.
  */
 export function describe(object) {
