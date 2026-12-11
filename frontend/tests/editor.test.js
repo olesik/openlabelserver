@@ -130,6 +130,32 @@ function button(wrapper, label) {
   return wrapper.findAll("button").find((found) => found.text() === label);
 }
 
+function stubPageSize(wrapper) {
+  // jsdom lays nothing out, so the canvas is given the size a browser would
+  // report for a page 100 mm wide on an 800-pixel-wide element.
+  const svg = wrapper.find(".editor__page").element;
+  svg.getBoundingClientRect = () => ({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 800,
+    bottom: 500,
+    width: 800,
+    height: 500,
+  });
+  return svg;
+}
+
+async function dragFigure(wrapper, path, from, to) {
+  stubPageSize(wrapper);
+  const shape = figure(wrapper, path);
+  await shape.trigger("pointerdown", { clientX: from[0], clientY: from[1], pointerId: 1 });
+  await shape.trigger("pointermove", { clientX: to[0], clientY: to[1], pointerId: 1 });
+  await shape.trigger("pointerup", { clientX: to[0], clientY: to[1], pointerId: 1 });
+  await flushPromises();
+}
+
 function figure(wrapper, path) {
   return wrapper
     .findAll(".editor__figure")
@@ -1111,6 +1137,105 @@ describe("the label editor", () => {
     expect(wrapper.find(".editor__canvas-note").text()).toContain(
       "The canvas shows one label of the stock.",
     );
+  });
+
+  it("moves an object by the distance a drag travels", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The page is 100 × 60 mm on an 800 × 500 pixel element: 0.125 mm a pixel
+    // across and 0.12 mm a pixel down.
+    await dragFigure(wrapper, "layers[0].objects[0]", [100, 100], [200, 150]);
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Moved frame to x 12.5, y 6 mm.",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+    expect(figure(wrapper, "layers[0].objects[0]").attributes("transform")).toBe(
+      "translate(12.5 6)",
+    );
+
+    // A browser sends a click when the drag ends; it must not wipe the note.
+    await figure(wrapper, "layers[0].objects[0]").trigger("click");
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Moved frame");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[0]).toMatchObject({ x: 12.5, y: 6 });
+  });
+
+  it("moves a group's child along the group's own axes", async () => {
+    const document = renderSpec();
+    document.layers = [
+      {
+        id: "content",
+        name: "Content",
+        objects: [
+          {
+            id: "pivot",
+            type: "group",
+            x: 10,
+            y: 10,
+            rotation: 90,
+            objects: [
+              { id: "card", type: "rect", x: 1, y: 2, width: 30, height: 10, fill_color: "#ffffff" },
+            ],
+          },
+        ],
+      },
+    ];
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The group turns 90°, so a finger that travels 10 mm right moves the card
+    // 10 mm down in the group's own space.
+    await dragFigure(wrapper, "layers[0].objects[0].objects[0]", [100, 100], [180, 100]);
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[0].objects[0]).toMatchObject({ x: 1, y: -8 });
+  });
+
+  it("keeps the document as it is when a press does not move", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    stubPageSize(wrapper);
+    const shape = figure(wrapper, "layers[1].objects[0]");
+    await shape.trigger("pointerdown", { clientX: 100, clientY: 100, pointerId: 1 });
+    await shape.trigger("pointerup", { clientX: 100, clientY: 100, pointerId: 1 });
+    await flushPromises();
+
+    expect(wrapper.find(".editor__edit-note").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+    expect(wrapper.find(".editor__subject").text()).toContain("title");
+  });
+
+  it("drops the server's answer when a drag moves an object", async () => {
+    fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await press(wrapper, "Validate");
+    expect(wrapper.text()).toContain("The server accepts this document.");
+
+    await dragFigure(wrapper, "layers[1].objects[0]", [100, 100], [140, 100]);
+
+    expect(wrapper.text()).not.toContain("The server accepts this document.");
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Moved title to x 10,");
   });
 });
 
