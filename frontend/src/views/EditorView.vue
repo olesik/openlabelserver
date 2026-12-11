@@ -155,6 +155,14 @@
               <strong>{{ selected.object.id }}</strong> ({{ selected.object.type }}) at
               <code>{{ selected.path }}</code>
             </p>
+            <button
+              type="button"
+              class="editor__delete"
+              :disabled="busy"
+              @click="deleteObject"
+            >
+              Delete this object
+            </button>
             <p v-if="fields.length === 0">This object type publishes no editable property.</p>
             <form class="editor__properties">
               <label
@@ -208,6 +216,9 @@
             </form>
           </template>
           <p v-else>Select an object to change its properties.</p>
+          <p v-if="removedNote" class="editor__removed" role="status">
+            {{ removedNote }}
+          </p>
         </div>
 
         <div class="editor__preview">
@@ -317,6 +328,7 @@ import {
   describe,
   fieldsFor,
   objectsOf,
+  removeObject,
   requiredFieldsFor,
 } from "../editor/document.js";
 
@@ -352,6 +364,7 @@ const addX = ref("0");
 const addY = ref("0");
 const addValues = ref({});
 const addNote = ref(null);
+const removedNote = ref(null);
 
 let timer = null;
 let wake = null;
@@ -417,6 +430,7 @@ async function open(id = templateId.value.trim()) {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
+  removedNote.value = null;
   discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
@@ -464,6 +478,37 @@ watch(
 function select(entry) {
   selected.value = entry;
   requiredNote.value = null;
+  removedNote.value = null;
+}
+
+/**
+ * Remove the selected object from the layer that holds it, or from the group
+ * that holds it inside that layer.
+ *
+ * RenderSpec requires an object's id to be unique in its layer (§11 rule 6) and
+ * says nothing else about it: an empty layer and an empty group are valid, so the
+ * object goes and the layer and its groups stay. Every answer on screen describes
+ * the document before the removal, and the page beside the form rendered the
+ * object that is gone, so both go; the change joins the unsaved document.
+ */
+function deleteObject() {
+  if (!selected.value) {
+    return;
+  }
+  const id = selected.value.object.id;
+  if (!removeObject(edited.value, selected.value.path)) {
+    return;
+  }
+  selected.value = null;
+  problem.value = null;
+  checked.value = null;
+  saved.value = null;
+  created.value = null;
+  requiredNote.value = null;
+  addNote.value = null;
+  discardPreview();
+  dirty.value = true;
+  removedNote.value = `Removed ${id} from the document. Save stores the change.`;
 }
 
 /**
@@ -539,6 +584,7 @@ function addObject() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
+  removedNote.value = null;
   addNote.value = null;
   addId.value = "";
   discardPreview();
@@ -570,6 +616,7 @@ function change(field, event) {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
+  removedNote.value = null;
   const object = selected.value.object;
   if (field.kind === "boolean") {
     if (event.target.checked) {
@@ -609,6 +656,7 @@ async function validate() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
+  removedNote.value = null;
   try {
     checked.value = await request(`/templates/${encodeURIComponent(edited.value.id)}/validate`, {
       method: "POST",
@@ -633,6 +681,7 @@ async function save() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
+  removedNote.value = null;
   discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(edited.value.id)}`, {
@@ -671,6 +720,7 @@ async function create() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
+  removedNote.value = null;
   discardPreview();
   try {
     const { created_at, updated_at, ...document } = edited.value;
@@ -1018,6 +1068,15 @@ onBeforeUnmount(discardPreview);
   flex-basis: 100%;
   margin: 0;
   color: #a33;
+}
+
+.editor__delete {
+  margin-bottom: 0.75rem;
+}
+
+.editor__removed {
+  border-left: 3px solid #8a5a00;
+  padding-left: 0.75rem;
 }
 
 .editor__create-hint {
