@@ -129,6 +129,15 @@ async function press(wrapper, label) {
   await flushPromises();
 }
 
+async function createCopy(wrapper, id, name) {
+  await wrapper.find("input[name='new_id']").setValue(id);
+  if (name !== undefined) {
+    await wrapper.find("input[name='new_name']").setValue(name);
+  }
+  await wrapper.find(".editor__create").trigger("submit");
+  await flushPromises();
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -461,6 +470,115 @@ describe("the label editor", () => {
     expect(wrapper.find("[role='alert']").text()).toContain(detail);
     expect(wrapper.findAll(".editor__object")).toHaveLength(0);
     expect(wrapper.find("h2").exists()).toBe(false);
+  });
+
+  it("creates a new template from the document on screen", async () => {
+    const stored = renderSpec();
+    stored.id = "shipping-label-copy";
+    stored.name = "Shipping label copy";
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ status: 201, body: template({ id: stored.id, document: stored }) }),
+    );
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    expect(wrapper.find("input[name='new_name']").element.value).toBe(
+      "Shipping label copy",
+    );
+
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+    await createCopy(wrapper, "shipping-label-copy", "Shipping label copy");
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const [target, init] = fetch.mock.calls[1];
+    expect(target).toBe("/v1/templates");
+    expect(init.method).toBe("POST");
+    const sent = JSON.parse(init.body);
+    expect(sent.id).toBe("shipping-label-copy");
+    expect(sent.name).toBe("Shipping label copy");
+    expect(sent.layers[1].objects[0].content).toBe("Edited");
+    expect(sent).not.toHaveProperty("created_at");
+    expect(sent).not.toHaveProperty("updated_at");
+
+    expect(wrapper.find("h2").text()).toBe("Shipping label copy");
+    expect(wrapper.find("input[name='template_id']").element.value).toBe(
+      "shipping-label-copy",
+    );
+    const status = wrapper.findAll("[role='status']").map((node) => node.text());
+    expect(status.join(" ")).toContain("Created.");
+    expect(status.join(" ")).toContain("shipping-label-copy");
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+  });
+
+  it("saves the template it created under its new id", async () => {
+    const stored = renderSpec();
+    stored.id = "shipping-label-copy";
+    stored.name = "Shipping label copy";
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ status: 201, body: template({ id: stored.id, document: stored }) }),
+      answer({ body: template({ id: stored.id, document: stored }) }),
+    );
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await createCopy(wrapper, "shipping-label-copy");
+    await press(wrapper, "Save");
+
+    const [target, init] = fetch.mock.calls[2];
+    expect(target).toBe("/v1/templates/shipping-label-copy");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body).id).toBe("shipping-label-copy");
+  });
+
+  it("shows the reason when the new id is already taken", async () => {
+    const detail = "Template shipping-label-copy already exists.";
+    fetches(
+      answer({ body: template() }),
+      answer({
+        status: 409,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/conflict",
+          title: "Conflict",
+          status: 409,
+          detail,
+        },
+      }),
+    );
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await createCopy(wrapper, "shipping-label-copy");
+
+    expect(wrapper.find("[role='alert']").text()).toContain(detail);
+    expect(wrapper.find("h2").text()).toBe("Shipping label");
+    expect(wrapper.find("input[name='new_id']").element.value).toBe(
+      "shipping-label-copy",
+    );
+  });
+
+  it("drops the created message when a property changes", async () => {
+    const stored = renderSpec();
+    stored.id = "shipping-label-copy";
+    stored.name = "Shipping label copy";
+    fetches(
+      answer({ body: template() }),
+      answer({ status: 201, body: template({ id: stored.id, document: stored }) }),
+    );
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await createCopy(wrapper, "shipping-label-copy");
+    expect(wrapper.text()).toContain("Created.");
+
+    await selectObject(wrapper, "frame");
+    await wrapper.find("#object-width").setValue("90");
+
+    expect(wrapper.text()).not.toContain("Created.");
+    expect(wrapper.text()).toContain("Unsaved changes.");
   });
 });
 
