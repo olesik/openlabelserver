@@ -148,6 +148,62 @@
           <p v-if="groups.length === 0">This document holds no layers.</p>
         </div>
 
+        <div class="editor__canvas">
+          <h3>Canvas</h3>
+          <p class="editor__canvas-hint">
+            The shapes the document draws, in drawing order: a later object covers
+            an earlier one. Click a shape to select its object. The canvas is a
+            guide, with no fonts, no barcode bars and no asset pixels; Preview shows
+            the page the renderer makes.
+          </p>
+          <svg
+            class="editor__page"
+            :viewBox="`0 0 ${canvasPage.width} ${canvasPage.height}`"
+            role="img"
+            :aria-label="`The objects of ${edited.name} on its ${canvasPage.stock ? 'label' : 'page'}`"
+          >
+            <rect
+              class="editor__sheet"
+              x="0"
+              y="0"
+              :width="canvasPage.width"
+              :height="canvasPage.height"
+            />
+            <g
+              v-for="shape in canvasShapes"
+              :key="shape.path"
+              class="editor__figure"
+              :class="{
+                'editor__figure--selected': shape.path === selected?.path,
+                'editor__figure--empty': shape.empty,
+              }"
+              :data-path="shape.path"
+              :transform="shape.transform || undefined"
+              :opacity="shape.opacity === 1 ? undefined : shape.opacity"
+              @click="selectPath(shape.path)"
+            >
+              <title>{{ shape.title }}</title>
+              <text v-if="shape.element === 'text'" v-bind="shape.attrs">
+                {{ shape.text }}
+              </text>
+              <circle v-else-if="shape.element === 'circle'" v-bind="shape.attrs" />
+              <ellipse v-else-if="shape.element === 'ellipse'" v-bind="shape.attrs" />
+              <line v-else-if="shape.element === 'line'" v-bind="shape.attrs" />
+              <polyline v-else-if="shape.element === 'polyline'" v-bind="shape.attrs" />
+              <polygon v-else-if="shape.element === 'polygon'" v-bind="shape.attrs" />
+              <path v-else-if="shape.element === 'path'" v-bind="shape.attrs" />
+              <rect v-else v-bind="shape.attrs" />
+            </g>
+          </svg>
+          <p v-if="canvasPage.stock" class="editor__canvas-note">
+            The canvas shows one label of the stock. The renderer repeats it across
+            the sheet.
+          </p>
+          <p v-else-if="canvasShapes.length === 0" class="editor__canvas-note">
+            This document holds no visible object.
+          </p>
+        </div>
+
         <div class="editor__panel">
           <h3>Properties</h3>
           <template v-if="selected">
@@ -331,6 +387,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import { request, requestFile } from "../api/client.js";
+import { canvasPageOf, canvasShapesOf } from "../editor/canvas.js";
 import {
   ADD_TYPES,
   describe,
@@ -380,6 +437,10 @@ let wake = null;
 let run = 0;
 
 const entries = computed(() => objectsOf(edited.value));
+
+/** The plane the canvas draws, and each object's shape on it, in drawing order. */
+const canvasPage = computed(() => canvasPageOf(edited.value));
+const canvasShapes = computed(() => canvasShapesOf(edited.value));
 
 /**
  * The document's layers in drawing order, each with the objects that sit
@@ -502,6 +563,17 @@ function select(entry) {
   selected.value = entry;
   requiredNote.value = null;
   editNote.value = null;
+}
+
+/**
+ * Select the object a shape on the canvas names, through the path the outline
+ * gave it, so the two views always name the same object.
+ */
+function selectPath(path) {
+  const entry = entries.value.find((candidate) => candidate.path === path);
+  if (entry) {
+    select(entry);
+  }
 }
 
 /**
@@ -984,6 +1056,44 @@ onBeforeUnmount(discardPreview);
 
 .editor__panel {
   flex: 1 1 22rem;
+}
+
+.editor__canvas {
+  flex: 1 1 26rem;
+}
+
+.editor__page {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #999;
+  background: #f4f4f4;
+}
+
+.editor__sheet {
+  fill: #ffffff;
+  stroke: #bbbbbb;
+  stroke-width: 0.2;
+}
+
+.editor__figure {
+  cursor: pointer;
+}
+
+.editor__figure--selected {
+  filter: drop-shadow(0 0 1px #b3261e) drop-shadow(0 0 1px #b3261e);
+}
+
+.editor__figure--empty {
+  stroke: #7a7a7a;
+  stroke-width: 0.3;
+  stroke-dasharray: 1 1;
+}
+
+.editor__canvas-note {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+  color: #555;
 }
 
 .editor__preview {

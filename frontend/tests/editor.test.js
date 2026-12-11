@@ -130,6 +130,12 @@ function button(wrapper, label) {
   return wrapper.findAll("button").find((found) => found.text() === label);
 }
 
+function figure(wrapper, path) {
+  return wrapper
+    .findAll(".editor__figure")
+    .find((shape) => shape.attributes("data-path") === path);
+}
+
 function objectButton(wrapper, id) {
   return wrapper
     .findAll(".editor__object")
@@ -912,6 +918,190 @@ describe("the label editor", () => {
 
     expect(wrapper.text()).not.toContain("The server accepts this document.");
     expect(wrapper.find(".editor__edit-note").text()).toContain("Removed title");
+  });
+
+  it("draws the page and every object in the order the renderer draws them", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+
+    expect(wrapper.find(".editor__page").attributes("viewBox")).toBe("0 0 100 60");
+    const paths = wrapper
+      .findAll(".editor__figure")
+      .map((shape) => shape.attributes("data-path"));
+    expect(paths).toEqual([
+      "layers[0].objects[0]",
+      "layers[1].objects[0]",
+      "layers[1].objects[1].objects[0]",
+    ]);
+
+    const frame = figure(wrapper, "layers[0].objects[0]");
+    expect(frame.find("rect").attributes()).toMatchObject({
+      x: "0",
+      y: "0",
+      width: "100",
+      height: "60",
+      fill: "#ffffff",
+    });
+    expect(frame.find("title").text()).toBe("frame (rect)");
+
+    const title = figure(wrapper, "layers[1].objects[0]");
+    expect(title.find("text").text()).toBe("OpenLabel");
+    expect(Number(title.find("text").attributes("font-size"))).toBeCloseTo(4.2333, 3);
+
+    const barcode = figure(wrapper, "layers[1].objects[1].objects[0]");
+    expect(barcode.attributes("transform")).toBe("translate(5 30)");
+    expect(barcode.find("rect").attributes()).toMatchObject({
+      width: "40",
+      height: "15",
+      fill: "#ffffff",
+      stroke: "#000000",
+    });
+  });
+
+  it("draws each object type in its own millimetres", async () => {
+    const document = renderSpec();
+    document.layers = [
+      {
+        id: "shapes",
+        name: "Shapes",
+        objects: [
+          { id: "ring", type: "circle", x: 50, y: 30, r: 4, stroke_color: "#000000" },
+          { id: "oval", type: "ellipse", x: 60, y: 30, rx: 4, ry: 2, fill_color: "#123456" },
+          { id: "rule", type: "line", x: 10, y: 40, x2: 30, y2: 45 },
+          { id: "zig", type: "polyline", points: [[0, 0], [5, 5]] },
+          { id: "sign", type: "polygon", points: [[0, 0], [5, 0], [0, 5]], fill_color: "#654321" },
+          { id: "glyph", type: "path", d: "M 0 0 L 4 4", stroke_color: "#000000" },
+          { id: "note", type: "text", x: 5, y: 50, content: "Hello", font_size: 10, width: 20, align: "center" },
+          { id: "photo", type: "image", asset_id: "logo", x: 100, y: 10, width: 20, height: 10 },
+          { id: "qr", type: "qrcode", x: 150, y: 60, content: "ABC", size: 12 },
+        ],
+      },
+    ];
+    fetches(answer({ body: template({ document }) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+
+    expect(figure(wrapper, "layers[0].objects[0]").find("circle").attributes()).toMatchObject({
+      cx: "0",
+      cy: "0",
+      r: "4",
+    });
+    expect(figure(wrapper, "layers[0].objects[0]").attributes("transform")).toBe(
+      "translate(50 30)",
+    );
+    expect(figure(wrapper, "layers[0].objects[1]").find("ellipse").attributes()).toMatchObject({
+      rx: "4",
+      ry: "2",
+      fill: "#123456",
+    });
+    expect(figure(wrapper, "layers[0].objects[2]").find("line").attributes()).toMatchObject({
+      x1: "0",
+      y1: "0",
+      x2: "30",
+      y2: "45",
+    });
+    expect(figure(wrapper, "layers[0].objects[3]").find("polyline").attributes("points")).toBe(
+      "0,0 5,5",
+    );
+    expect(figure(wrapper, "layers[0].objects[4]").find("polygon").attributes("points")).toBe(
+      "0,0 5,0 0,5",
+    );
+    expect(figure(wrapper, "layers[0].objects[5]").find("path").attributes("d")).toBe(
+      "M 0 0 L 4 4",
+    );
+
+    const note = figure(wrapper, "layers[0].objects[6]");
+    expect(note.find("text").text()).toBe("Hello");
+    expect(note.find("text").attributes()).toMatchObject({ x: "10", "text-anchor": "middle" });
+
+    const photo = figure(wrapper, "layers[0].objects[7]");
+    expect(photo.classes()).toContain("editor__figure--empty");
+    expect(photo.find("rect").attributes()).toMatchObject({ width: "20", height: "10" });
+
+    expect(figure(wrapper, "layers[0].objects[8]").find("rect").attributes()).toMatchObject({
+      width: "12",
+      height: "12",
+    });
+  });
+
+  it("keeps the rotation, scale, opacity and visibility the document sets", async () => {
+    const document = renderSpec();
+    document.layers[0].visible = false;
+    document.layers[1].opacity = 0.5;
+    document.layers[1].objects = [
+      {
+        id: "badge",
+        type: "rect",
+        x: 5,
+        y: 10,
+        width: 20,
+        height: 8,
+        rotation: 90,
+        scale_x: 2,
+        scale_y: 2,
+        opacity: 0.5,
+        fill_color: "#ffffff",
+      },
+      { id: "hidden", type: "rect", x: 0, y: 0, width: 5, height: 5, visible: false },
+    ];
+    fetches(answer({ body: template({ document }) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+
+    const paths = wrapper
+      .findAll(".editor__figure")
+      .map((shape) => shape.attributes("data-path"));
+    expect(paths).toEqual(["layers[1].objects[0]"]);
+
+    const badge = figure(wrapper, "layers[1].objects[0]");
+    expect(badge.attributes("transform")).toBe("translate(5 10) rotate(90) scale(2 2)");
+    expect(badge.attributes("opacity")).toBe("0.25");
+  });
+
+  it("selects the object a shape on the canvas names", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+
+    await figure(wrapper, "layers[1].objects[1].objects[0]").trigger("click");
+    expect(wrapper.find(".editor__subject").text()).toContain("shipping.barcode");
+    expect(wrapper.find(".editor__subject").text()).toContain(
+      "layers[1].objects[1].objects[0]",
+    );
+    expect(figure(wrapper, "layers[1].objects[1].objects[0]").classes()).toContain(
+      "editor__figure--selected",
+    );
+
+    await figure(wrapper, "layers[0].objects[0]").trigger("click");
+    expect(wrapper.find(".editor__subject").text()).toContain("frame");
+  });
+
+  it("shows one label of a document with stock", async () => {
+    const document = renderSpec();
+    document.stock = {
+      width: 40,
+      height: 20,
+      rows: 3,
+      columns: 2,
+      margin_left: 5,
+      margin_top: 5,
+      horizontal_pitch: 45,
+      vertical_pitch: 25,
+    };
+    fetches(answer({ body: template({ document }) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+
+    expect(wrapper.find(".editor__page").attributes("viewBox")).toBe("0 0 40 20");
+    expect(wrapper.find(".editor__canvas-note").text()).toContain(
+      "The canvas shows one label of the stock.",
+    );
   });
 });
 
