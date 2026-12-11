@@ -6,6 +6,8 @@
       document — its page, its stock, its layers and its objects — and changes the
       properties RenderSpec publishes. Open a stored template, or create a new one
       from the document on screen; the layout stays whatever the document says.
+      Preview renders the document on screen as a render job and shows the page
+      beside the form, without storing anything.
     </p>
 
     <form class="editor__open" @submit.prevent="openTemplate">
@@ -144,9 +146,45 @@
           </template>
           <p v-else>Select an object to change its properties.</p>
         </div>
+
+        <div class="editor__preview">
+          <h3>Preview</h3>
+          <p v-if="previewing" class="editor__preview-status">
+            <template v-if="previewJob">
+              Job {{ previewJob.id }} is {{ previewJob.status }}.
+            </template>
+            <template v-else>Submitting the document on screen…</template>
+          </p>
+          <p v-if="previewProblem" class="editor__problem" role="alert">
+            {{ previewProblem.message }}
+            <template v-if="previewProblem.errors?.length">
+              <span> The server named these fields:</span>
+              <ul>
+                <li
+                  v-for="entry in previewProblem.errors"
+                  :key="`${entry.field} ${entry.message}`"
+                >
+                  <strong>{{ entry.field }}</strong>: {{ entry.message }}
+                </li>
+              </ul>
+            </template>
+          </p>
+          <template v-if="previewUrl">
+            <iframe
+              class="editor__frame"
+              :src="previewUrl"
+              :title="`Rendered ${previewName}`"
+            ></iframe>
+            <p><a :href="previewUrl" :download="previewName">{{ previewName }}</a></p>
+          </template>
+          <p v-else-if="!previewing && !previewProblem" class="editor__preview-hint">
+            Press Preview to render the document on screen. Nothing is stored.
+          </p>
+        </div>
       </div>
 
       <div class="editor__actions">
+        <button type="button" :disabled="busy" @click="preview">Preview</button>
         <button type="button" :disabled="busy" @click="validate">Validate</button>
         <button type="button" :disabled="busy" @click="save">Save</button>
         <span v-if="dirty" class="editor__dirty">Unsaved changes.</span>
@@ -198,18 +236,24 @@
       </form>
 
       <p class="editor__note">
-        Save the document, then open the Preview screen with this template id to see
-        the page it renders.
+        Preview renders the document as it stands and stores nothing, so an edit that
+        is not saved is still the page beside the form. Save keeps the document the
+        server holds, and Create stores it as a new template.
       </p>
     </template>
   </section>
 </template>
 
 <script setup>
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 
-import { request } from "../api/client.js";
+import { request, requestFile } from "../api/client.js";
 import { describe, fieldsFor, objectsOf } from "../editor/document.js";
+
+// A job the server runs finishes long before this; the screen stops following it
+// so a job it cannot observe leaves a reason on screen instead of spinning.
+const POLL_MS = 500;
+const POLL_LIMIT = 120;
 
 const templateId = ref("");
 const edited = ref(null);
@@ -225,6 +269,15 @@ const created = ref(null);
 const creating = ref(false);
 const newId = ref("");
 const newName = ref("");
+const previewing = ref(false);
+const previewProblem = ref(null);
+const previewJob = ref(null);
+const previewUrl = ref(null);
+const previewName = ref(null);
+
+let timer = null;
+let wake = null;
+let run = 0;
 
 const entries = computed(() => objectsOf(edited.value));
 
@@ -263,6 +316,7 @@ async function openTemplate() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
+  discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
     edited.value = template.document;
@@ -310,6 +364,7 @@ function change(field, event) {
     } else {
       delete object[field.name];
     }
+    discardPreview();
     dirty.value = true;
     return;
   }
@@ -326,6 +381,7 @@ function change(field, event) {
   } else {
     object[field.name] = raw;
   }
+  discardPreview();
   dirty.value = true;
 }
 
@@ -364,6 +420,7 @@ async function save() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
+  discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(edited.value.id)}`, {
       method: "PUT",
@@ -387,7 +444,8 @@ async function save() {
  * body before storing it. The copy takes the id and name the form names and drops
  * the metadata timestamps, which describe the template it was copied from rather
  * than the new one. The answer is the stored template, so the screen holds what
- * the server stored and goes on editing it under its new id.
+ * the server stored and goes on editing it under its new id. The page beside the
+ * form rendered the document this copy replaces, so it goes with the answer.
  */
 async function create() {
   const id = newId.value.trim();
@@ -400,6 +458,7 @@ async function create() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
+  discardPreview();
   try {
     const { created_at, updated_at, ...document } = edited.value;
     const template = await request("/templates", {
@@ -419,6 +478,152 @@ async function create() {
     creating.value = false;
   }
 }
+
+/** Clear the waiting the preview started, and let its loop see the cancellation. */
+function stopWaiting() {
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+  if (wake) {
+    const resume = wake;
+    wake = null;
+    resume();
+  }
+}
+
+/** Release the page the screen showed, so the browser can drop the file. */
+function releasePreview() {
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value);
+    previewUrl.value = null;
+  }
+  previewName.value = null;
+}
+
+/**
+ * Drop the page and any answer still on its way from the server.
+ *
+ * The page showed the document the submission carried. Once that document is
+ * replaced — by an edit, a save or another template — the page describes a
+ * document that is no longer on screen, so it goes with the answer.
+ */
+function discardPreview() {
+  run += 1;
+  stopWaiting();
+  releasePreview();
+  previewJob.value = null;
+  previewing.value = false;
+  previewProblem.value = null;
+}
+
+/** Wait one poll interval, or wake early when the screen stops waiting. */
+function pause() {
+  return new Promise((resolve) => {
+    wake = resolve;
+    timer = setTimeout(() => {
+      timer = null;
+      wake = null;
+      resolve();
+    }, POLL_MS);
+  });
+}
+
+/** The §5.5 error a job that ended carries, in the server's own words. */
+function failure(job) {
+  const error = job.error;
+  if (!error) {
+    return `The job ended ${job.status}.`;
+  }
+  return [`The job ended ${job.status}:`, error.message, error.detail]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** The address a completed job's file is served from (API Spec §8.7). */
+function outputPath(job) {
+  return job.output_url ?? `/render-jobs/${job.id}/output`;
+}
+
+/** Ask for the file the completed job rendered and show it. */
+async function showPage(mine) {
+  const { blob, type } = await requestFile(outputPath(previewJob.value));
+  if (mine !== run) {
+    return;
+  }
+  if (type !== "application/pdf") {
+    previewProblem.value = new Error(
+      `The server answered ${type}, which this screen cannot show.`,
+    );
+    return;
+  }
+  previewName.value = `${previewJob.value.id}.pdf`;
+  previewUrl.value = URL.createObjectURL(blob);
+}
+
+/**
+ * Follow the job the submission answered until it finishes, one read per poll
+ * interval, then show the page it rendered.
+ */
+async function followPage(mine) {
+  for (let attempt = 0; attempt <= POLL_LIMIT; attempt += 1) {
+    if (mine !== run) {
+      return;
+    }
+    const status = previewJob.value.status;
+    if (status === "completed") {
+      await showPage(mine);
+      return;
+    }
+    if (status === "failed" || status === "cancelled") {
+      if (mine === run) {
+        previewProblem.value = new Error(failure(previewJob.value));
+      }
+      return;
+    }
+    if (attempt === POLL_LIMIT) {
+      previewProblem.value = new Error(
+        `The job is still ${status} after a minute. The Jobs screen shows it.`,
+      );
+      return;
+    }
+    await pause();
+    if (mine !== run) {
+      return;
+    }
+    previewJob.value = await request(`/render-jobs/${previewJob.value.id}`);
+  }
+}
+
+/**
+ * Submit the document on screen as a render job and show the page beside it.
+ *
+ * API §8.7 accepts a `document` instead of a `template_id`, so the page is the
+ * edit as it stands rather than what the server last stored. Nothing is stored:
+ * the job renders it and the file is released when the page is replaced.
+ */
+async function preview() {
+  discardPreview();
+  const mine = run;
+  previewing.value = true;
+  try {
+    previewJob.value = await request("/render-jobs", {
+      method: "POST",
+      body: { document: edited.value, output: { format: "pdf" } },
+    });
+    await followPage(mine);
+  } catch (error) {
+    if (mine === run) {
+      previewProblem.value = error;
+    }
+  } finally {
+    if (mine === run) {
+      previewing.value = false;
+    }
+  }
+}
+
+onBeforeUnmount(discardPreview);
 </script>
 
 <style scoped>
@@ -459,6 +664,22 @@ async function create() {
 
 .editor__panel {
   flex: 1 1 22rem;
+}
+
+.editor__preview {
+  flex: 1 1 24rem;
+}
+
+.editor__preview-status,
+.editor__preview-hint {
+  color: #5b5b54;
+}
+
+.editor__frame {
+  width: 100%;
+  height: 30rem;
+  border: 1px solid #d8d8d3;
+  background: #fff;
 }
 
 .editor__layers,

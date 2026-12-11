@@ -94,6 +94,22 @@ stored. Both are the §8.3 routes; the screen adds no interface. A property chan
 clears every answer on screen — accepted, saved or rejected — because the
 document the server answered about is no longer the one on screen.
 
+Preview renders the document on screen and shows the page beside the form. It is
+a render job, because the API publishes no preview operation: `POST /v1/render-jobs`
+accepts a `document` instead of a `template_id` (API §8.7 rule 1), so the screen
+submits the edit as it stands and nothing is stored. It reads the job until the
+server records `completed`, `failed` or `cancelled`, asks
+`GET /v1/render-jobs/{job_id}/output` for the file — or the `output_url` the job
+published — and shows the PDF in a frame, with a link to the same file. A job
+that failed shows the §5.5 `error` it carries, a rejected submission shows the
+RFC 9457 `detail` and the §5.3 `errors`, and a job still unfinished after a
+minute leaves that reason on screen instead of spinning. A change to a property
+drops the page and releases its file, because the page rendered the document the
+change replaced; a cleared required property that the editor refuses keeps the
+page, because the document did not change. Leaving the screen stops the polling.
+The preview is PDF only, because a frame shows one; PostScript stays with the
+Preview screen.
+
 Create stores a new template from the document on screen. `POST /v1/templates` is
 the operation API §8.3 publishes for that: it takes a whole RenderSpec document,
 validates it and stores it under `document.id`. The form asks for a new id and a
@@ -102,20 +118,23 @@ timestamps the copy inherited, and the answer is the stored template. The screen
 then holds that resource and goes on editing it under its new id, so its next Save
 replaces the template it created. The name starts as the open document's name and
 ` copy`; a `409` means the id is taken and its detail is shown, and a `422` names
-the fields the server rejected.
+the fields the server rejected. Create drops the page beside the form, because the
+copy replaced the document it rendered.
 
 The screen does not author a layout from nothing and it cannot add an object: it
 opens a stored template, changes the properties of the objects that template
-holds, and stores a copy of it under a new id. It does not edit a property that
-holds a list (`points`, `transforms`, `assets`, `fonts`), it does not move objects
-on a canvas, and it does not show the page — save, then open Preview with the same
-template id. `frontend/tests/editor.test.js` mounts the screen against a mocked
-`fetch` and pins the read, the fields offered per object type, the property removed
-when cleared, the required properties that keep their value, the validate and save
-requests, the answers a change clears, the save's own answer, the template it
-creates and the reasons shown on a rejection. The screen and its create form have
-been used in Chromium against a live backend; the tests still mount it in jsdom
-against a mocked `fetch`.
+holds, renders it beside the form and stores a copy of it under a new id. It does
+not edit a property that holds a list (`points`, `transforms`, `assets`, `fonts`)
+and it does not move objects on a canvas. `frontend/tests/editor.test.js` mounts
+the screen against a mocked `fetch` and pins the read, the fields offered per
+object type, the property removed when cleared, the required properties that keep
+their value, the validate and save requests, the answers a change clears, the
+save's own answer, the reasons shown on a rejection, the preview (the submitted
+`document`, the page and its file, a fresh job per press, the page dropped on a
+change, a failed job's reason and the stop on unmount), and the template the form
+creates with its reasons. The create form has been used in Chromium against a live
+backend; the tests still mount the screen in jsdom against a mocked `fetch`, and
+no browser has shown the preview yet.
 
 ## Preview
 
