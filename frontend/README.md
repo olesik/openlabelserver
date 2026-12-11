@@ -110,16 +110,31 @@ page, because the document did not change. Leaving the screen stops the polling.
 The preview is PDF only, because a frame shows one; PostScript stays with the
 Preview screen.
 
-The screen does not author a layout from nothing: it opens a stored template,
-though API §8.3's `POST /v1/templates` could store a new one. It does not edit a
-property that holds a list (`points`, `transforms`, `assets`, `fonts`) and it does
-not move objects on a canvas. `frontend/tests/editor.test.js` mounts the screen
-against a mocked `fetch` and pins the read, the fields offered per object type, the
-property removed when cleared, the required properties that keep their value, the
-validate and save requests, the answers a change clears, the save's own answer,
-the reasons shown on a rejection, and the preview: the submitted `document`, the
-page and its file, a fresh job per press, the page dropped on a change, a failed
-job's reason and the stop on unmount. No browser has shown this screen yet.
+Create stores a new template from the document on screen. `POST /v1/templates` is
+the operation API §8.3 publishes for that: it takes a whole RenderSpec document,
+validates it and stores it under `document.id`. The form asks for a new id and a
+new name, the screen sends the document with those and without the metadata
+timestamps the copy inherited, and the answer is the stored template. The screen
+then holds that resource and goes on editing it under its new id, so its next Save
+replaces the template it created. The name starts as the open document's name and
+` copy`; a `409` means the id is taken and its detail is shown, and a `422` names
+the fields the server rejected. Create drops the page beside the form, because the
+copy replaced the document it rendered.
+
+The screen does not author a layout from nothing and it cannot add an object: it
+opens a stored template, changes the properties of the objects that template
+holds, renders it beside the form and stores a copy of it under a new id. It does
+not edit a property that holds a list (`points`, `transforms`, `assets`, `fonts`)
+and it does not move objects on a canvas. `frontend/tests/editor.test.js` mounts
+the screen against a mocked `fetch` and pins the read, the fields offered per
+object type, the property removed when cleared, the required properties that keep
+their value, the validate and save requests, the answers a change clears, the
+save's own answer, the reasons shown on a rejection, the preview (the submitted
+`document`, the page and its file, a fresh job per press, the page dropped on a
+change, a failed job's reason and the stop on unmount), and the template the form
+creates with its reasons. The create form has been used in Chromium against a live
+backend; the tests still mount the screen in jsdom against a mocked `fetch`, and
+no browser has shown the preview yet.
 
 ## Preview
 
