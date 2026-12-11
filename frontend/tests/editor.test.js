@@ -126,6 +126,10 @@ async function open(wrapper, id = "shipping-label") {
   await flushPromises();
 }
 
+function button(wrapper, label) {
+  return wrapper.findAll("button").find((found) => found.text() === label);
+}
+
 function objectButton(wrapper, id) {
   return wrapper
     .findAll(".editor__object")
@@ -733,7 +737,7 @@ describe("the label editor", () => {
     const ids = wrapper.findAll(".editor__object").map((button) => button.text());
     expect(ids).toHaveLength(3);
     expect(ids.join(" ")).not.toContain("title");
-    expect(wrapper.find(".editor__removed").text()).toContain("Removed title");
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Removed title");
     expect(wrapper.text()).toContain("Select an object to change its properties.");
     expect(wrapper.text()).toContain("Unsaved changes.");
 
@@ -783,6 +787,113 @@ describe("the label editor", () => {
     expect(sent.layers).toHaveLength(2);
   });
 
+  it("brings the selected object forward in its layer", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await press(wrapper, "Bring forward one place");
+
+    const ids = wrapper.findAll(".editor__object").map((entry) => entry.text());
+    expect(ids[1]).toContain("codes");
+    expect(ids[2]).toContain("shipping.barcode");
+    expect(ids[3]).toContain("title");
+    expect(wrapper.find(".editor__subject").text()).toContain("title");
+    expect(wrapper.find(".editor__subject").text()).toContain("layers[1].objects[1]");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Moved title one place forward in the layer",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects.map((object) => object.id)).toEqual(["codes", "title"]);
+    expect(sent.layers[1].objects[1].content).toBe("OpenLabel");
+  });
+
+  it("sends the selected object back in its layer", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "codes");
+    await press(wrapper, "Send back one place");
+
+    const ids = wrapper.findAll(".editor__object").map((entry) => entry.text());
+    expect(ids[1]).toContain("codes");
+    expect(ids[2]).toContain("shipping.barcode");
+    expect(ids[3]).toContain("title");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Moved codes one place back in the layer",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects.map((object) => object.id)).toEqual(["codes", "title"]);
+    expect(sent.layers[1].objects[0].objects).toHaveLength(1);
+  });
+
+  it("moves a group's child among its siblings only", async () => {
+    const document = renderSpec();
+    document.layers[1].objects[1].objects.push({
+      id: "note",
+      type: "text",
+      x: 5,
+      y: 50,
+      content: "Handle with care",
+    });
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "shipping.barcode");
+    await press(wrapper, "Bring forward one place");
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Moved shipping.barcode one place forward in its group",
+    );
+    expect(wrapper.find(".editor__subject").text()).toContain(
+      "layers[1].objects[1].objects[1]",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects.map((object) => object.id)).toEqual(["title", "codes"]);
+    expect(sent.layers[1].objects[1].objects.map((object) => object.id)).toEqual([
+      "note",
+      "shipping.barcode",
+    ]);
+  });
+
+  it("stops at the ends of the order it draws", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+
+    await selectObject(wrapper, "frame");
+    expect(button(wrapper, "Send back one place").attributes("disabled")).toBeDefined();
+    expect(button(wrapper, "Bring forward one place").attributes("disabled")).toBeDefined();
+
+    await selectObject(wrapper, "title");
+    expect(button(wrapper, "Send back one place").attributes("disabled")).toBeDefined();
+    expect(button(wrapper, "Bring forward one place").attributes("disabled")).toBeUndefined();
+
+    await selectObject(wrapper, "codes");
+    expect(button(wrapper, "Send back one place").attributes("disabled")).toBeUndefined();
+    expect(button(wrapper, "Bring forward one place").attributes("disabled")).toBeDefined();
+  });
+
   it("drops the server's answer when an object is deleted", async () => {
     fetches(
       answer({ body: template() }),
@@ -800,7 +911,7 @@ describe("the label editor", () => {
     await press(wrapper, "Delete this object");
 
     expect(wrapper.text()).not.toContain("The server accepts this document.");
-    expect(wrapper.find(".editor__removed").text()).toContain("Removed title");
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Removed title");
   });
 });
 

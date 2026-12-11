@@ -155,14 +155,22 @@
               <strong>{{ selected.object.id }}</strong> ({{ selected.object.type }}) at
               <code>{{ selected.path }}</code>
             </p>
-            <button
-              type="button"
-              class="editor__delete"
-              :disabled="busy"
-              @click="deleteObject"
-            >
-              Delete this object
-            </button>
+            <div class="editor__order">
+              <button
+                type="button"
+                class="editor__delete"
+                :disabled="busy"
+                @click="deleteObject"
+              >
+                Delete this object
+              </button>
+              <button type="button" :disabled="busy || !canMoveBack" @click="move(-1)">
+                Send back one place
+              </button>
+              <button type="button" :disabled="busy || !canMoveForward" @click="move(1)">
+                Bring forward one place
+              </button>
+            </div>
             <p v-if="fields.length === 0">This object type publishes no editable property.</p>
             <form class="editor__properties">
               <label
@@ -216,8 +224,8 @@
             </form>
           </template>
           <p v-else>Select an object to change its properties.</p>
-          <p v-if="removedNote" class="editor__removed" role="status">
-            {{ removedNote }}
+          <p v-if="editNote" class="editor__edit-note" role="status">
+            {{ editNote }}
           </p>
         </div>
 
@@ -327,7 +335,9 @@ import {
   ADD_TYPES,
   describe,
   fieldsFor,
+  moveObject,
   objectsOf,
+  ownerOf,
   removeObject,
   requiredFieldsFor,
 } from "../editor/document.js";
@@ -364,8 +374,7 @@ const addX = ref("0");
 const addY = ref("0");
 const addValues = ref({});
 const addNote = ref(null);
-const removedNote = ref(null);
-
+const editNote = ref(null);
 let timer = null;
 let wake = null;
 let run = 0;
@@ -388,6 +397,20 @@ const groups = computed(() =>
 );
 
 const fields = computed(() => (selected.value ? fieldsFor(selected.value.object.type) : []));
+
+/**
+ * The array that holds the selected object, and the place it holds it in, so the
+ * screen knows whether a step would leave the layer or the group.
+ */
+const slot = computed(() =>
+  selected.value ? ownerOf(edited.value, selected.value.path) : null,
+);
+
+const canMoveBack = computed(() => (slot.value ? slot.value.index > 0 : false));
+
+const canMoveForward = computed(() =>
+  slot.value ? slot.value.index < slot.value.objects.length - 1 : false,
+);
 
 /** The properties the Add form asks for: the ones the chosen type requires. */
 const addFields = computed(() => requiredFieldsFor(addType.value));
@@ -430,7 +453,7 @@ async function open(id = templateId.value.trim()) {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
-  removedNote.value = null;
+  editNote.value = null;
   discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
@@ -478,7 +501,7 @@ watch(
 function select(entry) {
   selected.value = entry;
   requiredNote.value = null;
-  removedNote.value = null;
+  editNote.value = null;
 }
 
 /**
@@ -508,7 +531,41 @@ function deleteObject() {
   addNote.value = null;
   discardPreview();
   dirty.value = true;
-  removedNote.value = `Removed ${id} from the document. Save stores the change.`;
+  editNote.value = `Removed ${id} from the document. Save stores the change.`;
+}
+
+/**
+ * Move the selected object one place in the array that holds it: earlier in
+ * drawing order (under the object before it) or later (over the object after it).
+ *
+ * RenderSpec draws a layer's objects, and a group's children, in the order the
+ * array holds them (§8.1). The object stays in its layer or group, so the move
+ * changes drawing order only. Its path changes with its place, so the screen
+ * selects it again by identity. Every answer on screen and the preview page
+ * describe the document before the move, so both go; the change joins the
+ * unsaved document.
+ */
+function move(step) {
+  if (!selected.value) {
+    return;
+  }
+  const object = selected.value.object;
+  const depth = selected.value.path.match(/objects\[/g)?.length ?? 1;
+  if (!moveObject(edited.value, selected.value.path, step)) {
+    return;
+  }
+  problem.value = null;
+  checked.value = null;
+  saved.value = null;
+  created.value = null;
+  requiredNote.value = null;
+  addNote.value = null;
+  discardPreview();
+  selected.value = entries.value.find((entry) => entry.object === object) ?? null;
+  dirty.value = true;
+  const place = depth > 1 ? "its group" : "the layer";
+  const way = step < 0 ? "one place back in" : "one place forward in";
+  editNote.value = `Moved ${object.id} ${way} ${place}. Save stores the change.`;
 }
 
 /**
@@ -584,7 +641,7 @@ function addObject() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
-  removedNote.value = null;
+  editNote.value = null;
   addNote.value = null;
   addId.value = "";
   discardPreview();
@@ -616,7 +673,7 @@ function change(field, event) {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
-  removedNote.value = null;
+  editNote.value = null;
   const object = selected.value.object;
   if (field.kind === "boolean") {
     if (event.target.checked) {
@@ -656,7 +713,7 @@ async function validate() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
-  removedNote.value = null;
+  editNote.value = null;
   try {
     checked.value = await request(`/templates/${encodeURIComponent(edited.value.id)}/validate`, {
       method: "POST",
@@ -681,7 +738,7 @@ async function save() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
-  removedNote.value = null;
+  editNote.value = null;
   discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(edited.value.id)}`, {
@@ -720,7 +777,7 @@ async function create() {
   saved.value = null;
   created.value = null;
   requiredNote.value = null;
-  removedNote.value = null;
+  editNote.value = null;
   discardPreview();
   try {
     const { created_at, updated_at, ...document } = edited.value;
@@ -1070,11 +1127,14 @@ onBeforeUnmount(discardPreview);
   color: #a33;
 }
 
-.editor__delete {
+.editor__order {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   margin-bottom: 0.75rem;
 }
 
-.editor__removed {
+.editor__edit-note {
   border-left: 3px solid #8a5a00;
   padding-left: 0.75rem;
 }
