@@ -179,6 +179,25 @@ that holds it, keep it in its layer or group, and stop at the two ends, where
 they are disabled. The screen selects the object again where it now sits, says
 what it moved and marks the document unsaved.
 
+The canvas beside the outline draws the shapes the document holds, in the order
+the renderer draws them: a later object covers an earlier one. It reads the same
+document the outline names, so a click on a shape selects the object the outline
+lists, and a layer or an object the document hides is not drawn. Each object
+draws in its own millimetres under the transforms the document gives it: `x` and
+`y` translate it inside its parent, `rotation` turns it about its own anchor, and
+`scale_x` and `scale_y` scale it there, so a group's children draw inside the
+group. The plane is the page, or one label of the stock, and the canvas says so
+when the stock repeats the label across the sheet. The canvas is a guide, not
+the page Preview renders: it has no fonts, no barcode bars and no asset pixels,
+it does not apply `transforms` (a list the editor does not author), and an object
+whose document sets no colour gets a dashed outline so it can be seen and
+selected. A `barcode`, a `qrcode` and an `image` get that dashed guide over the
+area they fill, because the canvas holds no symbol, module grid or asset pixels;
+the guide never draws a border the renderer does not draw. A `barcode` keeps its
+background colour and gets no caption, and a `text` run keeps its size, weight,
+style and colour but stands in the browser's face for the font the renderer
+embeds, so its width can differ from the printed run.
+
 Add offers only the types whose required properties hold one value. An `image`
 needs the id of an asset the document registers, a `group` needs its children,
 and a `polyline` and a `polygon` need `points`, so those wait for the step that
@@ -198,10 +217,13 @@ the object Add joins (its required properties, the layer it names, the types it
 does not offer and the values it refuses), and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
-and no further at either end. The create form has been used in Chromium against
-a live backend; the tests still mount the screen in jsdom against a mocked
-`fetch`, and no browser has shown the preview, the Add form, the Delete button or
-the order buttons against a live backend.
+and no further at either end, and the canvas draws: the page or one label, every
+object type in its own millimetres, the transforms, opacity and visibility the
+document sets, the object a click selects, and one label of a stock. The create
+form has been used in Chromium against a live backend; the tests still mount the
+screen in jsdom against a mocked `fetch`, and no browser has shown the preview,
+the Add form, the Delete button, the order buttons or the canvas against a live
+backend.
 
 ## Preview
 
