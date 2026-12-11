@@ -593,6 +593,131 @@ describe("the label editor", () => {
     expect(wrapper.text()).not.toContain("Created.");
     expect(wrapper.text()).toContain("Unsaved changes.");
   });
+
+  async function addObject(wrapper, type, id, values = {}, layer) {
+    if (layer) {
+      await wrapper.find("select[name='add_layer']").setValue(layer);
+    }
+    await wrapper.find("select[name='add_type']").setValue(type);
+    await wrapper.find("input[name='add_object_id']").setValue(id);
+    for (const [name, value] of Object.entries(values)) {
+      const input = wrapper.find(`[name='add_${name}']`);
+      await input.setValue(value);
+    }
+    await wrapper.find(".editor__add").trigger("submit");
+    await flushPromises();
+  }
+
+  it("adds an object with the properties its type requires", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addObject(wrapper, "rect", "box", {
+      width: "20",
+      height: "10",
+      x: "12",
+      y: "8",
+    });
+
+    const ids = wrapper.findAll(".editor__object").map((button) => button.text());
+    expect(ids).toHaveLength(5);
+    expect(ids[4]).toContain("box");
+    expect(ids[4]).toContain("rect");
+    expect(wrapper.find("#object-width").element.value).toBe("20");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[2]).toEqual({
+      id: "box",
+      type: "rect",
+      x: 12,
+      y: 8,
+      width: 20,
+      height: 10,
+    });
+  });
+
+  it("adds the object to the layer the form names", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addObject(wrapper, "text", "note", { content: "Hello" }, "background");
+    await press(wrapper, "Validate");
+
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[1]).toEqual({
+      id: "note",
+      type: "text",
+      x: 0,
+      y: 0,
+      content: "Hello",
+    });
+    expect(sent.layers[1].objects).toHaveLength(2);
+  });
+
+  it("offers only the object types whose required properties the form can fill", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    const types = wrapper
+      .find("select[name='add_type']")
+      .findAll("option")
+      .map((option) => option.element.value);
+
+    expect(types).toContain("text");
+    expect(types).toContain("barcode");
+    expect(types).not.toContain("image");
+    expect(types).not.toContain("group");
+    expect(types).not.toContain("polyline");
+    expect(types).not.toContain("polygon");
+  });
+
+  it("asks for the properties a type requires and refuses an empty one", async () => {
+    const fetch = fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await wrapper.find("select[name='add_type']").setValue("barcode");
+    expect(wrapper.find("#add-symbology").element.value).toBe("code128");
+    expect(wrapper.find("#add-width").exists()).toBe(true);
+    expect(wrapper.find("#add-color").exists()).toBe(false);
+
+    await addObject(wrapper, "barcode", "code", { content: "ABC-1", width: "40" });
+
+    expect(wrapper.find(".editor__add-note").text()).toContain(
+      "RenderSpec requires height",
+    );
+    expect(wrapper.findAll(".editor__object")).toHaveLength(4);
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an id the layer holds and a size of zero", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addObject(wrapper, "qrcode", "title", { content: "X", size: "20" });
+    expect(wrapper.find(".editor__add-note").text()).toContain(
+      "already holds an object with the id title",
+    );
+
+    await addObject(wrapper, "qrcode", "code", { content: "X", size: "0" });
+    expect(wrapper.find(".editor__add-note").text()).toContain(
+      "requires size greater than 0",
+    );
+    expect(wrapper.findAll(".editor__object")).toHaveLength(4);
+  });
 });
 
 describe("the label editor's preview", () => {

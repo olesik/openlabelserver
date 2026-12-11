@@ -58,14 +58,14 @@ const TYPE_FIELDS = {
     { name: "ry", label: "Corner radius Y (mm)", kind: "number" },
   ],
   circle: [
-    { name: "r", label: "Radius (mm)", kind: "number", required: true },
+    { name: "r", label: "Radius (mm)", kind: "number", required: true, positive: true },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
   ellipse: [
-    { name: "rx", label: "Radius X (mm)", kind: "number", required: true },
-    { name: "ry", label: "Radius Y (mm)", kind: "number", required: true },
+    { name: "rx", label: "Radius X (mm)", kind: "number", required: true, positive: true },
+    { name: "ry", label: "Radius Y (mm)", kind: "number", required: true, positive: true },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
@@ -116,8 +116,8 @@ const TYPE_FIELDS = {
         "pdf417",
       ],
     },
-    { name: "width", label: "Width (mm)", kind: "number", required: true },
-    { name: "height", label: "Height (mm)", kind: "number", required: true },
+    { name: "width", label: "Width (mm)", kind: "number", required: true, positive: true },
+    { name: "height", label: "Height (mm)", kind: "number", required: true, positive: true },
     { name: "draw_text", label: "Draw the caption", kind: "boolean" },
     { name: "color", label: "Bar colour", kind: "text" },
     { name: "background_color", label: "Background colour", kind: "text" },
@@ -127,7 +127,7 @@ const TYPE_FIELDS = {
   ],
   qrcode: [
     { name: "content", label: "Content", kind: "text", required: true },
-    { name: "size", label: "Size (mm)", kind: "number", required: true },
+    { name: "size", label: "Size (mm)", kind: "number", required: true, positive: true },
     {
       name: "error_correction",
       label: "Error correction",
@@ -149,6 +149,25 @@ const TYPE_FIELDS = {
 export function fieldsFor(type) {
   return [...COMMON_FIELDS, ...(TYPE_FIELDS[type] ?? [])];
 }
+
+/**
+ * The properties RenderSpec requires of one type (§8.2), which the Add form
+ * must fill before an object of that type joins the document.
+ */
+export function requiredFieldsFor(type) {
+  return fieldsFor(type).filter((field) => field.required);
+}
+
+/**
+ * The types the Add form offers.
+ *
+ * RenderSpec also publishes `polyline`, `polygon`, `group` and `image`, and
+ * each requires a property this screen cannot fill yet: `points` for the two
+ * shapes, the children of a group, and the `asset_id` of an asset the document
+ * registers. They wait for the step that authors those values, so Add cannot
+ * make a document the server must reject (§11 rules 1 and 2).
+ */
+export const ADD_TYPES = ["text", "rect", "circle", "ellipse", "line", "path", "barcode", "qrcode"];
 
 function walk(objects, layerId, prefix, entries) {
   objects.forEach((object, index) => {

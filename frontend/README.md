@@ -154,20 +154,36 @@ replaces the template it created. The name starts as the open document's name an
 the fields the server rejected. Create drops the page beside the form, because the
 copy replaced the document it rendered.
 
-The screen does not author a layout from nothing and it cannot add an object: it
-opens a stored template, changes the properties of the objects that template
-holds, renders it beside the form and stores a copy of it under a new id. It does
-not edit a property that holds a list (`points`, `transforms`, `assets`, `fonts`)
-and it does not move objects on a canvas. `frontend/tests/editor.test.js` mounts
-the screen against a mocked `fetch` and pins the read, the fields offered per
-object type, the property removed when cleared, the required properties that keep
-their value, the validate and save requests, the answers a change clears, the
-save's own answer, the reasons shown on a rejection, the preview (the submitted
-`document`, the page and its file, a fresh job per press, the page dropped on a
-change, a failed job's reason and the stop on unmount), and the template the form
-creates with its reasons. The create form has been used in Chromium against a live
+Add joins an object to a layer. The form names the layer, the type, the object's
+id and its position, and then asks for each property RenderSpec §8.2 requires of
+that type: `content` of a `text`, `width` and `height` of a `rect` or a
+`barcode`, `symbology` of a `barcode`, `size` of a `qrcode`, and the like. A
+required choice starts at its first option, because it has no empty value. The
+form refuses an id the layer already holds (§11 rule 6), an empty required
+property and a size the schema rejects as zero, so the object it adds holds the
+values the server accepts for those properties. The new object joins the layer
+in drawing order and is selected, so its properties open.
+
+Add offers only the types whose required properties hold one value. An `image`
+needs the id of an asset the document registers, a `group` needs its children,
+and a `polyline` and a `polygon` need `points`, so those wait for the step that
+authors those values. The screen cannot delete or reorder an object, it does not
+move or resize one on a canvas, and it does not edit a property that holds a
+list (`points`, `transforms`, `assets`, `fonts`). Apart from Add, the screen does
+not author a layout from nothing: it opens a stored template, changes the objects
+that template holds, renders it beside the form and stores a copy of it under a
+new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
+`fetch` and pins the read, the fields offered per object type, the property
+removed when cleared, the required properties that keep their value, the
+validate and save requests, the answers a change clears, the save's own answer,
+the reasons shown on a rejection, the preview (the submitted `document`, the page
+and its file, a fresh job per press, the page dropped on a change, a failed job's
+reason and the stop on unmount), the template the form creates with its reasons,
+and the object Add joins: its required properties, the layer it names, the types
+it does not offer, and the values it refuses. The create form has been used in Chromium against a live
 backend; the tests still mount the screen in jsdom against a mocked `fetch`, and
-no browser has shown the preview yet.
+no browser has shown the preview yet. The Add form has been tested in jsdom
+only; no browser has shown it against a live backend.
 
 ## Preview
 

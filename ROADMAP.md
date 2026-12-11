@@ -101,7 +101,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 **Goal:** Operate the platform through a browser.
 
 - [x] Vue 3 application shell (`frontend/`: Vue 3, Vue Router and the header navigation; the jobs screen lists, submits and reads render jobs and links a completed job's file, the preview screen shows what a stored template renders, the editor reads, edits, stores and renders a stored template's document beside the form, the library screen lists the stored templates and opens one in the editor, and the printers screen is a placeholder; see [frontend/README.md](frontend/README.md))
-- [ ] Label editor (RenderSpec authoring: the editor opens and edits a stored document and stores a copy of it under a new id through `POST /v1/templates`; adding objects and moving them on a canvas are not built)
+- [ ] Label editor (RenderSpec authoring: the editor opens and edits a stored document, adds an object of the types whose required properties hold one value, and stores a copy of it under a new id through `POST /v1/templates`; deleting and reordering objects, moving and resizing them on a canvas, and adding an `image`, a `group`, a `polyline` or a `polygon` are not built)
 - [ ] Live PDF preview (the editor renders the page on request beside the form; re-rendering as each property changes is not built)
 - [ ] Stock and asset management (the library screen lists the stored templates and opens one in the editor; the stocks and assets the API serves have no screen)
 - [ ] Printer and calibration administration
