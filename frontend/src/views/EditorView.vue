@@ -82,6 +82,69 @@
               </ul>
             </li>
           </ul>
+          <form v-if="groups.length" class="editor__add" @submit.prevent="addObject">
+            <h3>Add an object</h3>
+            <p class="editor__add-hint">
+              The object joins the layer you name with the properties RenderSpec
+              requires of its type. Its id must be one that layer does not hold.
+            </p>
+            <label class="editor__field">
+              Layer
+              <select v-model="addLayer" name="add_layer">
+                <option v-for="group in groups" :key="group.key" :value="group.key">
+                  {{ group.layer.name }}
+                </option>
+              </select>
+            </label>
+            <label class="editor__field">
+              Type
+              <select v-model="addType" name="add_type">
+                <option v-for="type in ADD_TYPES" :key="type" :value="type">
+                  {{ type }}
+                </option>
+              </select>
+            </label>
+            <label class="editor__field">
+              ID
+              <input v-model="addId" name="add_object_id" pattern="[a-zA-Z0-9_-]+" />
+            </label>
+            <label class="editor__field">
+              X (mm)
+              <input v-model="addX" name="add_x" type="number" step="any" />
+            </label>
+            <label class="editor__field">
+              Y (mm)
+              <input v-model="addY" name="add_y" type="number" step="any" />
+            </label>
+            <label
+              v-for="field in addFields"
+              :key="field.name"
+              class="editor__field"
+              :for="`add-${field.name}`"
+            >
+              <span>{{ field.label }} (required)</span>
+              <select
+                v-if="field.kind === 'select'"
+                :id="`add-${field.name}`"
+                :name="`add_${field.name}`"
+                v-model="addValues[field.name]"
+              >
+                <option v-for="option in field.options" :key="option" :value="option">
+                  {{ option }}
+                </option>
+              </select>
+              <input
+                v-else
+                :id="`add-${field.name}`"
+                :name="`add_${field.name}`"
+                :type="field.kind === 'number' ? 'number' : 'text'"
+                :step="field.kind === 'number' ? 'any' : undefined"
+                v-model="addValues[field.name]"
+              />
+            </label>
+            <button type="submit">Add</button>
+            <p v-if="addNote" class="editor__add-note" role="alert">{{ addNote }}</p>
+          </form>
           <p v-if="groups.length === 0">This document holds no layers.</p>
         </div>
 
@@ -249,7 +312,13 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import { request, requestFile } from "../api/client.js";
-import { describe, fieldsFor, objectsOf } from "../editor/document.js";
+import {
+  ADD_TYPES,
+  describe,
+  fieldsFor,
+  objectsOf,
+  requiredFieldsFor,
+} from "../editor/document.js";
 
 // A job the server runs finishes long before this; the screen stops following it
 // so a job it cannot observe leaves a reason on screen instead of spinning.
@@ -276,6 +345,13 @@ const previewProblem = ref(null);
 const previewJob = ref(null);
 const previewUrl = ref(null);
 const previewName = ref(null);
+const addLayer = ref("");
+const addType = ref(ADD_TYPES[0]);
+const addId = ref("");
+const addX = ref("0");
+const addY = ref("0");
+const addValues = ref({});
+const addNote = ref(null);
 
 let timer = null;
 let wake = null;
@@ -300,9 +376,29 @@ const groups = computed(() =>
 
 const fields = computed(() => (selected.value ? fieldsFor(selected.value.object.type) : []));
 
+/** The properties the Add form asks for: the ones the chosen type requires. */
+const addFields = computed(() => requiredFieldsFor(addType.value));
+
 function fieldId(field) {
   return `object-${field.name}`;
 }
+
+/**
+ * Start the Add form's values again, one per property the chosen type requires.
+ *
+ * A required choice starts at its first option, because a required property
+ * offers no empty value; the other fields start empty and must be filled.
+ */
+function resetAddFields() {
+  const values = {};
+  for (const field of requiredFieldsFor(addType.value)) {
+    values[field.name] = field.kind === "select" ? field.options[0] : "";
+  }
+  addValues.value = values;
+  addNote.value = null;
+}
+
+watch(addType, resetAddFields, { immediate: true });
 
 /**
  * Read one stored template and its RenderSpec document (API §8.3).
@@ -330,6 +426,11 @@ async function open(id = templateId.value.trim()) {
     dirty.value = false;
     newId.value = "";
     newName.value = `${edited.value.name ?? id} copy`;
+    const layers = edited.value.layers ?? [];
+    const last = layers.length - 1;
+    addLayer.value = last < 0 ? "" : (layers[last].id ?? `layers[${last}]`);
+    addId.value = "";
+    resetAddFields();
   } catch (error) {
     problem.value = error;
     edited.value = null;
@@ -363,6 +464,91 @@ watch(
 function select(entry) {
   selected.value = entry;
   requiredNote.value = null;
+}
+
+/**
+ * Add an object of the chosen type to the chosen layer.
+ *
+ * RenderSpec requires a `type`, an id no other object in that layer holds
+ * (§8.1, §11 rule 6), and each property the type publishes as required
+ * (§8.2). The form asks for all of them, so the object joins the document only
+ * with values the schema accepts for them; a value outside a type's range stays
+ * the server's to reject, and Validate names it. The new object is selected, so
+ * its properties open beside the outline.
+ */
+function addObject() {
+  const id = addId.value.trim();
+  const layers = edited.value?.layers ?? [];
+  const index = layers.findIndex(
+    (layer, at) => (layer.id ?? `layers[${at}]`) === addLayer.value,
+  );
+  if (index < 0) {
+    return;
+  }
+  if (!id) {
+    addNote.value = "Add needs an id for the object.";
+    return;
+  }
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+    addNote.value = "The id may hold letters, digits, - and _ only.";
+    return;
+  }
+  if (
+    objectsOf(edited.value).some(
+      (entry) => entry.layerId === addLayer.value && entry.object.id === id,
+    )
+  ) {
+    addNote.value = `This layer already holds an object with the id ${id}.`;
+    return;
+  }
+  const values = {};
+  for (const field of addFields.value) {
+    const raw = addValues.value[field.name];
+    if (raw === "" || raw === undefined || raw === null) {
+      addNote.value = `RenderSpec requires ${field.name} for a ${addType.value} object.`;
+      return;
+    }
+    if (field.kind === "number") {
+      const value = Number(raw);
+      if (!Number.isFinite(value)) {
+        addNote.value = `Add needs ${field.name} as a number.`;
+        return;
+      }
+      if (field.positive && value <= 0) {
+        addNote.value = `RenderSpec requires ${field.name} greater than 0 for a ${addType.value} object.`;
+        return;
+      }
+      values[field.name] = value;
+    } else {
+      values[field.name] = raw;
+    }
+  }
+  const object = { id, type: addType.value };
+  for (const axis of ["x", "y"]) {
+    const raw = axis === "x" ? addX.value : addY.value;
+    if (raw !== "" && Number.isFinite(Number(raw))) {
+      object[axis] = Number(raw);
+    }
+  }
+  Object.assign(object, values);
+  const layer = layers[index];
+  layer.objects = layer.objects ?? [];
+  layer.objects.push(object);
+  problem.value = null;
+  checked.value = null;
+  saved.value = null;
+  created.value = null;
+  requiredNote.value = null;
+  addNote.value = null;
+  addId.value = "";
+  discardPreview();
+  dirty.value = true;
+  selected.value = {
+    layerId: addLayer.value,
+    path: `layers[${index}].objects[${layer.objects.length - 1}]`,
+    object,
+  };
+  resetAddFields();
 }
 
 /**
@@ -804,6 +990,34 @@ onBeforeUnmount(discardPreview);
   flex-basis: 100%;
   margin: 0;
   font-size: 1rem;
+}
+
+.editor__add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  margin: 1.5rem 0 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #d8d8d3;
+}
+
+.editor__add h3 {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.editor__add-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: #5b5b54;
+}
+
+.editor__add-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: #a33;
 }
 
 .editor__create-hint {
