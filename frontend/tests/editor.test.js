@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EditorView from "../src/views/EditorView.vue";
 
@@ -65,8 +65,8 @@ function template(overrides = {}) {
   };
 }
 
-function answer({ status = 200, body = null, type = "application/json" } = {}) {
-  const text = body === null ? "" : JSON.stringify(body);
+function answer({ status = 200, body = null, type = "application/json", file = null } = {}) {
+  const text = file === null && body !== null ? JSON.stringify(body) : "";
   return {
     ok: status >= 200 && status < 300,
     status,
@@ -75,7 +75,27 @@ function answer({ status = 200, body = null, type = "application/json" } = {}) {
       get: (name) => (name.toLowerCase() === "content-type" ? type : null),
     },
     text: async () => text,
+    blob: async () => new Blob([file ?? ""], { type }),
   };
+}
+
+function job(overrides = {}) {
+  return {
+    id: "rnd_7f3a9b2c",
+    object: "render_job",
+    created_at: "2026-06-26T10:00:00Z",
+    status: "queued",
+    output: { format: "pdf", dpi: 300 },
+    ...overrides,
+  };
+}
+
+/** The poll the screen waits on, as `EditorView.vue` sets it. */
+const POLL_MS = 500;
+
+async function advance(ms = POLL_MS) {
+  await vi.advanceTimersByTimeAsync(ms);
+  await flushPromises();
 }
 
 function fetches(...responses) {
@@ -110,6 +130,7 @@ async function press(wrapper, label) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -440,5 +461,186 @@ describe("the label editor", () => {
     expect(wrapper.find("[role='alert']").text()).toContain(detail);
     expect(wrapper.findAll(".editor__object")).toHaveLength(0);
     expect(wrapper.find("h2").exists()).toBe(false);
+  });
+});
+
+describe("the label editor's preview", () => {
+  beforeEach(() => {
+    // `setImmediate` stays real, so `flushPromises` still settles while the
+    // screen's poll interval is the only faked timer.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    URL.createObjectURL = vi.fn(() => "blob:editor");
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  afterEach(() => {
+    delete URL.createObjectURL;
+    delete URL.revokeObjectURL;
+  });
+
+  async function showPage(wrapper, responses) {
+    fetches(answer({ body: template() }), ...responses);
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+    await press(wrapper, "Preview");
+    await advance();
+    await advance();
+  }
+
+  it("renders the document on screen as a render job and shows the page beside the form", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ status: 202, body: job() }),
+      answer({ body: job({ status: "processing" }) }),
+      answer({ body: job({ status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.7" }),
+    );
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+    await press(wrapper, "Preview");
+    await advance();
+    await advance();
+
+    expect(fetch).toHaveBeenCalledTimes(5);
+    const [target, init] = fetch.mock.calls[1];
+    expect(target).toBe("/v1/render-jobs");
+    expect(init.method).toBe("POST");
+    const sent = JSON.parse(init.body);
+    expect(sent).not.toHaveProperty("template_id");
+    expect(sent.document.layers[1].objects[0].content).toBe("Edited");
+    expect(sent.output).toEqual({ format: "pdf" });
+    expect(fetch.mock.calls[2][0]).toBe("/v1/render-jobs/rnd_7f3a9b2c");
+    expect(fetch.mock.calls[4][0]).toBe("/v1/render-jobs/rnd_7f3a9b2c/output");
+
+    const frame = wrapper.find("iframe");
+    expect(frame.attributes("src")).toBe("blob:editor");
+    const link = wrapper.find(".editor__preview a");
+    expect(link.attributes("href")).toBe("blob:editor");
+    expect(link.attributes("download")).toBe("rnd_7f3a9b2c.pdf");
+  });
+
+  it("submits a fresh job each time it is asked and releases the page before", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ status: 202, body: job({ status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.7" }),
+      answer({ status: 202, body: job({ id: "rnd_aaaa1111", status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.8" }),
+    );
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await press(wrapper, "Preview");
+    await press(wrapper, "Preview");
+
+    const posts = fetch.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts).toHaveLength(2);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:editor");
+    const link = wrapper.find(".editor__preview a");
+    expect(link.attributes("download")).toBe("rnd_aaaa1111.pdf");
+  });
+
+  it("drops the page when the document changes, because it showed the old one", async () => {
+    const wrapper = mount(EditorView);
+    await showPage(wrapper, [
+      answer({ status: 202, body: job({ status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.7" }),
+    ]);
+
+    expect(wrapper.find("iframe").exists()).toBe(true);
+
+    await wrapper.find("#object-content").setValue("Edited again");
+
+    expect(wrapper.find("iframe").exists()).toBe(false);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:editor");
+    expect(wrapper.text()).toContain("Press Preview to render the document on screen.");
+  });
+
+  it("keeps the page when a cleared required property is refused", async () => {
+    const wrapper = mount(EditorView);
+    await showPage(wrapper, [
+      answer({ status: 202, body: job({ status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.7" }),
+    ]);
+
+    await wrapper.find("#object-content").setValue("");
+    await flushPromises();
+
+    expect(wrapper.find("#object-content").element.value).toBe("Edited");
+    expect(wrapper.find("iframe").exists()).toBe(true);
+  });
+
+  it("shows the error a failed job carries and shows no page", async () => {
+    const wrapper = mount(EditorView);
+    await showPage(wrapper, [
+      answer({ status: 202, body: job() }),
+      answer({
+        body: job({
+          status: "failed",
+          error: {
+            type: "https://openlabelserver.org/errors/render-failed",
+            message: "The label could not be rendered.",
+            detail: "Object title lies outside the page.",
+          },
+        }),
+      }),
+    ]);
+
+    const alert = wrapper.find("[role='alert']");
+    expect(alert.text()).toContain("The label could not be rendered.");
+    expect(alert.text()).toContain("Object title lies outside the page.");
+    expect(wrapper.find("iframe").exists()).toBe(false);
+  });
+
+  it("shows the reasons a rejected submission gives", async () => {
+    const detail = "The document failed schema validation.";
+    const wrapper = mount(EditorView);
+    await showPage(wrapper, [
+      answer({
+        status: 422,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/validation-error",
+          title: "Validation Error",
+          status: 422,
+          detail,
+          errors: [
+            {
+              field: "document.layers[1].objects[0].content",
+              code: "required",
+              message: "is required",
+            },
+          ],
+        },
+      }),
+    ]);
+
+    const alert = wrapper.find("[role='alert']");
+    expect(alert.text()).toContain(detail);
+    expect(alert.text()).toContain("is required");
+    expect(wrapper.find("iframe").exists()).toBe(false);
+  });
+
+  it("stops following the job when the screen is left", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ status: 202, body: job() }),
+      answer({ body: job({ status: "processing" }) }),
+    );
+    const wrapper = mount(EditorView);
+
+    await open(wrapper);
+    await press(wrapper, "Preview");
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(3);
+
+    wrapper.unmount();
+    await advance();
+
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 });

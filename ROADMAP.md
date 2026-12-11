@@ -8,9 +8,9 @@ This document tracks planned work and current status. It complements [MILESTONES
 
 ## Current Status
 
-**Phase:** Waves 0–5 complete — specifications, platform scaffolding and CI, the renderer, the backend and printing are in place. Wave 6 (Frontend) has started with the Vue 3 application shell; its jobs screen lists, submits and reads render jobs and links a completed job's file, and its preview screen shows what a stored template renders. The editor, live preview, the management screens and physical print validation remain, and the `CP-PIPE` profile still needs a printer.
+**Phase:** Waves 0–5 complete — specifications, platform scaffolding and CI, the renderer, the backend and printing are in place. Wave 6 (Frontend) has started with the Vue 3 application shell; its jobs screen lists, submits and reads render jobs and links a completed job's file, its preview screen shows what a stored template renders, and its editor reads, edits and renders a stored template's document beside the form. The management screens, a page that follows every change and physical print validation remain, and the `CP-PIPE` profile still needs a printer.
 
-OpenLabelServer is in early development. The public specifications are published and stable enough for conformance-driven implementation, and the renderer implements them for text, shapes, images, barcodes, QR codes and SVG artwork. The backend serves every operation API §8 publishes and executes the render and print jobs it accepts; printing discovers CUPS queues, applies the CalibrationSpec Section 7 transform and submits and reads back jobs over IPP; the frontend is a Vue 3 shell whose jobs and preview screens read those jobs and their output, and whose editor, library and printers screens are placeholders.
+OpenLabelServer is in early development. The public specifications are published and stable enough for conformance-driven implementation, and the renderer implements them for text, shapes, images, barcodes, QR codes and SVG artwork. The backend serves every operation API §8 publishes and executes the render and print jobs it accepts; printing discovers CUPS queues, applies the CalibrationSpec Section 7 transform and submits and reads back jobs over IPP; the frontend is a Vue 3 shell whose jobs, preview and editor screens read the API, and whose library and printers screens are placeholders.
 
 | Area | Status |
 |------|--------|
@@ -21,7 +21,7 @@ OpenLabelServer is in early development. The public specifications are published
 | REST API v1.0 | Published (v1.0 draft) |
 | Conformance specification | Published (v1.0 draft) |
 | Conformance suite | Six profiles executed and claimed — `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND` and `CP-API`; see [CONFORMANCE.md](CONFORMANCE.md). `CP-PIPE` needs a printer and `CP-CLI` needs a client |
-| Reference implementation | Renderer implemented for text, shapes, images, barcodes, QR codes and SVG artwork (`renderer/`); backend serves API §8 and executes render and print jobs (`backend/`); printing discovers CUPS queues, applies calibration profiles and submits and reads back jobs over IPP (`printing/`); frontend shell in place (`frontend/`: Vue 3, Vue Router and five screens — the jobs and preview screens read the API, and the editor, library and printers screens are placeholders) |
+| Reference implementation | Renderer implemented for text, shapes, images, barcodes, QR codes and SVG artwork (`renderer/`); backend serves API §8 and executes render and print jobs (`backend/`); printing discovers CUPS queues, applies calibration profiles and submits and reads back jobs over IPP (`printing/`); frontend shell in place (`frontend/`: Vue 3, Vue Router and five screens — the jobs, preview and editor screens read the API, and the library and printers screens are placeholders) |
 | Docker / CI | Platform scaffolding complete; release pipeline pending |
 
 See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
@@ -100,9 +100,9 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 
 **Goal:** Operate the platform through a browser.
 
-- [x] Vue 3 application shell (`frontend/`: Vue 3, Vue Router and the header navigation; the jobs screen lists, submits and reads render jobs and links a completed job's file, the preview screen shows what a stored template renders, and the editor, library and printers screens are placeholders; see [frontend/README.md](frontend/README.md))
+- [x] Vue 3 application shell (`frontend/`: Vue 3, Vue Router and the header navigation; the jobs screen lists, submits and reads render jobs and links a completed job's file, the preview screen shows what a stored template renders, the editor reads, edits and renders a stored template's document beside the form, and the library and printers screens are placeholders; see [frontend/README.md](frontend/README.md))
 - [ ] Label editor (RenderSpec authoring)
-- [ ] Live PDF preview
+- [ ] Live PDF preview (the editor renders the page on request beside the form; re-rendering as each property changes is not built)
 - [ ] Stock and asset management
 - [ ] Printer and calibration administration
 - [ ] Job management UI (the jobs screen reads one page at a time, filters on a status and cancels a pending job; print jobs and a per-job view are not built)
