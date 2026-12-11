@@ -105,7 +105,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 - [ ] Live PDF preview (the editor renders the page on request beside the form; re-rendering as each property changes is not built)
 - [ ] Stock and asset management
 - [ ] Printer and calibration administration
-- [ ] Job management UI
+- [ ] Job management UI (the jobs screen reads one page at a time, filters on a status and cancels a pending job; print jobs and a per-job view are not built)
 
 ### v1.0 — Stable Platform
 

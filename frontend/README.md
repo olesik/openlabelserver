@@ -56,11 +56,24 @@ and those messages; do not replace them with a generic failure.
 
 ## Render jobs
 
-`src/views/JobsView.vue` is the jobs screen. It reads `GET /v1/render-jobs` and
-tables each job's id, status, output format and creation time. The form submits
-`POST /v1/render-jobs` with the template id and output format it names, then
-reads the list again, so the row on screen is the one the server stored. A
-rejected request shows the problem document's `detail` and its `errors`.
+`src/views/JobsView.vue` is the jobs screen. It reads one page of
+`GET /v1/render-jobs` at a time and tables each job's id, status, output format
+and creation time. The form submits `POST /v1/render-jobs` with the template id
+and output format it names, then reads page one again, so the row on screen is
+the one the server stored. A rejected request shows the problem document's
+`detail` and its `errors`.
+
+A page is the §6.2 envelope's, not the screen's: Previous and Next are offered
+when `pagination.has_previous` and `has_next` say so, and the screen says which
+page of how many it shows. A `status` choice in the filter reads page one of
+that status through the §8.7 `status` parameter; it offers the five statuses the
+section defines. A job that is still `queued` or `processing` has a Cancel
+button, which is `DELETE /v1/render-jobs/{job_id}` — the operation the server
+answers with the cancelled job — and the screen then reads the page again, so
+the status shown is the one the server recorded. A job the server refuses to
+cancel shows its `409` detail, and a page that came back empty while earlier
+pages hold jobs is read again from the page before it, so a cancel that empties
+the page does not claim the catalog is empty.
 
 A completed job links to `/v1/render-jobs/{job_id}/output`, the operation API
 Spec §8.7 publishes, or to the `output_url` the job gave when it published one.
