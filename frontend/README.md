@@ -171,12 +171,20 @@ selection, and the screen says what it removed and that Save stores the change.
 Every answer on screen and the preview page describe the document before the
 removal, so both go, as they do for any other edit.
 
+Send back one place and Bring forward one place change the order in which the
+renderer draws the objects of a layer, or the children of a group. RenderSpec
+draws them in the order the array holds them (§8.1), so a later object covers an
+earlier one. The buttons move the selected object one place inside the array
+that holds it, keep it in its layer or group, and stop at the two ends, where
+they are disabled. The screen selects the object again where it now sits, says
+what it moved and marks the document unsaved.
+
 Add offers only the types whose required properties hold one value. An `image`
 needs the id of an asset the document registers, a `group` needs its children,
 and a `polyline` and a `polygon` need `points`, so those wait for the step that
-authors those values. The screen cannot reorder an object, it does not move or
-resize one on a canvas, and it does not edit a property that holds a list
-(`points`, `transforms`, `assets`, `fonts`). Apart from Add and Delete, the screen
+authors those values. The screen does not move or resize an object on a canvas,
+and it does not edit a property that holds a list (`points`, `transforms`,
+`assets`, `fonts`). Apart from Add, Delete and the two order buttons, the screen
 does not author a layout from nothing: it opens a stored template, changes the
 objects that template holds, renders it beside the form and stores a copy of it
 under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
@@ -188,10 +196,12 @@ and its file, a fresh job per press, the page dropped on a change, a failed job'
 reason and the stop on unmount), the template the form creates with its reasons,
 the object Add joins (its required properties, the layer it names, the types it
 does not offer and the values it refuses), and the object Delete removes: from a
-layer, from a group, and from a layer it leaves empty. The create form has been
-used in Chromium against a live backend; the tests still mount the screen in
-jsdom against a mocked `fetch`, and no browser has shown the preview, the Add
-form or the Delete button against a live backend.
+layer, from a group, and from a layer it leaves empty, and the order buttons
+move: one place back and one place forward in a layer, among a group's children,
+and no further at either end. The create form has been used in Chromium against
+a live backend; the tests still mount the screen in jsdom against a mocked
+`fetch`, and no browser has shown the preview, the Add form, the Delete button or
+the order buttons against a live backend.
 
 ## Preview
 

@@ -196,32 +196,68 @@ export function objectsOf(document) {
 }
 
 /**
- * Remove the object at `path` from the document, where `path` is the one
- * `objectsOf()` gave it (`layers[1].objects[0].objects[2]`).
+ * The array that holds the object at `path`, and the place it holds it in, where
+ * `path` is the one `objectsOf()` gave the object
+ * (`layers[1].objects[0].objects[2]`).
  *
- * The object is the document's own, so it leaves the layer that holds it or
- * the group inside that layer, and the rest of the layer keeps its order. An
- * empty layer and an empty group are valid RenderSpec documents, so nothing else
- * changes. A path that no longer names an object removes nothing.
+ * It answers null when the document no longer holds an object there. The array
+ * is the document's own, so a change to it is a change to the document.
  */
-export function removeObject(document, path) {
+export function ownerOf(document, path) {
   const match = /^layers\[(\d+)\](?:\.objects\[(\d+)\])+$/.exec(path ?? "");
   if (!match) {
-    return false;
+    return null;
   }
-  const layer = document?.layers?.[Number(match[1])];
   const indices = [...path.matchAll(/objects\[(\d+)\]/g)].map((found) =>
     Number(found[1]),
   );
-  let owner = layer;
+  let owner = document?.layers?.[Number(match[1])];
   for (const index of indices.slice(0, -1)) {
     owner = owner?.objects?.[index];
   }
-  const last = indices[indices.length - 1];
-  if (!Array.isArray(owner?.objects) || last >= owner.objects.length) {
+  const index = indices[indices.length - 1];
+  if (!Array.isArray(owner?.objects) || index >= owner.objects.length) {
+    return null;
+  }
+  return { objects: owner.objects, index };
+}
+
+/**
+ * Remove the object at `path` from the document.
+ *
+ * The object leaves the layer that holds it or the group inside that layer, and
+ * the rest of the array keeps its order. An empty layer and an empty group are
+ * valid RenderSpec documents, so nothing else changes.
+ */
+export function removeObject(document, path) {
+  const slot = ownerOf(document, path);
+  if (!slot) {
     return false;
   }
-  owner.objects.splice(last, 1);
+  slot.objects.splice(slot.index, 1);
+  return true;
+}
+
+/**
+ * Move the object at `path` by `step` places in the array that holds it, where a
+ * negative step moves it earlier in drawing order and a positive step later.
+ *
+ * RenderSpec draws the objects of a layer and of a group in the order the array
+ * holds them (§8.1), so this order is the drawing order: a later object covers an
+ * earlier one. The object stays in its layer or group. Answers true when it
+ * moved, and false when the step would leave the array.
+ */
+export function moveObject(document, path, step) {
+  const slot = ownerOf(document, path);
+  if (!slot) {
+    return false;
+  }
+  const to = slot.index + step;
+  if (to < 0 || to >= slot.objects.length) {
+    return false;
+  }
+  const [object] = slot.objects.splice(slot.index, 1);
+  slot.objects.splice(to, 0, object);
   return true;
 }
 
