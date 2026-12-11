@@ -249,8 +249,8 @@ target of `docker/frontend/Dockerfile` serves the built bundle and forwards
 checked once all of it is implemented, so only the finished ones are checked.
 
 - [x] Vue Application: the shell, its routing and the two screens that speak to the API (the **Frontend** CI job runs the tests, builds `dist/` and opens every screen in Chromium against a stub API)
-- [ ] Label Editor (a first slice is in place: `EditorView.vue` reads a stored template, edits the properties RenderSpec publishes for each object type, keeps the value of a property its type requires, validates the document through `POST /v1/templates/{template_id}/validate` and saves it with `PUT`; authoring a new document, adding objects, moving them on a canvas and a rendered page beside the form are not built)
-- [ ] Live Preview (the preview screen shows what a stored template renders; seeing a document change as it is edited needs the editor)
+- [ ] Label Editor (a first slice is in place: `EditorView.vue` reads a stored template, edits the properties RenderSpec publishes for each object type, keeps the value of a property its type requires, validates the document through `POST /v1/templates/{template_id}/validate`, saves it with `PUT` and renders the document on screen beside the form through `POST /v1/render-jobs`; authoring a new document, adding objects and moving them on a canvas are not built)
+- [ ] Live Preview (the preview screen shows what a stored template renders, and the editor renders the document on screen when asked; re-rendering on every change is not built)
 - [ ] Asset Manager
 - [ ] Stock Manager
 - [ ] Printer Manager
