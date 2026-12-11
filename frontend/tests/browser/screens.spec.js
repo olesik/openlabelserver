@@ -58,3 +58,16 @@ test("the jobs screen reads the API through the server that serves the bundle", 
   await expect(page.getByText("No render jobs yet.")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("the library screen reads the API through the server that serves the bundle", async ({
+  page,
+}) => {
+  // Same reason as the jobs case: the stub stores no template, and a screen that
+  // could not reach `/v1/templates` shows its problem instead of the empty catalog.
+  const errors = await open(page, "/library");
+
+  await expect(
+    page.getByText("No templates yet. The editor stores a new one from the document it holds."),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});

@@ -2,9 +2,10 @@
 
 The smoke test loads the built bundle, so the screens call the API through the
 server that serves `dist/` and forwards `/v1` (`scripts/frontend_server.py`).
-This stub answers the requests a mounted screen makes — the health probe and the
-render job list — with the shapes API Spec §6.2 and §8.7 publish, so a screen
-asks for data and receives it rather than a connection error.
+This stub answers the requests a mounted screen makes — the health probe, the
+render job list and the template list — with the shapes API Spec §6.2, §8.3 and
+§8.7 publish, so a screen asks for data and receives it rather than a connection
+error.
 
 It stores nothing and serves no other operation: it exists so the smoke test can
 say what the jobs screen shows for an empty catalog, not to stand in for the
@@ -22,22 +23,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # API Spec §6.2: the pagination envelope every collection answers, with the §6.1
 # defaults and an empty catalog.
-EMPTY_JOBS = {
-    "object": "list",
-    "data": [],
-    "pagination": {
-        "page": 1,
-        "page_size": 20,
-        "total_items": 0,
-        "total_pages": 0,
-        "has_next": False,
-        "has_previous": False,
-    },
-}
+def empty_list() -> dict:
+    return {
+        "object": "list",
+        "data": [],
+        "pagination": {
+            "page": 1,
+            "page_size": 20,
+            "total_items": 0,
+            "total_pages": 0,
+            "has_next": False,
+            "has_previous": False,
+        },
+    }
 
 
 class StubHandler(BaseHTTPRequestHandler):
-    """One request: health, the render job list, or the `404` for anything else."""
+    """One request: health, a collection list, or the `404` for anything else."""
 
     # HTTP/1.0 closes each connection, which keeps the answers length-delimited
     # and the browser's fetch free of a keep-alive the stub did not implement.
@@ -47,8 +49,8 @@ class StubHandler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/v1/health":
             self.send_json(200, {"status": "ok"})
-        elif path == "/v1/render-jobs":
-            self.send_json(200, EMPTY_JOBS)
+        elif path in ("/v1/render-jobs", "/v1/templates"):
+            self.send_json(200, empty_list())
         else:
             self.send_json(
                 404,

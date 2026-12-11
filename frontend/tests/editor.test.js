@@ -1,6 +1,8 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
+import { routes } from "../src/router/index.js";
 import EditorView from "../src/views/EditorView.vue";
 
 function renderSpec() {
@@ -107,6 +109,17 @@ function fetches(...responses) {
   return fetch;
 }
 
+/**
+ * The editor mounted at a router path, because a link from the Library reaches
+ * it as `/editor?template=<id>` and the screen reads that query.
+ */
+async function mounted(path = "/editor") {
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push(path);
+  await router.isReady();
+  return mount(EditorView, { global: { plugins: [router] } });
+}
+
 async function open(wrapper, id = "shipping-label") {
   await wrapper.find("input[name='template_id']").setValue(id);
   await wrapper.find("form").trigger("submit");
@@ -146,7 +159,7 @@ afterEach(() => {
 describe("the label editor", () => {
   it("opens a stored template and lists the layers and objects it holds", async () => {
     const fetch = fetches(answer({ body: template() }));
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
 
@@ -174,7 +187,7 @@ describe("the label editor", () => {
       answer({ body: template() }),
       answer({ body: { valid: true } }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await selectObject(wrapper, "shipping.barcode");
@@ -195,7 +208,7 @@ describe("the label editor", () => {
 
   it("offers only the properties the selected object's type publishes", async () => {
     fetches(answer({ body: template() }));
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await selectObject(wrapper, "frame");
@@ -213,7 +226,7 @@ describe("the label editor", () => {
       answer({ body: template() }),
       answer({ body: { valid: true } }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await selectObject(wrapper, "title");
@@ -227,7 +240,7 @@ describe("the label editor", () => {
 
   it("says when changes are not saved yet", async () => {
     fetches(answer({ body: template() }));
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     expect(wrapper.text()).not.toContain("Unsaved changes.");
@@ -243,7 +256,7 @@ describe("the label editor", () => {
       answer({ body: template() }),
       answer({ body: { valid: true } }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await selectObject(wrapper, "title");
@@ -272,7 +285,7 @@ describe("the label editor", () => {
 
   it("marks the properties the selected type requires", async () => {
     fetches(answer({ body: template() }));
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await selectObject(wrapper, "title");
@@ -295,7 +308,7 @@ describe("the label editor", () => {
 
   it("offers no Default choice for a property its type requires", async () => {
     fetches(answer({ body: template() }));
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await selectObject(wrapper, "shipping.barcode");
@@ -322,7 +335,7 @@ describe("the label editor", () => {
       answer({ body: { valid: true } }),
       answer({ body: template({ updated_at: "2026-06-27T09:00:00Z" }) }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
     const accepted = "The server accepts this document.";
 
     await open(wrapper);
@@ -372,7 +385,7 @@ describe("the label editor", () => {
         },
       }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await selectObject(wrapper, "title");
@@ -408,7 +421,7 @@ describe("the label editor", () => {
         },
       }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await selectObject(wrapper, "title");
@@ -429,7 +442,7 @@ describe("the label editor", () => {
       answer({ body: template() }),
       answer({ body: template({ document: stored, updated_at: "2026-06-27T09:00:00Z" }) }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await selectObject(wrapper, "title");
@@ -463,7 +476,7 @@ describe("the label editor", () => {
         },
       }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper, "missing-label");
 
@@ -480,7 +493,7 @@ describe("the label editor", () => {
       answer({ body: template() }),
       answer({ status: 201, body: template({ id: stored.id, document: stored }) }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     expect(wrapper.find("input[name='new_name']").element.value).toBe(
@@ -521,7 +534,7 @@ describe("the label editor", () => {
       answer({ status: 201, body: template({ id: stored.id, document: stored }) }),
       answer({ body: template({ id: stored.id, document: stored }) }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await createCopy(wrapper, "shipping-label-copy");
@@ -548,7 +561,7 @@ describe("the label editor", () => {
         },
       }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await createCopy(wrapper, "shipping-label-copy");
@@ -568,7 +581,7 @@ describe("the label editor", () => {
       answer({ body: template() }),
       answer({ status: 201, body: template({ id: stored.id, document: stored }) }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await createCopy(wrapper, "shipping-label-copy");
@@ -614,7 +627,7 @@ describe("the label editor's preview", () => {
       answer({ body: job({ status: "completed" }) }),
       answer({ type: "application/pdf", file: "%PDF-1.7" }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await selectObject(wrapper, "title");
@@ -649,7 +662,7 @@ describe("the label editor's preview", () => {
       answer({ status: 202, body: job({ id: "rnd_aaaa1111", status: "completed" }) }),
       answer({ type: "application/pdf", file: "%PDF-1.8" }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await press(wrapper, "Preview");
@@ -663,7 +676,7 @@ describe("the label editor's preview", () => {
   });
 
   it("drops the page when the document changes, because it showed the old one", async () => {
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
     await showPage(wrapper, [
       answer({ status: 202, body: job({ status: "completed" }) }),
       answer({ type: "application/pdf", file: "%PDF-1.7" }),
@@ -679,7 +692,7 @@ describe("the label editor's preview", () => {
   });
 
   it("keeps the page when a cleared required property is refused", async () => {
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
     await showPage(wrapper, [
       answer({ status: 202, body: job({ status: "completed" }) }),
       answer({ type: "application/pdf", file: "%PDF-1.7" }),
@@ -693,7 +706,7 @@ describe("the label editor's preview", () => {
   });
 
   it("shows the error a failed job carries and shows no page", async () => {
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
     await showPage(wrapper, [
       answer({ status: 202, body: job() }),
       answer({
@@ -716,7 +729,7 @@ describe("the label editor's preview", () => {
 
   it("shows the reasons a rejected submission gives", async () => {
     const detail = "The document failed schema validation.";
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
     await showPage(wrapper, [
       answer({
         status: 422,
@@ -749,7 +762,7 @@ describe("the label editor's preview", () => {
       answer({ status: 202, body: job() }),
       answer({ body: job({ status: "processing" }) }),
     );
-    const wrapper = mount(EditorView);
+    const wrapper = await mounted();
 
     await open(wrapper);
     await press(wrapper, "Preview");
@@ -760,5 +773,29 @@ describe("the label editor's preview", () => {
     await advance();
 
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("opens the template the Library linked to", async () => {
+    const fetch = fetches(answer({ body: template() }));
+    const wrapper = await mounted("/editor?template=shipping-label");
+    await flushPromises();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [target, init] = fetch.mock.calls[0];
+    expect(target).toBe("/v1/templates/shipping-label");
+    expect(init.method).toBe("GET");
+    expect(wrapper.find("input[name='template_id']").element.value).toBe("shipping-label");
+    expect(wrapper.find("h2").text()).toBe("Shipping label");
+    expect(wrapper.findAll(".editor__object")).toHaveLength(4);
+  });
+
+  it("opens no template when the path names none", async () => {
+    const fetch = fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+    await flushPromises();
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(wrapper.find("h2").exists()).toBe(false);
+    expect(wrapper.find("input[name='template_id']").element.value).toBe("");
   });
 });

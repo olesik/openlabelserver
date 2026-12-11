@@ -236,11 +236,12 @@ every queue with its capabilities. Beyond `CUPS-Get-Printers`,
 # Frontend
 
 `frontend/` is the Vue 3 application shell: Vue Router, a header that links five
-sections and a screen for each. Two screens speak to the API. `JobsView.vue`
+sections and a screen for each. Four screens speak to the API. `JobsView.vue`
 lists the render jobs, submits one and links a completed job's file.
 `PreviewView.vue` submits a render job for a stored template, reads it to an end
 and shows the page it rendered, a PDF in the page and PostScript as a download.
-The other three screens are placeholders. The unit tests mount every screen in
+`LibraryView.vue` reads one page of the stored templates and links each to the
+editor. The printers screen is a placeholder. The unit tests mount every screen in
 jsdom against a mocked `fetch`, and one browser smoke test opens the built
 bundle in Chromium with `/v1` forwarded to a stub API, so a build that cannot run
 fails the **Frontend** job. The `app`
@@ -248,10 +249,10 @@ target of `docker/frontend/Dockerfile` serves the built bundle and forwards
 `/v1` to the backend, and `docker compose up` builds that target. An item is
 checked once all of it is implemented, so only the finished ones are checked.
 
-- [x] Vue Application: the shell, its routing and the two screens that speak to the API (the **Frontend** CI job runs the tests, builds `dist/` and opens every screen in Chromium against a stub API)
+- [x] Vue Application: the shell, its routing and the four screens that speak to the API, the library among them (the **Frontend** CI job runs the tests, builds `dist/` and opens every screen in Chromium against a stub API)
 - [ ] Label Editor (a first slice is in place: `EditorView.vue` reads a stored template, edits the properties RenderSpec publishes for each object type, keeps the value of a property its type requires, validates the document through `POST /v1/templates/{template_id}/validate`, saves it with `PUT`, stores a new template from the document on screen through `POST /v1/templates` and renders the document on screen beside the form through `POST /v1/render-jobs`; adding objects and moving them on a canvas are not built)
 - [ ] Live Preview (the preview screen shows what a stored template renders, and the editor renders the document on screen when asked; re-rendering on every change is not built)
-- [ ] Asset Manager
+- [ ] Asset Manager (the library screen lists templates only; the assets the API serves have no screen)
 - [ ] Stock Manager
 - [ ] Printer Manager
 - [ ] Calibration Wizard
