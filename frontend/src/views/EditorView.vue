@@ -245,7 +245,8 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 
 import { request, requestFile } from "../api/client.js";
 import { describe, fieldsFor, objectsOf } from "../editor/document.js";
@@ -255,6 +256,7 @@ import { describe, fieldsFor, objectsOf } from "../editor/document.js";
 const POLL_MS = 500;
 const POLL_LIMIT = 120;
 
+const route = useRoute();
 const templateId = ref("");
 const edited = ref(null);
 const selected = ref(null);
@@ -304,12 +306,15 @@ function fieldId(field) {
 
 /**
  * Read one stored template and its RenderSpec document (API §8.3).
+ *
+ * `id` is the template to read: the one the form names, or the one a link from
+ * another screen named in its query.
  */
-async function openTemplate() {
-  const id = templateId.value.trim();
+async function open(id = templateId.value.trim()) {
   if (!id) {
     return;
   }
+  templateId.value = id;
   opening.value = true;
   problem.value = null;
   checked.value = null;
@@ -332,6 +337,28 @@ async function openTemplate() {
     opening.value = false;
   }
 }
+
+/** Open the template the form names. */
+function openTemplate() {
+  return open(templateId.value.trim());
+}
+
+/**
+ * Open the template a link named, if one did.
+ *
+ * The Library links `/editor?template=<id>` for each template it lists, so the
+ * editor is reached with a template rather than asking the reader to copy an id
+ * the other screen already had. No query opens nothing: the form stays empty.
+ */
+watch(
+  () => route.query.template,
+  (id) => {
+    if (typeof id === "string" && id.trim()) {
+      open(id.trim());
+    }
+  },
+  { immediate: true },
+);
 
 function select(entry) {
   selected.value = entry;

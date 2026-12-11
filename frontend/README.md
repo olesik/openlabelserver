@@ -16,8 +16,9 @@ The UI must not contain printer-specific rendering logic. All layout is defined 
 Wave 6 (Frontend) per [MILESTONES.md](../MILESTONES.md). The application shell
 is in place: Vite, Vue 3, Vue Router and the header navigation. The jobs screen
 lists render jobs, submits one and links a completed job's output, and the
-preview screen submits one and shows the file it rendered. The editor, library
-and printers screens are placeholders.
+preview screen submits one and shows the file it rendered. The library screen
+lists the stored templates and opens one in the editor, and the printers screen
+is a placeholder.
 
 ## Development
 
@@ -25,7 +26,7 @@ and printers screens are placeholders.
 cd frontend
 npm install
 npm run dev      # http://127.0.0.1:5173
-npm test         # shell, route, API client, jobs, preview and editor screen tests
+npm test         # shell, route, API client, jobs, preview, library and editor screen tests
 npm run build    # dist/
 npm run test:browser   # every screen in the built bundle, in Chromium (see below)
 ```
@@ -83,10 +84,28 @@ its format's usual extension. The link needs the dev proxy above, like every
 other API call. The backend's job resource publishes no `output_url` today — the
 contract makes the field optional — so the screen falls back to the operation.
 
+## Library
+
+`src/views/LibraryView.vue` lists the templates the server stores. It reads one
+page of `GET /v1/templates` at a time (API §8.3) and tables each template's name,
+id, page size, object count and the time it was last stored, with the same §6.2
+pager the jobs screen uses: Previous and Next follow `has_previous` and
+`has_next`, and the screen says which page of how many it shows. An empty
+catalog says so, and a read the server rejected shows the problem document's
+`detail` and its `errors` until Refresh reads the page again.
+
+Each row links to the editor at `/editor?template=<id>`. The editor reads that
+query when the screen opens and reads that template, so a stored template is
+reached from this screen rather than by copying an id. The link is a route of
+this application; `GET /v1/templates` is the only request this screen makes. It
+stores nothing, offers no create or delete, and does not offer the `filter` and
+`sort` parameters the operation publishes.
+
 ## Editor
 
 `src/views/EditorView.vue` edits a template the server stores. It asks for a
-template id, reads `GET /v1/templates/{template_id}` and shows the RenderSpec
+template id, or takes the one a link named at `/editor?template=<id>`, reads
+`GET /v1/templates/{template_id}` and shows the RenderSpec
 document: the page size, the stock grid or page-absolute mode, and every layer
 and object in the order the renderer draws them, with a group's children under
 the group. Selecting an object opens the properties RenderSpec §8.1 and §8.2
