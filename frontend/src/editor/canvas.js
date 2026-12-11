@@ -113,6 +113,11 @@ function textOf(object) {
       y: baseline,
       "font-size": size,
       "text-anchor": anchor,
+      // §8.2.1's defaults, so a bold or italic run looks as the document asks and
+      // the browser's own face stands in for the font the renderer embeds.
+      "font-family": object.font_family ?? "Helvetica",
+      "font-weight": object.font_weight ?? "normal",
+      "font-style": object.font_style ?? "normal",
       fill: object.color && object.color !== "none" ? object.color : "#000000",
     },
     empty: false,
@@ -214,20 +219,22 @@ function shapeOf(object) {
         element: "rect",
         empty: true,
       };
+    // A barcode and a qrcode draw bars or modules, and the canvas has neither the
+    // symbol nor the module grid. It draws the background the document names and a
+    // dashed guide over the area the symbol fills, so the shape never claims a
+    // solid border the renderer does not draw.
     case "barcode":
-      return boxOf(
-        object.background_color ?? "#ffffff",
-        object.color ?? "#000000",
-        object.width,
-        object.height,
-      );
+      return {
+        ...boxOf(object.background_color ?? "#ffffff", "none", object.width, object.height),
+        element: "rect",
+        empty: true,
+      };
     case "qrcode":
-      return boxOf(
-        object.background_color ?? "#ffffff",
-        object.color ?? "#000000",
-        object.size,
-        object.size,
-      );
+      return {
+        ...boxOf(object.background_color ?? "#ffffff", "none", object.size, object.size),
+        element: "rect",
+        empty: true,
+      };
     default:
       return null;
   }

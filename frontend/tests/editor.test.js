@@ -956,8 +956,11 @@ describe("the label editor", () => {
       width: "40",
       height: "15",
       fill: "#ffffff",
-      stroke: "#000000",
     });
+    // The canvas draws no bars or modules, so it marks the symbol area as a guide
+    // instead of drawing a border the renderer does not draw.
+    expect(barcode.find("rect").attributes("stroke")).toBeUndefined();
+    expect(barcode.classes()).toContain("editor__figure--empty");
   });
 
   it("draws each object type in its own millimetres", async () => {
@@ -973,7 +976,7 @@ describe("the label editor", () => {
           { id: "zig", type: "polyline", points: [[0, 0], [5, 5]] },
           { id: "sign", type: "polygon", points: [[0, 0], [5, 0], [0, 5]], fill_color: "#654321" },
           { id: "glyph", type: "path", d: "M 0 0 L 4 4", stroke_color: "#000000" },
-          { id: "note", type: "text", x: 5, y: 50, content: "Hello", font_size: 10, width: 20, align: "center" },
+          { id: "note", type: "text", x: 5, y: 50, content: "Hello", font_size: 10, width: 20, align: "center", font_weight: "bold" },
           { id: "photo", type: "image", asset_id: "logo", x: 100, y: 10, width: 20, height: 10 },
           { id: "qr", type: "qrcode", x: 150, y: 60, content: "ABC", size: 12 },
         ],
@@ -1015,7 +1018,13 @@ describe("the label editor", () => {
 
     const note = figure(wrapper, "layers[0].objects[6]");
     expect(note.find("text").text()).toBe("Hello");
-    expect(note.find("text").attributes()).toMatchObject({ x: "10", "text-anchor": "middle" });
+    expect(note.find("text").attributes()).toMatchObject({
+      x: "10",
+      "text-anchor": "middle",
+      "font-weight": "bold",
+      "font-style": "normal",
+      "font-family": "Helvetica",
+    });
 
     const photo = figure(wrapper, "layers[0].objects[7]");
     expect(photo.classes()).toContain("editor__figure--empty");

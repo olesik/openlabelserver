@@ -191,7 +191,12 @@ when the stock repeats the label across the sheet. The canvas is a guide, not
 the page Preview renders: it has no fonts, no barcode bars and no asset pixels,
 it does not apply `transforms` (a list the editor does not author), and an object
 whose document sets no colour gets a dashed outline so it can be seen and
-selected.
+selected. A `barcode`, a `qrcode` and an `image` get that dashed guide over the
+area they fill, because the canvas holds no symbol, module grid or asset pixels;
+the guide never draws a border the renderer does not draw. A `barcode` keeps its
+background colour and gets no caption, and a `text` run keeps its size, weight,
+style and colour but stands in the browser's face for the font the renderer
+embeds, so its width can differ from the printed run.
 
 Add offers only the types whose required properties hold one value. An `image`
 needs the id of an asset the document registers, a `group` needs its children,
