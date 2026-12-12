@@ -259,8 +259,15 @@ removed holds no list at all, as any other cleared optional property is removed.
 The canvas draws the list as it stands, so a turn, a scale or a move the entry
 makes can be seen without a render job.
 
-Add offers every object type except a `group`, which needs its children, so that
-type waits for the step that authors them. An `image` is offered when the document
+The Add form names the place a new object joins: the Layer or group field lists
+each layer and every group it holds, at any depth, in drawing order, so an object
+can be put inside a group. A `group` is offered like any other type: RenderSpec
+requires its `objects` list (§8.2.12) but names no least number of children, so a
+new group starts with none and the writer adds one by naming the group in a later
+Add. Every group the document then holds becomes a place the form offers, so a
+group can sit inside a group. An object's id must be unique in its layer with the
+group's children counted too (§11 rule 6), so the form refuses an id any object of
+that layer already holds, wherever it sits. An `image` is offered when the document
 registers an asset: RenderSpec requires its `asset_id` to be the id of an asset the
 registry names (§8.3), so the form gives those ids as the choices of the Asset ID
 field and a document that registers none offers no `image` at all. A `polyline`
@@ -282,9 +289,11 @@ reason and the stop on unmount), the template the form creates with its reasons,
 the handles a selected object draws, the turn a drag on the round handle makes and
 the scale its square handle makes, a group's child turned and scaled about its own
 anchor when the group sits away from the page origin, the object Add joins (its required properties,
-the layer it names, the types it
-does not offer, the values it refuses, the `points` list it reads for a
-`polyline` and a `polygon`, and the asset ids an `image` offers), and the object Delete removes: from a
+the layer or group it names, the types the
+document does not offer, the values it refuses, the `points` list it reads for a
+`polyline` and a `polygon`, and the asset ids an `image` offers), a `group` and the
+children a later Add puts inside it, at any depth, and an id a group's child already
+holds, and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
 and no further at either end, the canvas draws: the page or one label, every
