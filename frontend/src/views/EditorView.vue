@@ -152,9 +152,11 @@
           <h3>Canvas</h3>
           <p class="editor__canvas-hint">
             The shapes the document draws, in drawing order: a later object covers
-            an earlier one. Click a shape to select its object. The canvas is a
-            guide, with no fonts, no barcode bars and no asset pixels; Preview shows
-            the page the renderer makes.
+            an earlier one. Click a shape to select its object, and drag it to move
+            it. A selected object with a size has a handle at its corner: drag the
+            handle to change that size. The canvas is a guide, with no fonts, no
+            barcode bars and no asset pixels; Preview shows the page the renderer
+            makes.
           </p>
           <svg
             class="editor__page"
@@ -198,6 +200,27 @@
               <polygon v-else-if="shape.element === 'polygon'" v-bind="shape.attrs" />
               <path v-else-if="shape.element === 'path'" v-bind="shape.attrs" />
               <rect v-else v-bind="shape.attrs" />
+              <template
+                v-if="shape.path === selected?.path && shape.box && resizeFieldsOf(shape.type)"
+              >
+                <rect
+                  class="editor__selection"
+                  :x="shape.box.x"
+                  :y="shape.box.y"
+                  :width="shape.box.width"
+                  :height="shape.box.height"
+                  vector-effect="non-scaling-stroke"
+                />
+                <rect
+                  class="editor__resize"
+                  v-bind="handleOf(shape)"
+                  vector-effect="non-scaling-stroke"
+                  @pointerdown="startResize(shape, $event)"
+                  @pointermove="onResize"
+                  @pointerup="endResize"
+                  @pointercancel="endResize"
+                />
+              </template>
             </g>
           </svg>
           <p v-if="canvasPage.stock" class="editor__canvas-note">
@@ -392,7 +415,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import { request, requestFile } from "../api/client.js";
-import { canvasPageOf, canvasShapesOf } from "../editor/canvas.js";
+import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.js";
 import {
   ADD_TYPES,
   describe,
@@ -408,6 +431,11 @@ import {
 // so a job it cannot observe leaves a reason on screen instead of spinning.
 const POLL_MS = 500;
 const POLL_LIMIT = 120;
+
+// The smallest size a resize leaves on an object, in millimetres. RenderSpec
+// requires a positive `width`, `height`, `r`, `rx`, `ry` and `size` for the types
+// the canvas resizes, so a resize stops here rather than at zero.
+const MIN_SIZE = 0.1;
 
 const route = useRoute();
 const templateId = ref("");
@@ -440,6 +468,7 @@ const editNote = ref(null);
 // The drag in progress: the object it moves, where the pointer started, the x and
 // y it started from and the matrix of the layer or group that holds the object.
 const drag = ref(null);
+const resize = ref(null);
 // A browser sends a click after a drag ends. That click selects the object again
 // and would wipe the note that says where the drag put it, so it is swallowed.
 let swallowClick = false;
@@ -663,6 +692,20 @@ function roundMm(value) {
 }
 
 /**
+ * The side of the resize handle, in the object's own millimetres and at the
+ * bottom-right corner of its box, so the handle stays inside a small object.
+ */
+function handleOf(shape) {
+  const side = Math.max(0.3, Math.min(2, Math.min(shape.box.width, shape.box.height) / 4));
+  return {
+    x: shape.box.x + shape.box.width - side / 2,
+    y: shape.box.y + shape.box.height - side / 2,
+    width: side,
+    height: side,
+  };
+}
+
+/**
  * Start dragging the shape the pointer pressed.
  *
  * The screen reads the page's size on screen once, so a later pointer move can
@@ -751,6 +794,112 @@ function endDrag() {
   const entry = entries.value.find((candidate) => candidate.path === state.path);
   if (entry) {
     editNote.value = `Moved ${entry.object.id} to x ${entry.object.x}, y ${entry.object.y} mm. Save stores the change.`;
+  }
+}
+
+/**
+ * Start resizing the selected object from the handle at its bottom-right corner.
+ *
+ * The handle sits inside the shape's figure, so the press is stopped before the
+ * figure's drag reads it: a press on the handle resizes instead of moving. The
+ * screen reads the page's size on screen once, as a drag does.
+ */
+function startResize(shape, event) {
+  if (busy.value || !shape.box || !shape.page) {
+    return;
+  }
+  event.stopPropagation?.();
+  event.preventDefault?.();
+  swallowClick = false;
+  selectPath(shape.path);
+  const entry = entries.value.find((candidate) => candidate.path === shape.path);
+  const fields = resizeFieldsOf(shape.type);
+  const svg = event.currentTarget.closest?.("svg");
+  const rect = svg?.getBoundingClientRect?.();
+  if (!entry || !fields || !rect?.width || !rect?.height) {
+    return;
+  }
+  resize.value = {
+    path: shape.path,
+    pointer: event.pointerId,
+    screenX: event.clientX,
+    screenY: event.clientY,
+    sizes: fields.map((name) => toNumber(entry.object[name])),
+    fields,
+    rect,
+    page: shape.page,
+    moved: false,
+  };
+  try {
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  } catch {
+    // A pointer the browser does not track leaves the move to the element itself.
+  }
+}
+
+/**
+ * Change the resized object's size by the distance the pointer travelled, in the
+ * object's own millimetres.
+ *
+ * RenderSpec maps an object's own millimetres to the page through its own rotation
+ * and scale and those of its ancestors (§9), so the distance on the page is turned
+ * back through that whole matrix: in a turned or scaled group the corner under the
+ * handle stays under the pointer. A type whose size is one number — a `circle`'s
+ * `r` and a `qrcode`'s `size` — takes the mean of the two distances, so the handle
+ * answers the same along either axis. The size never goes below `MIN_SIZE`, so the
+ * document keeps a size the schema accepts.
+ */
+function onResize(event) {
+  const state = resize.value;
+  if (!state) {
+    return;
+  }
+  const entry = entries.value.find((candidate) => candidate.path === state.path);
+  if (!entry) {
+    resize.value = null;
+    return;
+  }
+  const ratioX = canvasPage.value.width / state.rect.width;
+  const ratioY = canvasPage.value.height / state.rect.height;
+  const dx = (event.clientX - state.screenX) * ratioX;
+  const dy = (event.clientY - state.screenY) * ratioY;
+  if (!state.moved && Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) {
+    return;
+  }
+  const { a, b, c, d } = state.page;
+  const det = a * d - b * c;
+  if (!det) {
+    return;
+  }
+  const ownX = (d * dx - c * dy) / det;
+  const ownY = (a * dy - b * dx) / det;
+  const [first, second] = state.fields;
+  if (second) {
+    entry.object[first] = roundMm(Math.max(MIN_SIZE, state.sizes[0] + ownX));
+    entry.object[second] = roundMm(Math.max(MIN_SIZE, state.sizes[1] + ownY));
+  } else {
+    entry.object[first] = roundMm(Math.max(MIN_SIZE, state.sizes[0] + (ownX + ownY) / 2));
+  }
+  if (!state.moved) {
+    state.moved = true;
+    forgetAnswers();
+    dirty.value = true;
+  }
+}
+
+/** Finish a resize, and say what size the object now has when it changed. */
+function endResize() {
+  const state = resize.value;
+  resize.value = null;
+  if (!state?.moved) {
+    return;
+  }
+  // The click a browser sends after the resize would drop the note; it is swallowed.
+  swallowClick = true;
+  const entry = entries.value.find((candidate) => candidate.path === state.path);
+  if (entry) {
+    const sizes = state.fields.map((name) => `${name} ${entry.object[name]}`).join(", ");
+    editNote.value = `Resized ${entry.object.id} to ${sizes} mm. Save stores the change.`;
   }
 }
 
@@ -1218,6 +1367,21 @@ onBeforeUnmount(discardPreview);
   stroke: #7a7a7a;
   stroke-width: 0.3;
   stroke-dasharray: 1 1;
+}
+
+.editor__selection {
+  fill: none;
+  stroke: #b3261e;
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  pointer-events: none;
+}
+
+.editor__resize {
+  fill: #b3261e;
+  stroke: #ffffff;
+  stroke-width: 1;
+  cursor: nwse-resize;
 }
 
 .editor__canvas-note {

@@ -22,6 +22,10 @@
  *
  * `transforms` (§9's ordered list) is not applied: the editor does not author
  * that list, and the canvas would have to interpret each operation to draw it.
+ *
+ * Each shape also carries the box it fills and the matrix its own millimetres take
+ * to the page, so a resize handle on the box can turn the distance a pointer
+ * travels back into the object's own millimetres.
  */
 
 const MM_PER_POINT = 25.4 / 72;
@@ -243,6 +247,29 @@ function shapeOf(object) {
 /** The linear part of §9's `T(x, y) × R(θ) × S(sx, sy)`, without the translation. */
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1 };
 
+// The properties a resize on the canvas changes, one pair for a type whose size is
+// a width and a height and one name for a type whose size is a single number. A
+// type this list does not name has no size to change: a `line` runs between two
+// points, a `polyline` and a `polygon` hold `points`, a `path` holds its commands,
+// and a `group` draws only its children.
+const SIZE_FIELDS = {
+  rect: ["width", "height"],
+  text: ["width", "height"],
+  image: ["width", "height"],
+  barcode: ["width", "height"],
+  ellipse: ["rx", "ry"],
+  circle: ["r"],
+  qrcode: ["size"],
+};
+
+/**
+ * The properties a resize on the canvas changes for one object type (§8.2), or
+ * null when the type publishes no size the canvas can change.
+ */
+export function resizeFieldsOf(type) {
+  return SIZE_FIELDS[type] ?? null;
+}
+
 /**
  * The matrix an object's own millimetres take to its parent's, composed into the
  * matrix the parent already had: `parent × R(θ) × S(sx, sy)`.
@@ -268,6 +295,46 @@ function linearOf(object, parent) {
   };
 }
 
+/**
+ * The box one object fills in its own millimetres, so a resize handle has a corner
+ * to sit on, or null when the canvas cannot tell: the box is read from the size the
+ * document states, so a type the editor cannot resize and a size the document leaves
+ * out have none.
+ */
+function boundsOf(object) {
+  const size = (name) =>
+    typeof object[name] === "number" && Number.isFinite(object[name]) ? object[name] : null;
+  switch (object.type) {
+    case "rect":
+    case "text":
+    case "image":
+    case "barcode": {
+      const width = size("width");
+      const height = size("height");
+      return width === null || height === null ? null : { x: 0, y: 0, width, height };
+    }
+    // A circle and an ellipse sit about their anchor, so their box starts a radius
+    // before it.
+    case "circle": {
+      const r = size("r");
+      return r === null ? null : { x: -r, y: -r, width: 2 * r, height: 2 * r };
+    }
+    case "ellipse": {
+      const rx = size("rx");
+      const ry = size("ry");
+      return rx === null || ry === null
+        ? null
+        : { x: -rx, y: -ry, width: 2 * rx, height: 2 * ry };
+    }
+    case "qrcode": {
+      const side = size("size");
+      return side === null ? null : { x: 0, y: 0, width: side, height: side };
+    }
+    default:
+      return null;
+  }
+}
+
 function walk(objects, prefix, parentTransform, parentLinear, parentOpacity, shapes) {
   (objects ?? []).forEach((object, index) => {
     const path = `${prefix}.objects[${index}]`;
@@ -276,6 +343,9 @@ function walk(objects, prefix, parentTransform, parentLinear, parentOpacity, sha
     }
     const transform = join(parentTransform, transformOf(object));
     const opacity = parentOpacity * number(object.opacity, 1);
+    // The matrix the object's own millimetres take to the page, which its children
+    // and a resize of the object itself both read.
+    const page = linearOf(object, parentLinear);
     const shape = shapeOf(object);
     if (shape) {
       shapes.push({
@@ -285,12 +355,14 @@ function walk(objects, prefix, parentTransform, parentLinear, parentOpacity, sha
         transform,
         opacity,
         parent: parentLinear,
+        page,
+        box: boundsOf(object),
         title: `${object.id} (${object.type})`,
         ...shape,
       });
     }
     if (Array.isArray(object.objects)) {
-      walk(object.objects, path, transform, linearOf(object, parentLinear), opacity, shapes);
+      walk(object.objects, path, transform, page, opacity, shapes);
     }
   });
 }
@@ -303,7 +375,8 @@ function walk(objects, prefix, parentTransform, parentLinear, parentOpacity, sha
  * objects of a layer in the order the array holds them, with a group's children
  * after the group. Each shape names the object's path, so a click on the canvas
  * selects the object the outline shows at that path, and carries the matrix of
- * the layer or group that holds it, so a drag moves it in that space.
+ * the layer or group that holds it, so a drag moves it in that space, and the
+ * matrix its own millimetres take to the page, so a resize changes its size there.
  */
 export function canvasShapesOf(document) {
   const shapes = [];
