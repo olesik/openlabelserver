@@ -362,49 +362,50 @@ export function addTypesFor(document) {
 }
 
 /**
- * Every place a new object can join a document: each layer, and every group it
- * holds, at any depth (§8.2.12).
+ * Every place a layer gives an object: the layer itself, and every group it holds,
+ * at any depth (§8.2.12), in drawing order.
  *
- * `path` is the place's path in the document (`layers[1].objects[2]`), so the places
- * are listed in drawing order and the Add form names a place by its path. `name`
- * names the place for a reader, from the layer down to the group. `holder` is the
- * layer or group object the object joins, so the caller pushes into that object's
- * own `objects` array. `layerId` is the layer the place sits in, which is the scope
- * an object's id must be unique in (§11 rule 6), so a group's child shares its
- * layer's ids.
+ * `path` is the place's path in the document (`layers[1].objects[2]`), so a place is
+ * named by its path. `name` names the place for a reader, from the layer down to the
+ * group. `holder` is the layer or group object that holds the object, so the caller
+ * pushes into that object's own `objects` array. `layerId` is the layer the place
+ * sits in, which is the scope an object's id must be unique in (§11 rule 6), so a
+ * group's child shares its layer's ids.
+ */
+function placesOf(layer, index) {
+  const layerPath = `layers[${index}]`;
+  const layerName = layer.name ?? layer.id ?? layerPath;
+  const places = [
+    { path: layerPath, name: layerName, layerId: layer.id ?? layerPath, holder: layer },
+  ];
+  const visit = (objects, path, names) => {
+    (objects ?? []).forEach((object, at) => {
+      // A group's `objects` is required, so a document that leaves it out is not one
+      // the server accepts and is not a place an object can join.
+      if (object?.type !== "group" || !Array.isArray(object.objects)) {
+        return;
+      }
+      const objectPath = `${path}.objects[${at}]`;
+      const nested = [...names, object.id ?? `objects[${at}]`];
+      places.push({
+        path: objectPath,
+        name: nested.join(" / "),
+        layerId: layer.id ?? layerPath,
+        holder: object,
+      });
+      visit(object.objects, objectPath, nested);
+    });
+  };
+  visit(layer.objects, layerPath, [layerName]);
+  return places;
+}
+
+/**
+ * Every place a new object can join a document: each layer, and every group it
+ * holds, at any depth (§8.2.12), in drawing order.
  */
 export function addTargetsOf(document) {
-  const targets = [];
-  (document?.layers ?? []).forEach((layer, index) => {
-    const layerPath = `layers[${index}]`;
-    const layerName = layer.name ?? layer.id ?? layerPath;
-    targets.push({
-      path: layerPath,
-      name: layerName,
-      layerId: layer.id ?? layerPath,
-      holder: layer,
-    });
-    const visit = (objects, path, names) => {
-      (objects ?? []).forEach((object, at) => {
-        // A group's `objects` is required, so a document that leaves it out is not
-        // one the server accepts and is not a place a new object can join.
-        if (object?.type !== "group" || !Array.isArray(object.objects)) {
-          return;
-        }
-        const objectPath = `${path}.objects[${at}]`;
-        const nested = [...names, object.id ?? `objects[${at}]`];
-        targets.push({
-          path: objectPath,
-          name: nested.join(" / "),
-          layerId: layer.id ?? layerPath,
-          holder: object,
-        });
-        visit(object.objects, objectPath, nested);
-      });
-    };
-    visit(layer.objects, layerPath, [layerName]);
-  });
-  return targets;
+  return (document?.layers ?? []).flatMap(placesOf);
 }
 
 function walk(objects, layerId, prefix, entries) {
@@ -474,6 +475,67 @@ export function removeObject(document, path) {
   }
   slot.objects.splice(slot.index, 1);
   return true;
+}
+
+/** Whether `object` is `container` itself or holds it, through one of its groups. */
+function containsObject(container, object) {
+  if (container === object) {
+    return true;
+  }
+  return (container?.objects ?? []).some((child) => containsObject(child, object));
+}
+
+/**
+ * The places the object at `path` can move to: the layer it sits in, and every group
+ * that layer holds, at any depth, in drawing order.
+ *
+ * Left out are the place that holds it now, which would move nothing, and the object
+ * itself when it is a group, with the groups inside it: an object cannot hold
+ * itself. Every other place is in its own layer, so a move keeps its id unique in
+ * that layer (§11 rule 6) without a further check.
+ */
+export function moveTargetsOf(document, path) {
+  const match = /^layers\[(\d+)\](?:\.objects\[(\d+)\])+$/.exec(path ?? "");
+  if (!match) {
+    return [];
+  }
+  const index = Number(match[1]);
+  const layer = document?.layers?.[index];
+  const entry = objectsOf(document).find((candidate) => candidate.path === path);
+  const slot = ownerOf(document, path);
+  if (!layer || !entry || !slot) {
+    return [];
+  }
+  return placesOf(layer, index).filter(
+    (place) => place.holder.objects !== slot.objects && !containsObject(entry.object, place.holder),
+  );
+}
+
+/**
+ * Move the object at `path` into the place `placePath` names, where that path is one
+ * `moveTargetsOf()` gave for the same object.
+ *
+ * The object leaves the layer or group that held it and joins the end of the other
+ * place's array, so it draws over the objects already there (§8.1). A place the
+ * object cannot join moves nothing. Answers the place it joined, so the screen can
+ * say where the object went, or null when the document did not change.
+ */
+export function moveObjectTo(document, path, placePath) {
+  const slot = ownerOf(document, path);
+  if (!slot) {
+    return null;
+  }
+  const place = moveTargetsOf(document, path).find(
+    (candidate) => candidate.path === placePath,
+  );
+  if (!place) {
+    return null;
+  }
+  // The place is read before the object leaves its own array, so a place that sits
+  // after it keeps its index, and the holder itself stays the same object.
+  const [object] = slot.objects.splice(slot.index, 1);
+  place.holder.objects.push(object);
+  return place;
 }
 
 /**

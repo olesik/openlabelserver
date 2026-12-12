@@ -179,6 +179,17 @@ that holds it, keep it in its layer or group, and stop at the two ends, where
 they are disabled. The screen selects the object again where it now sits, says
 what it moved and marks the document unsaved.
 
+Move to puts the selected object into a group, or back out to its layer. RenderSpec
+holds an object in one layer or in one group of that layer (§8.2.12), so the field
+lists the layer the object sits in and every group that layer holds, at any depth.
+The place that holds it now is left out, because it would move nothing, and a group
+is not offered itself or a group it holds. The object keeps its id and stays in its
+layer, so the move cannot repeat an id in that layer (§11 rule 6) and the document
+stays one the server accepts. It joins the end of that place's array, so it draws
+over the objects already there (§8.1). The field goes back to its empty choice at
+once, never showing a place the object has left, and the screen says where it went
+and marks the document unsaved.
+
 The canvas beside the outline draws the shapes the document holds, in the order
 the renderer draws them: a later object covers an earlier one. It reads the same
 document the outline names, so a click on a shape selects the object the outline
@@ -276,7 +287,7 @@ and a `polygon` are offered: their
 as `0,0 10,0 10,5`, and the form refuses text that is not a number pair or a
 `polygon` with fewer than the three points RenderSpec §8.2.6 names. The panel does not edit a property that holds a list (`points`, `assets`, `fonts`): it
 writes one value into one property, so a list is filled by the Add form. A
-`transforms` list has its own editor, which the panel shows under those fields. Apart from Add, Delete and the two order buttons, the screen
+`transforms` list has its own editor, which the panel shows under those fields. Apart from Add, Delete, the two order buttons and Move to, the screen
 does not author a layout from nothing: it opens a stored template, changes the
 objects that template holds, renders it beside the form and stores a copy of it
 under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
@@ -296,7 +307,9 @@ children a later Add puts inside it, at any depth, and an id a group's child alr
 holds, and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
-and no further at either end, the canvas draws: the page or one label, every
+and no further at either end, the move into a group at any depth and back out to
+the layer with the document Validate sends, and the places the field offers and
+leaves out, the canvas draws: the page or one label, every
 object type in its own millimetres, the transforms and the `transforms` list the
 document sets, opacity and visibility, the object a click selects, and one label
 of a stock, the `transforms` list the panel adds: a translate and a scale in the
@@ -324,8 +337,11 @@ a `translate` by 5, 4 mm, a `rotate` of 25° about 10, 10 mm and a `matrix` whos
 translate(-10 -10) matrix(1 0 0 1 -2 0)`, Validate accepted the document, and
 removing the entries one at a time left the list empty and the shape back at
 `translate(10 10)`. The tests
-still mount the screen in jsdom against a mocked `fetch`, and no browser has shown
-the preview, the Delete button or the order buttons against a live backend.
+still mount the screen in jsdom against a mocked `fetch`, and the Move to field was
+used in Chromium against a live backend: the field offered a `text` the layer and
+the group above it, the `text` moved into the group and a barcode moved back out
+to the layer, and Validate accepted the document that carried both. No browser has
+shown the preview, the Delete button or the order buttons against a live backend.
 
 ## Preview
 
