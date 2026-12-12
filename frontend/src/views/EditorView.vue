@@ -832,7 +832,11 @@ function pagePointOf(event, rect) {
 
 /**
  * A pointer event in the millimetres of the object's parent and from its anchor:
- * the space a turn is measured in.
+ * the space a turn and a scale are measured in.
+ *
+ * The parent's matrix starts at its own origin on the page, so the parent's place
+ * comes off the pointer before the anchor does: a group that does not sit at the
+ * page origin would otherwise be measured about the wrong point.
  */
 function pointInParent(event, rect, parent, anchor) {
   const point = pagePointOf(event, rect);
@@ -841,9 +845,11 @@ function pointInParent(event, rect, parent, anchor) {
   if (!det) {
     return null;
   }
+  const x = point.x - toNumber(parent.e);
+  const y = point.y - toNumber(parent.f);
   return {
-    x: (d * point.x - c * point.y) / det - anchor.x,
-    y: (a * point.y - b * point.x) / det - anchor.y,
+    x: (d * x - c * y) / det - anchor.x,
+    y: (a * y - b * x) / det - anchor.y,
   };
 }
 
