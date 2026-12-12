@@ -200,6 +200,10 @@ once tagged releases begin.
 - OpenAPI validation now resolves the external RenderSpec, StockSpec, and CalibrationSpec schema references, so the published contract is validated in CI instead of failing on version detection
 - Corrected the OpenAPI server description, the shared `Conflict` response description, and the `instance`/`output_url` URI formats to permit the relative URIs used by the published examples
 
+### Changed
+
+- The editor's four canvas drags share one start, move and end (`frontend/src/views/EditorView.vue`, `frontend/tests/editor.test.js`): moving an object, resizing it, turning it and scaling it each repeated the same code to read the page's size on screen, find the object under the press, mark the document unsaved at the first change and swallow the click that follows, so a fix to one of them could leave the other three behind. `startGesture()`, `stepGesture()` and `endGesture()` now hold those parts, `travelOf()` reads the pointer's distance in the page's millimetres, and `backThrough()` turns a distance on the page back through a linear map to the object's own axes, which the drag and the resize both did. Each gesture keeps only what is its own: the property it changes, the distance below which a press changes nothing, and the note it leaves. The screen behaves as before, and the sixty editor cases, all 111 frontend cases and the bundle build pass without an edit to the tests
+
 ### Security
 
 - Nothing yet.
