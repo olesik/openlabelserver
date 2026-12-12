@@ -85,16 +85,18 @@
           <form v-if="groups.length" class="editor__add" @submit.prevent="addObject">
             <h3>Add an object</h3>
             <p class="editor__add-hint">
-              The object joins the layer you name with the properties RenderSpec
-              requires of its type. Its id must be one that layer does not hold. A
+              The object joins the layer or group you name with the properties
+              RenderSpec requires of its type. Its id must be one that layer does
+              not hold, a group's children included. A <code>group</code> starts
+              with no child: add one by naming the group here. A
               <code>points</code> list is written as <code>x,y</code> pairs
               separated by spaces, such as <code>0,0 10,0 10,5</code>.
             </p>
             <label class="editor__field">
-              Layer
-              <select v-model="addLayer" name="add_layer">
-                <option v-for="group in groups" :key="group.key" :value="group.key">
-                  {{ group.layer.name }}
+              Layer or group
+              <select v-model="addTarget" name="add_parent">
+                <option v-for="target in addTargets" :key="target.path" :value="target.path">
+                  {{ target.name }}
                 </option>
               </select>
             </label>
@@ -505,6 +507,7 @@ import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.j
 import {
   ADD_TYPES,
   TRANSFORM_TYPES,
+  addTargetsOf,
   addTypesFor,
   describe,
   describeTransform,
@@ -553,7 +556,7 @@ const previewProblem = ref(null);
 const previewJob = ref(null);
 const previewUrl = ref(null);
 const previewName = ref(null);
-const addLayer = ref("");
+const addTarget = ref("");
 const addType = ref(ADD_TYPES[0]);
 const addId = ref("");
 const addX = ref("0");
@@ -599,6 +602,9 @@ const groups = computed(() =>
     };
   }),
 );
+
+/** The layers and groups a new object can join, in drawing order. */
+const addTargets = computed(() => addTargetsOf(edited.value));
 
 const fields = computed(() => (selected.value ? fieldsFor(selected.value.object.type) : []));
 
@@ -709,9 +715,9 @@ async function open(id = templateId.value.trim()) {
     dirty.value = false;
     newId.value = "";
     newName.value = `${edited.value.name ?? id} copy`;
+    // A new object joins the last layer until the writer names another place.
     const layers = edited.value.layers ?? [];
-    const last = layers.length - 1;
-    addLayer.value = last < 0 ? "" : (layers[last].id ?? `layers[${last}]`);
+    addTarget.value = layers.length ? `layers[${layers.length - 1}]` : "";
     addId.value = "";
     // The type on the form may be one this document does not offer: an `image` on a
     // document that registers no asset.
@@ -1367,22 +1373,22 @@ function onFigureClick(shape) {
 }
 
 /**
- * Add an object of the chosen type to the chosen layer.
+ * Add an object of the chosen type to the chosen layer or group.
  *
  * RenderSpec requires a `type`, an id no other object in that layer holds
  * (§8.1, §11 rule 6), and each property the type publishes as required
  * (§8.2). The form asks for all of them, so the object joins the document only
  * with values the schema accepts for them; a value outside a type's range stays
- * the server's to reject, and Validate names it. The new object is selected, so
- * its properties open beside the outline.
+ * the server's to reject, and Validate names it. A `group` also carries
+ * `objects` (§8.2.12), which the form makes empty: the object joins the group
+ * by naming the group as its place, so a group is filled one child at a time.
+ * The new object is selected, so its properties open beside the outline.
  */
 function addObject() {
   const id = addId.value.trim();
-  const layers = edited.value?.layers ?? [];
-  const index = layers.findIndex(
-    (layer, at) => (layer.id ?? `layers[${at}]`) === addLayer.value,
-  );
-  if (index < 0) {
+  const target = addTargets.value.find((entry) => entry.path === addTarget.value);
+  if (!target) {
+    addNote.value = "Choose the layer or group the object joins.";
     return;
   }
   if (!id) {
@@ -1395,7 +1401,7 @@ function addObject() {
   }
   if (
     objectsOf(edited.value).some(
-      (entry) => entry.layerId === addLayer.value && entry.object.id === id,
+      (entry) => entry.layerId === target.layerId && entry.object.id === id,
     )
   ) {
     addNote.value = `This layer already holds an object with the id ${id}.`;
@@ -1439,6 +1445,11 @@ function addObject() {
     }
   }
   const object = { id, type: addType.value };
+  if (addType.value === "group") {
+    // §8.2.12 requires the children of a group; a group the form makes has none
+    // yet, and the schema accepts an empty list.
+    object.objects = [];
+  }
   for (const axis of ["x", "y"]) {
     const raw = axis === "x" ? addX.value : addY.value;
     if (raw !== "" && Number.isFinite(Number(raw))) {
@@ -1446,9 +1457,9 @@ function addObject() {
     }
   }
   Object.assign(object, values);
-  const layer = layers[index];
-  layer.objects = layer.objects ?? [];
-  layer.objects.push(object);
+  const holder = target.holder;
+  holder.objects = holder.objects ?? [];
+  holder.objects.push(object);
   problem.value = null;
   checked.value = null;
   saved.value = null;
@@ -1460,8 +1471,8 @@ function addObject() {
   discardPreview();
   dirty.value = true;
   selected.value = {
-    layerId: addLayer.value,
-    path: `layers[${index}].objects[${layer.objects.length - 1}]`,
+    layerId: target.layerId,
+    path: `${target.path}.objects[${holder.objects.length - 1}]`,
     object,
   };
   resetAddFields();

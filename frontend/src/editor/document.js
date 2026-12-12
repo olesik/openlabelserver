@@ -322,11 +322,12 @@ export function describeTransform(operation) {
 }
 
 /**
- * The types RenderSpec publishes outside a `group`, which the Add form can make.
+ * The types RenderSpec publishes, which the Add form can make.
  *
- * `addTypesFor()` answers the ones the document offers, because an `image` needs an
- * asset the document registers. `group` is not here: it requires `objects`, the
- * children of a group, which this screen does not author (§11 rules 1 and 2).
+ * `addTypesFor()` answers the ones a document offers, because an `image` needs an
+ * asset the document registers. A `group` carries `objects` (§8.2.12), so the form
+ * makes it with no child: `addTargetsOf()` names the group as a place a later
+ * object joins, and that is how its children are written.
  */
 export const ADD_TYPES = [
   "text",
@@ -340,6 +341,7 @@ export const ADD_TYPES = [
   "barcode",
   "qrcode",
   "image",
+  "group",
 ];
 
 /**
@@ -357,6 +359,52 @@ export function addTypesFor(document) {
     return [...ADD_TYPES];
   }
   return ADD_TYPES.filter((type) => type !== "image");
+}
+
+/**
+ * Every place a new object can join a document: each layer, and every group it
+ * holds, at any depth (§8.2.12).
+ *
+ * `path` is the place's path in the document (`layers[1].objects[2]`), so the places
+ * are listed in drawing order and the Add form names a place by its path. `name`
+ * names the place for a reader, from the layer down to the group. `holder` is the
+ * layer or group object the object joins, so the caller pushes into that object's
+ * own `objects` array. `layerId` is the layer the place sits in, which is the scope
+ * an object's id must be unique in (§11 rule 6), so a group's child shares its
+ * layer's ids.
+ */
+export function addTargetsOf(document) {
+  const targets = [];
+  (document?.layers ?? []).forEach((layer, index) => {
+    const layerPath = `layers[${index}]`;
+    const layerName = layer.name ?? layer.id ?? layerPath;
+    targets.push({
+      path: layerPath,
+      name: layerName,
+      layerId: layer.id ?? layerPath,
+      holder: layer,
+    });
+    const visit = (objects, path, names) => {
+      (objects ?? []).forEach((object, at) => {
+        // A group's `objects` is required, so a document that leaves it out is not
+        // one the server accepts and is not a place a new object can join.
+        if (object?.type !== "group" || !Array.isArray(object.objects)) {
+          return;
+        }
+        const objectPath = `${path}.objects[${at}]`;
+        const nested = [...names, object.id ?? `objects[${at}]`];
+        targets.push({
+          path: objectPath,
+          name: nested.join(" / "),
+          layerId: layer.id ?? layerPath,
+          holder: object,
+        });
+        visit(object.objects, objectPath, nested);
+      });
+    };
+    visit(layer.objects, layerPath, [layerName]);
+  });
+  return targets;
 }
 
 function walk(objects, layerId, prefix, entries) {

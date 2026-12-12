@@ -675,9 +675,9 @@ describe("the label editor", () => {
     expect(wrapper.text()).toContain("Unsaved changes.");
   });
 
-  async function addObject(wrapper, type, id, values = {}, layer) {
-    if (layer) {
-      await wrapper.find("select[name='add_layer']").setValue(layer);
+  async function addObject(wrapper, type, id, values = {}, parent) {
+    if (parent) {
+      await wrapper.find("select[name='add_parent']").setValue(parent);
     }
     await wrapper.find("select[name='add_type']").setValue(type);
     await wrapper.find("input[name='add_object_id']").setValue(id);
@@ -731,7 +731,7 @@ describe("the label editor", () => {
     const wrapper = await mounted();
 
     await open(wrapper);
-    await addObject(wrapper, "text", "note", { content: "Hello" }, "background");
+    await addObject(wrapper, "text", "note", { content: "Hello" }, "layers[0]");
     await press(wrapper, "Validate");
 
     const sent = JSON.parse(fetch.mock.calls[1][1].body);
@@ -752,7 +752,7 @@ describe("the label editor", () => {
       .map((option) => option.element.value);
   }
 
-  it("offers only the object types whose required properties the form can fill", async () => {
+  it("offers the object types whose required properties the form can fill", async () => {
     fetches(answer({ body: template() }));
     const wrapper = await mounted();
 
@@ -762,9 +762,119 @@ describe("the label editor", () => {
     expect(types).toContain("barcode");
     expect(types).toContain("polyline");
     expect(types).toContain("polygon");
+    // A group's required `objects` starts empty, and a later object joins it.
+    expect(types).toContain("group");
     // The fixture registers no asset, so an image has no asset to name.
     expect(types).not.toContain("image");
-    expect(types).not.toContain("group");
+  });
+
+  function addParents(wrapper) {
+    return wrapper
+      .find("select[name='add_parent']")
+      .findAll("option")
+      .map((option) => option.element.value);
+  }
+
+  it("adds a group, then an object that joins it", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The layer, then the groups it holds (§8.2.12), so a child can name one.
+    expect(addParents(wrapper)).toEqual([
+      "layers[0]",
+      "layers[1]",
+      "layers[1].objects[1]",
+    ]);
+
+    await addObject(wrapper, "group", "card");
+    expect(wrapper.find(".editor__subject").text()).toContain("card");
+    expect(addParents(wrapper)).toContain("layers[1].objects[2]");
+    // A group draws nothing itself, so the canvas has no shape for it.
+    expect(figure(wrapper, "layers[1].objects[2]")).toBeUndefined();
+
+    await addObject(
+      wrapper,
+      "rect",
+      "stamp",
+      { width: "20", height: "10", x: "4", y: "6" },
+      "layers[1].objects[2]",
+    );
+    expect(wrapper.find(".editor__object--selected").text()).toContain("stamp");
+    const shape = figure(wrapper, "layers[1].objects[2].objects[0]");
+    // The child draws in the group's space, with its own place as its transform.
+    expect(shape.attributes("transform")).toBe("translate(4 6)");
+    expect(shape.find("rect").attributes("width")).toBe("20");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[2]).toEqual({
+      id: "card",
+      type: "group",
+      x: 0,
+      y: 0,
+      objects: [
+        { id: "stamp", type: "rect", x: 4, y: 6, width: 20, height: 10 },
+      ],
+    });
+    expect(sent.layers[1].objects).toHaveLength(3);
+  });
+
+  it("offers a group its parent group holds, at any depth", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addObject(wrapper, "group", "card");
+    await addObject(wrapper, "group", "inner", {}, "layers[1].objects[2]");
+    const names = wrapper
+      .find("select[name='add_parent']")
+      .findAll("option")
+      .map((option) => option.element.textContent.trim());
+    expect(names).toContain("Content / card");
+    expect(names).toContain("Content / card / inner");
+
+    await addObject(
+      wrapper,
+      "rect",
+      "stamp",
+      { width: "4", height: "4" },
+      "layers[1].objects[2].objects[0]",
+    );
+    expect(figure(wrapper, "layers[1].objects[2].objects[0].objects[0]")).toBeDefined();
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[2].objects[0].objects).toEqual([
+      { id: "stamp", type: "rect", x: 0, y: 0, width: 4, height: 4 },
+    ]);
+  });
+
+  it("refuses an id another group's child holds", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addObject(wrapper, "group", "card");
+    // §11 rule 6 keeps an object's id unique in its layer, groups included.
+    await addObject(
+      wrapper,
+      "rect",
+      "codes",
+      { width: "5", height: "5" },
+      "layers[1].objects[2]",
+    );
+
+    expect(wrapper.find(".editor__add-note").text()).toContain(
+      "This layer already holds an object with the id codes.",
+    );
+    expect(wrapper.findAll(".editor__object")).toHaveLength(5);
   });
 
   it("offers an image when the document registers an asset", async () => {
