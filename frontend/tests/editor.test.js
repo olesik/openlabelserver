@@ -156,6 +156,27 @@ async function dragFigure(wrapper, path, from, to) {
   await flushPromises();
 }
 
+/**
+ * Select a shape, then drag the resize handle at its corner, as a browser does:
+ * the handle is drawn only for the selected object.
+ */
+async function resizeFigure(wrapper, path, from, to) {
+  stubPageSize(wrapper);
+  // The handle is drawn only for the selected object, and the click a finished
+  // resize already swallowed selects nothing, so the press is offered twice.
+  await figure(wrapper, path).trigger("click");
+  await flushPromises();
+  if (!figure(wrapper, path).find(".editor__resize").exists()) {
+    await figure(wrapper, path).trigger("click");
+    await flushPromises();
+  }
+  const handle = figure(wrapper, path).find(".editor__resize");
+  await handle.trigger("pointerdown", { clientX: from[0], clientY: from[1], pointerId: 1 });
+  await handle.trigger("pointermove", { clientX: to[0], clientY: to[1], pointerId: 1 });
+  await handle.trigger("pointerup", { clientX: to[0], clientY: to[1], pointerId: 1 });
+  await flushPromises();
+}
+
 function figure(wrapper, path) {
   return wrapper
     .findAll(".editor__figure")
@@ -1218,6 +1239,155 @@ describe("the label editor", () => {
     expect(wrapper.find(".editor__edit-note").exists()).toBe(false);
     expect(wrapper.text()).not.toContain("Unsaved changes.");
     expect(wrapper.find(".editor__subject").text()).toContain("title");
+  });
+
+  it("resizes an object by the distance its handle travels", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The page is 100 × 60 mm on an 800 × 500 pixel element: 0.125 mm a pixel
+    // across and 0.12 mm a pixel down.
+    await resizeFigure(wrapper, "layers[0].objects[0]", [100, 100], [200, 150]);
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Resized frame to width 112.5, height 66 mm.",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+    expect(figure(wrapper, "layers[0].objects[0]").find("rect").attributes()).toMatchObject({
+      width: "112.5",
+      height: "66",
+    });
+
+    // A browser sends a click when the resize ends; it must not wipe the note.
+    await figure(wrapper, "layers[0].objects[0]").trigger("click");
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Resized frame");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[0]).toMatchObject({ width: 112.5, height: 66 });
+  });
+
+  it("resizes a circle and a qrcode by their one size", async () => {
+    const document = renderSpec();
+    document.layers = [
+      {
+        id: "shapes",
+        name: "Shapes",
+        objects: [
+          { id: "ring", type: "circle", x: 50, y: 30, r: 4, stroke_color: "#000000" },
+          { id: "qr", type: "qrcode", x: 20, y: 10, content: "ABC", size: 12 },
+        ],
+      },
+    ];
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // 80 pixels across and 40 down are 10 mm and 4.8 mm; their mean is 7.4.
+    await resizeFigure(wrapper, "layers[0].objects[0]", [100, 100], [180, 140]);
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Resized ring to r 11.4 mm.");
+
+    // 60 pixels across is 7.5 mm, and with no drop its mean is 3.75 mm.
+    await resizeFigure(wrapper, "layers[0].objects[1]", [100, 100], [160, 100]);
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Resized qr to size 15.75 mm.");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[0]).toMatchObject({ r: 11.4 });
+    expect(sent.layers[0].objects[1]).toMatchObject({ size: 15.75 });
+  });
+
+  it("resizes a group's child along the group's own axes", async () => {
+    const document = renderSpec();
+    document.layers = [
+      {
+        id: "content",
+        name: "Content",
+        objects: [
+          {
+            id: "pivot",
+            type: "group",
+            x: 10,
+            y: 10,
+            rotation: 90,
+            objects: [
+              { id: "card", type: "rect", x: 1, y: 2, width: 30, height: 10, fill_color: "#ffffff" },
+            ],
+          },
+        ],
+      },
+    ];
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The group turns 90°, so a pointer that travels 9.6 mm down grows the card
+    // 9.6 mm across in the group's own space and leaves its height as it was.
+    await resizeFigure(wrapper, "layers[0].objects[0].objects[0]", [100, 100], [100, 180]);
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[0].objects[0]).toMatchObject({ width: 39.6, height: 10 });
+  });
+
+  it("stops a resize at the smallest size the schema accepts", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // 900 pixels across and 800 down are more than the frame's own 100 × 60 mm.
+    await resizeFigure(wrapper, "layers[0].objects[0]", [1000, 900], [100, 100]);
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Resized frame to width 0.1, height 0.1 mm.",
+    );
+    expect(figure(wrapper, "layers[0].objects[0]").find("rect").attributes()).toMatchObject({
+      width: "0.1",
+      height: "0.1",
+    });
+  });
+
+  it("offers a resize handle only where the object has a size", async () => {
+    const document = renderSpec();
+    document.layers = [
+      {
+        id: "shapes",
+        name: "Shapes",
+        objects: [
+          { id: "frame", type: "rect", x: 0, y: 0, width: 20, height: 10, fill_color: "#ffffff" },
+          { id: "rule", type: "line", x: 10, y: 40, x2: 30, y2: 45 },
+          { id: "note", type: "text", x: 5, y: 5, content: "OpenLabel", font_size: 12 },
+        ],
+      },
+    ];
+    fetches(answer({ body: template({ document }) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // A rect states its size, so its box has a corner for a handle.
+    await figure(wrapper, "layers[0].objects[0]").trigger("click");
+    expect(wrapper.findAll(".editor__resize")).toHaveLength(1);
+    expect(wrapper.find(".editor__selection").attributes()).toMatchObject({
+      width: "20",
+      height: "10",
+    });
+
+    // A line runs between two points and a text without a width is measured by the
+    // renderer, so the canvas has no size to change for either.
+    await figure(wrapper, "layers[0].objects[1]").trigger("click");
+    expect(wrapper.findAll(".editor__resize")).toHaveLength(0);
+    await figure(wrapper, "layers[0].objects[2]").trigger("click");
+    expect(wrapper.findAll(".editor__resize")).toHaveLength(0);
   });
 
   it("drops the server's answer when a drag moves an object", async () => {

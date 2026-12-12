@@ -208,12 +208,23 @@ preview page, and a press that does not move only selects the object. RenderSpec
 puts no bound on an object's position, so a drag can place one outside the page
 and Validate reports that as the boundary warning it is.
 
+A selected object that states a size draws a box with a handle at its bottom-right
+corner. Drag the handle to resize the object: a `rect`, a `text`, an `image` and a
+`barcode` change their `width` and `height`, an `ellipse` its `rx` and `ry`, and a
+`circle` its `r` and a `qrcode` its `size`, by the mean of the distance across and
+the distance down, so the handle answers the same along either axis. The distance
+is turned back through the object's own rotation and scale and those of the layers
+and groups above it, so a corner inside a turned group stays under the pointer. A
+size stops at 0.1 mm, because the schema requires a size above zero, and the
+resize joins the unsaved document as a drag does. A type whose size is not one
+number the canvas can change — a `line`, a `polyline`, a `polygon`, a `path` — and
+an object whose size the document leaves out draw no handle.
+
 Add offers only the types whose required properties hold one value. An `image`
 needs the id of an asset the document registers, a `group` needs its children,
 and a `polyline` and a `polygon` need `points`, so those wait for the step that
-authors those values. The screen does not resize an object on the canvas, and it
-does not edit a property that holds a list (`points`, `transforms`, `assets`,
-`fonts`). Apart from Add, Delete and the two order buttons, the screen
+authors those values. The screen does not edit a property that holds a list
+(`points`, `transforms`, `assets`, `fonts`). Apart from Add, Delete and the two order buttons, the screen
 does not author a layout from nothing: it opens a stored template, changes the
 objects that template holds, renders it beside the form and stores a copy of it
 under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
@@ -229,13 +240,16 @@ layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
 and no further at either end, the canvas draws: the page or one label, every
 object type in its own millimetres, the transforms, opacity and visibility the
-document sets, the object a click selects, and one label of a stock, and the
+document sets, the object a click selects, and one label of a stock, the
 drag: the distance a pointer travels, a group's own axes, a press that does not
-move, and the answers a move clears. The create
-form has been used in Chromium against a live backend; the tests still mount the
-screen in jsdom against a mocked `fetch`, and no browser has shown the preview,
-the Add form, the Delete button, the order buttons or the canvas against a live
-backend.
+move, and the answers a move clears, and the resize: a rect's two sizes, a
+circle's and a qrcode's one size, a group's own axes, the smallest size it leaves,
+and the types that draw no handle. The create
+form has been used in Chromium against a live backend, and so has the resize
+handle: a `border_rect` of 88 × 27 mm became 117.65 × 42.67 mm in one drag and
+76.14 × 21.12 mm in the next. The tests still mount the screen in jsdom against a
+mocked `fetch`, and no browser has shown the preview, the Add form, the Delete
+button or the order buttons against a live backend.
 
 ## Preview
 
