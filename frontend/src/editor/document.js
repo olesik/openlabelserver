@@ -76,11 +76,28 @@ const TYPE_FIELDS = {
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
+  // §8.2.5 and §8.2.6 hold the shape's `points` as a list of two-number pairs, and
+  // name two for a `polyline` and three for a `polygon`, so the Add form reads that
+  // list from the `x,y` pairs the reader types, each separated by a space.
   polyline: [
+    {
+      name: "points",
+      label: "Points, as x,y pairs separated by spaces",
+      kind: "points",
+      required: true,
+      minItems: 2,
+    },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
   polygon: [
+    {
+      name: "points",
+      label: "Points, as x,y pairs separated by spaces",
+      kind: "points",
+      required: true,
+      minItems: 3,
+    },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
@@ -140,14 +157,21 @@ const TYPE_FIELDS = {
   group: [],
 };
 
+function everyFieldFor(type) {
+  return [...COMMON_FIELDS, ...(TYPE_FIELDS[type] ?? [])];
+}
+
 /**
- * The properties the editor offers for one object type: the §8.1 common ones,
- * then the §8.2 ones that type publishes, each marked `required` when the
- * schema requires it of that type. A type the specification does not publish
+ * The properties the panel offers for one object type: the §8.1 common ones, then
+ * the §8.2 ones that type publishes. A type the specification does not publish
  * keeps only the common properties.
+ *
+ * A property that holds a list (`points`) has no field here: the panel writes one
+ * value into one property, so that list is filled by the Add form, where a new
+ * object is made (§8.2.5, §8.2.6).
  */
 export function fieldsFor(type) {
-  return [...COMMON_FIELDS, ...(TYPE_FIELDS[type] ?? [])];
+  return everyFieldFor(type).filter((field) => field.kind !== "points");
 }
 
 /**
@@ -155,19 +179,57 @@ export function fieldsFor(type) {
  * must fill before an object of that type joins the document.
  */
 export function requiredFieldsFor(type) {
-  return fieldsFor(type).filter((field) => field.required);
+  return everyFieldFor(type).filter((field) => field.required);
+}
+
+/**
+ * The point list a `points` field holds, read from the text the form names: pairs
+ * of numbers separated by spaces, each pair written `x,y` (`"0,0 10,0 10,5"`
+ * becomes `[[0, 0], [10, 0], [10, 5]]`).
+ *
+ * RenderSpec holds `points` as an array of two-number pairs, so text that does not
+ * give a number pair for every point answers null rather than a value the server
+ * would reject.
+ */
+export function pointsOf(text) {
+  if (typeof text !== "string" || text.trim() === "") {
+    return null;
+  }
+  const points = [];
+  for (const pair of text.trim().split(/[\s;]+/)) {
+    const values = pair.split(",");
+    if (values.length !== 2) {
+      return null;
+    }
+    const point = values.map((value) => (value.trim() === "" ? NaN : Number(value)));
+    if (point.some((value) => !Number.isFinite(value))) {
+      return null;
+    }
+    points.push(point);
+  }
+  return points;
 }
 
 /**
  * The types the Add form offers.
  *
- * RenderSpec also publishes `polyline`, `polygon`, `group` and `image`, and
- * each requires a property this screen cannot fill yet: `points` for the two
- * shapes, the children of a group, and the `asset_id` of an asset the document
- * registers. They wait for the step that authors those values, so Add cannot
- * make a document the server must reject (§11 rules 1 and 2).
+ * RenderSpec also publishes `group` and `image`, and each requires a property this
+ * screen cannot fill yet: the children of a group, and the `asset_id` of an asset
+ * the document registers. They wait for the step that authors those values, so Add
+ * cannot make a document the server must reject (§11 rules 1 and 2).
  */
-export const ADD_TYPES = ["text", "rect", "circle", "ellipse", "line", "path", "barcode", "qrcode"];
+export const ADD_TYPES = [
+  "text",
+  "rect",
+  "circle",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "path",
+  "barcode",
+  "qrcode",
+];
 
 function walk(objects, layerId, prefix, entries) {
   objects.forEach((object, index) => {

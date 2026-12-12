@@ -86,7 +86,9 @@
             <h3>Add an object</h3>
             <p class="editor__add-hint">
               The object joins the layer you name with the properties RenderSpec
-              requires of its type. Its id must be one that layer does not hold.
+              requires of its type. Its id must be one that layer does not hold. A
+              <code>points</code> list is written as <code>x,y</code> pairs
+              separated by spaces, such as <code>0,0 10,0 10,5</code>.
             </p>
             <label class="editor__field">
               Layer
@@ -139,6 +141,7 @@
                 :name="`add_${field.name}`"
                 :type="field.kind === 'number' ? 'number' : 'text'"
                 :step="field.kind === 'number' ? 'any' : undefined"
+                :placeholder="field.kind === 'points' ? '0,0 10,0 10,5' : undefined"
                 v-model="addValues[field.name]"
               />
             </label>
@@ -423,6 +426,7 @@ import {
   moveObject,
   objectsOf,
   ownerOf,
+  pointsOf,
   removeObject,
   requiredFieldsFor,
 } from "../editor/document.js";
@@ -956,6 +960,21 @@ function addObject() {
     if (raw === "" || raw === undefined || raw === null) {
       addNote.value = `RenderSpec requires ${field.name} for a ${addType.value} object.`;
       return;
+    }
+    // A list-valued property is read from the `x,y` pairs the form names, and a
+    // shape whose schema names a least number of points is refused below it.
+    if (field.kind === "points") {
+      const points = pointsOf(raw);
+      if (!points) {
+        addNote.value = `Add needs ${field.name} as x,y pairs separated by spaces, such as 0,0 10,0 10,5.`;
+        return;
+      }
+      if (field.minItems && points.length < field.minItems) {
+        addNote.value = `RenderSpec requires ${field.minItems} points for a ${addType.value} object.`;
+        return;
+      }
+      values[field.name] = points;
+      continue;
     }
     if (field.kind === "number") {
       const value = Number(raw);

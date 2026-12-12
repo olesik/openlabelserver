@@ -733,10 +733,79 @@ describe("the label editor", () => {
 
     expect(types).toContain("text");
     expect(types).toContain("barcode");
+    expect(types).toContain("polyline");
+    expect(types).toContain("polygon");
     expect(types).not.toContain("image");
     expect(types).not.toContain("group");
-    expect(types).not.toContain("polyline");
-    expect(types).not.toContain("polygon");
+  });
+
+  it("adds a polyline and a polygon from the points the form names", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addObject(wrapper, "polyline", "zig", { points: "0,0 10,0 10,5" });
+    expect(wrapper.find(".editor__subject").text()).toContain("zig");
+    expect(figure(wrapper, "layers[1].objects[2]").find("polyline").attributes("points")).toBe(
+      "0,0 10,0 10,5",
+    );
+
+    await addObject(wrapper, "polygon", "sign", { points: "0,0 5,0 0,5" });
+    expect(figure(wrapper, "layers[1].objects[3]").find("polygon").attributes("points")).toBe(
+      "0,0 5,0 0,5",
+    );
+    // The panel writes one value into one property, so it offers no field for a
+    // list the Add form filled.
+    expect(wrapper.find("#object-points").exists()).toBe(false);
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[2]).toEqual({
+      id: "zig",
+      type: "polyline",
+      x: 0,
+      y: 0,
+      points: [
+        [0, 0],
+        [10, 0],
+        [10, 5],
+      ],
+    });
+    expect(sent.layers[1].objects[3]).toEqual({
+      id: "sign",
+      type: "polygon",
+      x: 0,
+      y: 0,
+      points: [
+        [0, 0],
+        [5, 0],
+        [0, 5],
+      ],
+    });
+  });
+
+  it("refuses points that are not a pair, or too few of them", async () => {
+    const fetch = fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addObject(wrapper, "polyline", "zig", { points: "0,0 10" });
+    expect(wrapper.find(".editor__add-note").text()).toContain(
+      "Add needs points as x,y pairs separated by spaces",
+    );
+
+    // §8.2.6 names three points for a polygon, so two are not enough.
+    await addObject(wrapper, "polygon", "sign", { points: "0,0 5,5" });
+    expect(wrapper.find(".editor__add-note").text()).toContain(
+      "RenderSpec requires 3 points for a polygon object.",
+    );
+
+    expect(wrapper.findAll(".editor__object")).toHaveLength(4);
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("asks for the properties a type requires and refuses an empty one", async () => {

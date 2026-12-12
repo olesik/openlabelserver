@@ -220,11 +220,15 @@ resize joins the unsaved document as a drag does. A type whose size is not one
 number the canvas can change — a `line`, a `polyline`, a `polygon`, a `path` — and
 an object whose size the document leaves out draw no handle.
 
-Add offers only the types whose required properties hold one value. An `image`
-needs the id of an asset the document registers, a `group` needs its children,
-and a `polyline` and a `polygon` need `points`, so those wait for the step that
-authors those values. The screen does not edit a property that holds a list
-(`points`, `transforms`, `assets`, `fonts`). Apart from Add, Delete and the two order buttons, the screen
+Add offers every object type except two. An `image` needs the id of an asset the
+document registers, and a `group` needs its children, so those wait for the step
+that authors those values. A `polyline` and a `polygon` are offered: their
+`points` list is written into the form as `x,y` pairs separated by spaces, such
+as `0,0 10,0 10,5`, and the form refuses text that is not a number pair or a
+`polygon` with fewer than the three points RenderSpec §8.2.6 names. The panel does
+not edit a property that holds a list (`points`, `transforms`, `assets`,
+`fonts`): it writes one value into one property, so a list is filled by the Add
+form. Apart from Add, Delete and the two order buttons, the screen
 does not author a layout from nothing: it opens a stored template, changes the
 objects that template holds, renders it beside the form and stores a copy of it
 under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
@@ -235,7 +239,8 @@ the reasons shown on a rejection, the preview (the submitted `document`, the pag
 and its file, a fresh job per press, the page dropped on a change, a failed job's
 reason and the stop on unmount), the template the form creates with its reasons,
 the object Add joins (its required properties, the layer it names, the types it
-does not offer and the values it refuses), and the object Delete removes: from a
+does not offer, the values it refuses, and the `points` list it reads for a
+`polyline` and a `polygon`), and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
 and no further at either end, the canvas draws: the page or one label, every
@@ -245,9 +250,11 @@ drag: the distance a pointer travels, a group's own axes, a press that does not
 move, and the answers a move clears, and the resize: a rect's two sizes, a
 circle's and a qrcode's one size, a group's own axes, the smallest size it leaves,
 and the types that draw no handle. The create
-form has been used in Chromium against a live backend, and so has the resize
+form has been used in Chromium against a live backend, and so have the resize
 handle: a `border_rect` of 88 × 27 mm became 117.65 × 42.67 mm in one drag and
-76.14 × 21.12 mm in the next. The tests still mount the screen in jsdom against a
+76.14 × 21.12 mm in the next, and the points form: a `polygon` made from
+`0,0 5,0 0,5` joined the document, the canvas drew it, and Validate accepted the
+document that carried it. The tests still mount the screen in jsdom against a
 mocked `fetch`, and no browser has shown the preview, the Add form, the Delete
 button or the order buttons against a live backend.
 
