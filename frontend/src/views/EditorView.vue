@@ -176,11 +176,16 @@
               :class="{
                 'editor__figure--selected': shape.path === selected?.path,
                 'editor__figure--empty': shape.empty,
+                'editor__figure--dragging': shape.path === drag?.path,
               }"
               :data-path="shape.path"
               :transform="shape.transform || undefined"
               :opacity="shape.opacity === 1 ? undefined : shape.opacity"
-              @click="selectPath(shape.path)"
+              @pointerdown="startDrag(shape, $event)"
+              @pointermove="onDrag"
+              @pointerup="endDrag"
+              @pointercancel="endDrag"
+              @click="onFigureClick(shape)"
             >
               <title>{{ shape.title }}</title>
               <text v-if="shape.element === 'text'" v-bind="shape.attrs">
@@ -432,6 +437,12 @@ const addY = ref("0");
 const addValues = ref({});
 const addNote = ref(null);
 const editNote = ref(null);
+// The drag in progress: the object it moves, where the pointer started, the x and
+// y it started from and the matrix of the layer or group that holds the object.
+const drag = ref(null);
+// A browser sends a click after a drag ends. That click selects the object again
+// and would wipe the note that says where the drag put it, so it is swallowed.
+let swallowClick = false;
 let timer = null;
 let wake = null;
 let run = 0;
@@ -586,6 +597,21 @@ function selectPath(path) {
  * the document before the removal, and the page beside the form rendered the
  * object that is gone, so both go; the change joins the unsaved document.
  */
+/**
+ * Forget every answer on screen and the page beside the form: each describes the
+ * document before an edit, and the edit has just changed it.
+ */
+function forgetAnswers() {
+  problem.value = null;
+  checked.value = null;
+  saved.value = null;
+  created.value = null;
+  requiredNote.value = null;
+  addNote.value = null;
+  editNote.value = null;
+  discardPreview();
+}
+
 function deleteObject() {
   if (!selected.value) {
     return;
@@ -595,13 +621,7 @@ function deleteObject() {
     return;
   }
   selected.value = null;
-  problem.value = null;
-  checked.value = null;
-  saved.value = null;
-  created.value = null;
-  requiredNote.value = null;
-  addNote.value = null;
-  discardPreview();
+  forgetAnswers();
   dirty.value = true;
   editNote.value = `Removed ${id} from the document. Save stores the change.`;
 }
@@ -626,18 +646,124 @@ function move(step) {
   if (!moveObject(edited.value, selected.value.path, step)) {
     return;
   }
-  problem.value = null;
-  checked.value = null;
-  saved.value = null;
-  created.value = null;
-  requiredNote.value = null;
-  addNote.value = null;
-  discardPreview();
+  forgetAnswers();
   selected.value = entries.value.find((entry) => entry.object === object) ?? null;
   dirty.value = true;
   const place = depth > 1 ? "its group" : "the layer";
   const way = step < 0 ? "one place back in" : "one place forward in";
   editNote.value = `Moved ${object.id} ${way} ${place}. Save stores the change.`;
+}
+
+function toNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function roundMm(value) {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Start dragging the shape the pointer pressed.
+ *
+ * The screen reads the page's size on screen once, so a later pointer move can
+ * turn a distance in pixels into millimetres. The move starts when the pointer
+ * has left the spot it pressed, so a click still only selects.
+ */
+function startDrag(shape, event) {
+  if (busy.value || !shape.parent) {
+    return;
+  }
+  swallowClick = false;
+  selectPath(shape.path);
+  const entry = entries.value.find((candidate) => candidate.path === shape.path);
+  const svg = event.currentTarget.closest?.("svg");
+  const rect = svg?.getBoundingClientRect?.();
+  if (!entry || !rect?.width || !rect?.height) {
+    return;
+  }
+  drag.value = {
+    path: shape.path,
+    pointer: event.pointerId,
+    screenX: event.clientX,
+    screenY: event.clientY,
+    x: toNumber(entry.object.x),
+    y: toNumber(entry.object.y),
+    rect,
+    parent: shape.parent,
+    moved: false,
+  };
+  try {
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  } catch {
+    // A pointer the browser does not track leaves the move to the element itself.
+  }
+  event.preventDefault?.();
+}
+
+/**
+ * Move the dragged object by the distance the pointer travelled, measured in the
+ * millimetres of the layer or group that holds it.
+ *
+ * RenderSpec maps an object's own millimetres to the page through the transforms of
+ * its ancestors (§9), so a drag inside a turned or scaled group divides the
+ * distance by that matrix and keeps the object under the pointer. `x` and `y` are
+ * the object's own offsets, so this edit changes no other property.
+ */
+function onDrag(event) {
+  const state = drag.value;
+  if (!state) {
+    return;
+  }
+  const entry = entries.value.find((candidate) => candidate.path === state.path);
+  if (!entry) {
+    drag.value = null;
+    return;
+  }
+  const ratioX = canvasPage.value.width / state.rect.width;
+  const ratioY = canvasPage.value.height / state.rect.height;
+  const dx = (event.clientX - state.screenX) * ratioX;
+  const dy = (event.clientY - state.screenY) * ratioY;
+  if (!state.moved && Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) {
+    return;
+  }
+  const { a, b, c, d } = state.parent;
+  const det = a * d - b * c;
+  if (!det) {
+    return;
+  }
+  entry.object.x = roundMm(state.x + (d * dx - c * dy) / det);
+  entry.object.y = roundMm(state.y + (a * dy - b * dx) / det);
+  if (!state.moved) {
+    state.moved = true;
+    forgetAnswers();
+    dirty.value = true;
+  }
+}
+
+/** Finish a drag, and say where the object now sits when it moved. */
+function endDrag() {
+  const state = drag.value;
+  drag.value = null;
+  if (!state?.moved) {
+    return;
+  }
+  swallowClick = true;
+  const entry = entries.value.find((candidate) => candidate.path === state.path);
+  if (entry) {
+    editNote.value = `Moved ${entry.object.id} to x ${entry.object.x}, y ${entry.object.y} mm. Save stores the change.`;
+  }
+}
+
+/**
+ * Select the shape a press names, unless the press was the end of a drag: that
+ * click only repeats the selection the drag made and would drop its note.
+ */
+function onFigureClick(shape) {
+  if (swallowClick) {
+    swallowClick = false;
+    return;
+  }
+  selectPath(shape.path);
 }
 
 /**
@@ -1077,7 +1203,11 @@ onBeforeUnmount(discardPreview);
 }
 
 .editor__figure {
-  cursor: pointer;
+  cursor: grab;
+}
+
+.editor__figure--dragging {
+  cursor: grabbing;
 }
 
 .editor__figure--selected {

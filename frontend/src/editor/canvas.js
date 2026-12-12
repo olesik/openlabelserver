@@ -240,7 +240,35 @@ function shapeOf(object) {
   }
 }
 
-function walk(objects, prefix, parentTransform, parentOpacity, shapes) {
+/** The linear part of §9's `T(x, y) × R(θ) × S(sx, sy)`, without the translation. */
+const IDENTITY = { a: 1, b: 0, c: 0, d: 1 };
+
+/**
+ * The matrix an object's own millimetres take to its parent's, composed into the
+ * matrix the parent already had: `parent × R(θ) × S(sx, sy)`.
+ *
+ * The translation stays out, so the drag can turn a distance on the page into a
+ * distance in the layer or group that holds the object.
+ */
+function linearOf(object, parent) {
+  const angle = (number(object.rotation) * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const scaleX = number(object.scale_x, 1);
+  const scaleY = number(object.scale_y, 1);
+  const a = cos * scaleX;
+  const b = sin * scaleX;
+  const c = -sin * scaleY;
+  const d = cos * scaleY;
+  return {
+    a: parent.a * a + parent.c * b,
+    b: parent.b * a + parent.d * b,
+    c: parent.a * c + parent.c * d,
+    d: parent.b * c + parent.d * d,
+  };
+}
+
+function walk(objects, prefix, parentTransform, parentLinear, parentOpacity, shapes) {
   (objects ?? []).forEach((object, index) => {
     const path = `${prefix}.objects[${index}]`;
     if (object.visible === false) {
@@ -256,12 +284,13 @@ function walk(objects, prefix, parentTransform, parentOpacity, shapes) {
         type: object.type,
         transform,
         opacity,
+        parent: parentLinear,
         title: `${object.id} (${object.type})`,
         ...shape,
       });
     }
     if (Array.isArray(object.objects)) {
-      walk(object.objects, path, transform, opacity, shapes);
+      walk(object.objects, path, transform, linearOf(object, parentLinear), opacity, shapes);
     }
   });
 }
@@ -273,7 +302,8 @@ function walk(objects, prefix, parentTransform, parentOpacity, shapes) {
  * The order is the order the renderer draws in: layers first to last, then the
  * objects of a layer in the order the array holds them, with a group's children
  * after the group. Each shape names the object's path, so a click on the canvas
- * selects the object the outline shows at that path.
+ * selects the object the outline shows at that path, and carries the matrix of
+ * the layer or group that holds it, so a drag moves it in that space.
  */
 export function canvasShapesOf(document) {
   const shapes = [];
@@ -285,6 +315,7 @@ export function canvasShapesOf(document) {
       layer.objects,
       `layers[${index}]`,
       "",
+      IDENTITY,
       number(layer.opacity, 1),
       shapes,
     );

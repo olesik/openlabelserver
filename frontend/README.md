@@ -198,12 +198,22 @@ background colour and gets no caption, and a `text` run keeps its size, weight,
 style and colour but stands in the browser's face for the font the renderer
 embeds, so its width can differ from the printed run.
 
+Drag a shape on the canvas to move its object. The screen turns the distance the
+pointer travels into the millimetres of the layer or group that holds the object,
+and adds it to that object's `x` and `y`, rounded to two places. The object
+follows the pointer inside a turned or scaled group too, because RenderSpec maps
+its own millimetres to the page through the transforms of its ancestors (§9). The
+move joins the unsaved document, clears every answer on screen and drops the
+preview page, and a press that does not move only selects the object. RenderSpec
+puts no bound on an object's position, so a drag can place one outside the page
+and Validate reports that as the boundary warning it is.
+
 Add offers only the types whose required properties hold one value. An `image`
 needs the id of an asset the document registers, a `group` needs its children,
 and a `polyline` and a `polygon` need `points`, so those wait for the step that
-authors those values. The screen does not move or resize an object on a canvas,
-and it does not edit a property that holds a list (`points`, `transforms`,
-`assets`, `fonts`). Apart from Add, Delete and the two order buttons, the screen
+authors those values. The screen does not resize an object on the canvas, and it
+does not edit a property that holds a list (`points`, `transforms`, `assets`,
+`fonts`). Apart from Add, Delete and the two order buttons, the screen
 does not author a layout from nothing: it opens a stored template, changes the
 objects that template holds, renders it beside the form and stores a copy of it
 under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
@@ -217,9 +227,11 @@ the object Add joins (its required properties, the layer it names, the types it
 does not offer and the values it refuses), and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
-and no further at either end, and the canvas draws: the page or one label, every
+and no further at either end, the canvas draws: the page or one label, every
 object type in its own millimetres, the transforms, opacity and visibility the
-document sets, the object a click selects, and one label of a stock. The create
+document sets, the object a click selects, and one label of a stock, and the
+drag: the distance a pointer travels, a group's own axes, a press that does not
+move, and the answers a move clears. The create
 form has been used in Chromium against a live backend; the tests still mount the
 screen in jsdom against a mocked `fetch`, and no browser has shown the preview,
 the Add form, the Delete button, the order buttons or the canvas against a live
