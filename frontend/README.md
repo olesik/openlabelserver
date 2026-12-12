@@ -188,9 +188,8 @@ draws in its own millimetres under the transforms the document gives it: `x` and
 `scale_x` and `scale_y` scale it there, and the object's `transforms` list (§9.1)
 is applied after the scale in the order the list gives: a `translate`, a `scale`,
 a `rotate` about a point and a `matrix` draw as the renderer composes them, so a
-group's children draw inside the group. The editor draws that list but does not
-author it, because the properties panel writes one value into one property; a
-document that states one is drawn as it stands. The plane is the page, or one
+group's children draw inside the group. The panel edits that list under the
+properties, so an entry the reader adds is drawn at once (see below). The plane is the page, or one
 label of the stock, and the canvas says so
 when the stock repeats the label across the sheet. The canvas is a guide, not
 the page Preview renders: it has no fonts, no barcode bars and no asset pixels,
@@ -243,6 +242,23 @@ drag and a resize do, and a press that does not move changes nothing. An object 
 canvas reads no box for — a `line`, a `polyline`, a `polygon`, a `path`, a `group`,
 and a `text` whose document leaves its `width` out — draws no handle at all.
 
+Under the properties, the panel lists the selected object's `transforms` and adds
+to it. RenderSpec §9.1 holds that list as an array of operations, so it is not
+one field: the list shows each entry it holds in the order the list gives, with a
+button that removes that entry, and a form adds one. The form names the operation
+— a `translate` by `x` and `y` millimetres, a `scale` by `sx` and `sy`, a `rotate`
+by an `angle` in degrees clockwise about an optional `cx` and `cy` centre, or a
+`matrix` of six numbers — and offers the numbers that operation publishes. A new
+entry joins the end of the list, because §9.1 composes the list in the order it
+holds and the object's own rotation and scale come before it, so each later entry
+works on what the earlier ones left. The form refuses an entry whose required
+number is empty or is not a number, so the list cannot make a document the server
+must reject; a `matrix` starts at the identity, which changes nothing, so the
+writer types only the numbers that place the object. An object whose last entry is
+removed holds no list at all, as any other cleared optional property is removed.
+The canvas draws the list as it stands, so a turn, a scale or a move the entry
+makes can be seen without a render job.
+
 Add offers every object type except a `group`, which needs its children, so that
 type waits for the step that authors them. An `image` is offered when the document
 registers an asset: RenderSpec requires its `asset_id` to be the id of an asset the
@@ -251,10 +267,9 @@ field and a document that registers none offers no `image` at all. A `polyline`
 and a `polygon` are offered: their
 `points` list is written into the form as `x,y` pairs separated by spaces, such
 as `0,0 10,0 10,5`, and the form refuses text that is not a number pair or a
-`polygon` with fewer than the three points RenderSpec §8.2.6 names. The panel does
-not edit a property that holds a list (`points`, `transforms`, `assets`,
-`fonts`): it writes one value into one property, so a list is filled by the Add
-form. Apart from Add, Delete and the two order buttons, the screen
+`polygon` with fewer than the three points RenderSpec §8.2.6 names. The panel does not edit a property that holds a list (`points`, `assets`, `fonts`): it
+writes one value into one property, so a list is filled by the Add form. A
+`transforms` list has its own editor, which the panel shows under those fields. Apart from Add, Delete and the two order buttons, the screen
 does not author a layout from nothing: it opens a stored template, changes the
 objects that template holds, renders it beside the form and stores a copy of it
 under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
@@ -275,7 +290,9 @@ move: one place back and one place forward in a layer, among a group's children,
 and no further at either end, the canvas draws: the page or one label, every
 object type in its own millimetres, the transforms and the `transforms` list the
 document sets, opacity and visibility, the object a click selects, and one label
-of a stock, the
+of a stock, the `transforms` list the panel adds: a translate and a scale in the
+order §9.1 reads them, a rotate about a named centre and a matrix, the entry the
+form refuses, and the removal that leaves no list, the
 drag: the distance a pointer travels, a group's own axes, a press that does not
 move, and the answers a move clears, and the resize: a rect's two sizes, a
 circle's and a qrcode's one size, a group's own axes, an object's own `transforms`
@@ -292,7 +309,12 @@ square handle scaled it to 1.67 across and 1.11 down, and on a card inside a gro
 turned 30° and scaled 1.6 × 1.2 the round handle turned it to −19.43° and stayed
 on the pointer's ray about its anchor, and the square handle scaled it to 1.85
 across and 1.41 down and landed 0.7 pixels from the pointer, and Validate accepted
-the document. The tests
+the document, and the transforms form: on a `card` rect of 30 × 18 mm at 10, 10 mm
+a `translate` by 5, 4 mm, a `rotate` of 25° about 10, 10 mm and a `matrix` whose
+`e` was −2 drew `translate(10 10) translate(5 4) translate(10 10) rotate(25)
+translate(-10 -10) matrix(1 0 0 1 -2 0)`, Validate accepted the document, and
+removing the entries one at a time left the list empty and the shape back at
+`translate(10 10)`. The tests
 still mount the screen in jsdom against a mocked `fetch`, and no browser has shown
 the preview, the Delete button or the order buttons against a live backend.
 
