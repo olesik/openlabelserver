@@ -165,24 +165,29 @@ async function dragFigure(wrapper, path, from, to) {
 }
 
 /**
- * Select a shape, then drag the resize handle at its corner, as a browser does:
- * the handle is drawn only for the selected object.
+ * Select a shape, then drag one of the handles it draws, as a browser does: the
+ * handles are drawn only for the selected object.
  */
-async function resizeFigure(wrapper, path, from, to) {
+async function handleFigure(wrapper, path, handle, from, to) {
   stubPageSize(wrapper);
-  // The handle is drawn only for the selected object, and the click a finished
-  // resize already swallowed selects nothing, so the press is offered twice.
+  // The handles are drawn only for the selected object, and the click a finished
+  // handle drag already swallowed selects nothing, so the press is offered twice.
   await figure(wrapper, path).trigger("click");
   await flushPromises();
-  if (!figure(wrapper, path).find(".editor__resize").exists()) {
+  if (!figure(wrapper, path).find(handle).exists()) {
     await figure(wrapper, path).trigger("click");
     await flushPromises();
   }
-  const handle = figure(wrapper, path).find(".editor__resize");
-  await handle.trigger("pointerdown", { clientX: from[0], clientY: from[1], pointerId: 1 });
-  await handle.trigger("pointermove", { clientX: to[0], clientY: to[1], pointerId: 1 });
-  await handle.trigger("pointerup", { clientX: to[0], clientY: to[1], pointerId: 1 });
+  const element = figure(wrapper, path).find(handle);
+  await element.trigger("pointerdown", { clientX: from[0], clientY: from[1], pointerId: 1 });
+  await element.trigger("pointermove", { clientX: to[0], clientY: to[1], pointerId: 1 });
+  await element.trigger("pointerup", { clientX: to[0], clientY: to[1], pointerId: 1 });
   await flushPromises();
+}
+
+/** Drag the resize handle at the bottom-right corner of a shape's box. */
+async function resizeFigure(wrapper, path, from, to) {
+  return handleFigure(wrapper, path, ".editor__resize", from, to);
 }
 
 function figure(wrapper, path) {
@@ -1492,7 +1497,7 @@ describe("the label editor", () => {
     });
   });
 
-  it("offers a resize handle only where the object has a size", async () => {
+  it("offers a handle only where the object has a box", async () => {
     const document = renderSpec();
     document.layers = [
       {
@@ -1509,20 +1514,94 @@ describe("the label editor", () => {
     const wrapper = await mounted();
 
     await open(wrapper);
-    // A rect states its size, so its box has a corner for a handle.
+    // A rect states its size, so its box has a corner and an edge for a handle.
     await figure(wrapper, "layers[0].objects[0]").trigger("click");
     expect(wrapper.findAll(".editor__resize")).toHaveLength(1);
+    expect(wrapper.findAll(".editor__scale")).toHaveLength(1);
+    expect(wrapper.findAll(".editor__turn")).toHaveLength(1);
     expect(wrapper.find(".editor__selection").attributes()).toMatchObject({
       width: "20",
       height: "10",
     });
 
     // A line runs between two points and a text without a width is measured by the
-    // renderer, so the canvas has no size to change for either.
+    // renderer, so the canvas has no box to sit a handle on for either.
     await figure(wrapper, "layers[0].objects[1]").trigger("click");
     expect(wrapper.findAll(".editor__resize")).toHaveLength(0);
+    expect(wrapper.findAll(".editor__scale")).toHaveLength(0);
+    expect(wrapper.findAll(".editor__turn")).toHaveLength(0);
     await figure(wrapper, "layers[0].objects[2]").trigger("click");
     expect(wrapper.findAll(".editor__resize")).toHaveLength(0);
+    expect(wrapper.findAll(".editor__turn")).toHaveLength(0);
+  });
+
+  it("turns an object by the angle its handle travels", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The frame fills the page from 0,0, so the round handle sits at the middle of
+    // its top edge. The pointer leaves that point for (288, 300) pixels, which is
+    // (36, 36) mm from the anchor: 45° clockwise (§9).
+    await handleFigure(wrapper, "layers[0].objects[0]", ".editor__turn", [400, 0], [288, 300]);
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Turned frame to 45 degrees.",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+    expect(figure(wrapper, "layers[0].objects[0]").attributes("transform")).toBe(
+      "rotate(45)",
+    );
+
+    // A browser sends a click when the turn ends; it must not wipe the note.
+    await figure(wrapper, "layers[0].objects[0]").trigger("click");
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Turned frame");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[0]).toMatchObject({ rotation: 45 });
+  });
+
+  it("scales an object by the ratio its handle travels", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The pointer starts at (50, 30) mm from the frame's anchor and leaves for
+    // (75, 36) mm: one and a half times as far across, and one and a fifth as far
+    // down.
+    await handleFigure(wrapper, "layers[0].objects[0]", ".editor__scale", [400, 250], [600, 300]);
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Scaled frame to scale_x 1.5, scale_y 1.2.",
+    );
+    expect(figure(wrapper, "layers[0].objects[0]").attributes("transform")).toBe(
+      "scale(1.5 1.2)",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[0]).toMatchObject({ scale_x: 1.5, scale_y: 1.2 });
+  });
+
+  it("stops a scale at the smallest factor", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The pointer ends on the frame's own anchor, so each distance is zero and the
+    // ratio would be none at all.
+    await handleFigure(wrapper, "layers[0].objects[0]", ".editor__scale", [400, 250], [0, 0]);
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Scaled frame to scale_x 0.01, scale_y 0.01.",
+    );
   });
 
   it("drops the server's answer when a drag moves an object", async () => {

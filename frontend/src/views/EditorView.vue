@@ -166,8 +166,11 @@
           <p class="editor__canvas-hint">
             The shapes the document draws, in drawing order: a later object covers
             an earlier one. Click a shape to select its object, and drag it to move
-            it. A selected object with a size has a handle at its corner: drag the
-            handle to change that size. The canvas is a guide, with no fonts, no
+            it. A selected object with a size draws its box and three handles: the
+            square at the corner changes its size, the square set back from that
+            corner scales the object, and the round handle just inside the top edge
+            turns it.
+            The canvas is a guide, with no fonts, no
             barcode bars and no asset pixels; Preview shows the page the renderer
             makes.
           </p>
@@ -213,9 +216,9 @@
               <polygon v-else-if="shape.element === 'polygon'" v-bind="shape.attrs" />
               <path v-else-if="shape.element === 'path'" v-bind="shape.attrs" />
               <rect v-else v-bind="shape.attrs" />
-              <template
-                v-if="shape.path === selected?.path && shape.box && resizeFieldsOf(shape.type)"
-              >
+              <!-- The handles sit on the object's own box, so they are drawn only
+                   for an object whose document states a size. -->
+              <template v-if="shape.path === selected?.path && shape.box">
                 <rect
                   class="editor__selection"
                   :x="shape.box.x"
@@ -225,6 +228,7 @@
                   vector-effect="non-scaling-stroke"
                 />
                 <rect
+                  v-if="resizeFieldsOf(shape.type)"
                   class="editor__resize"
                   v-bind="handleOf(shape)"
                   vector-effect="non-scaling-stroke"
@@ -232,6 +236,24 @@
                   @pointermove="onResize"
                   @pointerup="endResize"
                   @pointercancel="endResize"
+                />
+                <rect
+                  class="editor__scale"
+                  v-bind="scaleHandleOf(shape)"
+                  vector-effect="non-scaling-stroke"
+                  @pointerdown="startScale(shape, $event)"
+                  @pointermove="onScale"
+                  @pointerup="endScale"
+                  @pointercancel="endScale"
+                />
+                <circle
+                  class="editor__turn"
+                  v-bind="turnHandleOf(shape)"
+                  vector-effect="non-scaling-stroke"
+                  @pointerdown="startTurn(shape, $event)"
+                  @pointermove="onTurn"
+                  @pointerup="endTurn"
+                  @pointercancel="endTurn"
                 />
               </template>
             </g>
@@ -452,6 +474,10 @@ const POLL_LIMIT = 120;
 // the canvas resizes, so a resize stops here rather than at zero.
 const MIN_SIZE = 0.1;
 
+// RenderSpec publishes no bound on `scale_x` and `scale_y`, but a scale of zero
+// collapses an object to nothing, so a scale on the canvas stops here.
+const MIN_SCALE = 0.01;
+
 const route = useRoute();
 const templateId = ref("");
 const edited = ref(null);
@@ -484,6 +510,10 @@ const editNote = ref(null);
 // y it started from and the matrix of the layer or group that holds the object.
 const drag = ref(null);
 const resize = ref(null);
+// The turn and the scale in progress: the object they change, the pointer that
+// started it and the angle or scales it started from.
+const turn = ref(null);
+const scaling = ref(null);
 // A browser sends a click after a drag ends. That click selects the object again
 // and would wipe the note that says where the drag put it, so it is swallowed.
 let swallowClick = false;
@@ -722,22 +752,115 @@ function toNumber(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-function roundMm(value) {
+/** Two decimal places: a length in millimetres, an angle or a scale. */
+function round2(value) {
   return Math.round(value * 100) / 100;
 }
 
 /**
- * The side of the resize handle, in the object's own millimetres and at the
- * bottom-right corner of its box, so the handle stays inside a small object.
+ * The side of a handle, in the object's own millimetres, so a handle stays inside a
+ * small object as well as a large one.
  */
+function handleSideOf(shape) {
+  return Math.max(0.3, Math.min(2, Math.min(shape.box.width, shape.box.height) / 4));
+}
+
+/** The resize handle: a square at the bottom-right corner of the box. */
 function handleOf(shape) {
-  const side = Math.max(0.3, Math.min(2, Math.min(shape.box.width, shape.box.height) / 4));
+  const side = handleSideOf(shape);
   return {
     x: shape.box.x + shape.box.width - side / 2,
     y: shape.box.y + shape.box.height - side / 2,
     width: side,
     height: side,
   };
+}
+
+/**
+ * The scale handle: a square inside the bottom-right corner, set back along the
+ * box's diagonal, so it never covers the resize handle at that corner.
+ */
+function scaleHandleOf(shape) {
+  const side = handleSideOf(shape);
+  const set = side * 1.5 + side / 2;
+  return {
+    x: shape.box.x + shape.box.width - set,
+    y: shape.box.y + shape.box.height - set,
+    width: side,
+    height: side,
+  };
+}
+
+/**
+ * The turn handle: a circle just inside the middle of the box's top edge, so it
+ * stays on the page and inside the box it belongs to.
+ */
+function turnHandleOf(shape) {
+  const side = handleSideOf(shape);
+  const radius = side / 2;
+  return {
+    cx: shape.box.x + shape.box.width / 2,
+    cy: shape.box.y + radius + side * 0.75,
+    r: radius,
+  };
+}
+
+/** §8.1: the scale an object states, which the document leaves out when it is one. */
+function scaleOf(object, name) {
+  return typeof object[name] === "number" && Number.isFinite(object[name]) ? object[name] : 1;
+}
+
+/** An angle difference folded into (−180, 180], so a turn takes the short way. */
+function wrapDegrees(value) {
+  let angle = value % 360;
+  if (angle > 180) {
+    angle -= 360;
+  }
+  if (angle <= -180) {
+    angle += 360;
+  }
+  return angle;
+}
+
+/** The page point a pointer event names, in millimetres. */
+function pagePointOf(event, rect) {
+  return {
+    x: (event.clientX - rect.left) * (canvasPage.value.width / rect.width),
+    y: (event.clientY - rect.top) * (canvasPage.value.height / rect.height),
+  };
+}
+
+/**
+ * A pointer event in the millimetres of the object's parent and from its anchor:
+ * the space a turn is measured in.
+ */
+function pointInParent(event, rect, parent, anchor) {
+  const point = pagePointOf(event, rect);
+  const { a, b, c, d } = parent;
+  const det = a * d - b * c;
+  if (!det) {
+    return null;
+  }
+  return {
+    x: (d * point.x - c * point.y) / det - anchor.x,
+    y: (a * point.y - b * point.x) / det - anchor.y,
+  };
+}
+
+/**
+ * A pointer event in the frame the object's own `scale_x` and `scale_y` stretch, and
+ * from its anchor: the space a scale is measured in. RenderSpec turns an object about
+ * its anchor (§9), so the parent point is turned back through that rotation.
+ */
+function pointInOwnAxes(event, rect, parent, anchor, rotation) {
+  const point = pointInParent(event, rect, parent, anchor);
+  if (!point) {
+    return null;
+  }
+  const angle = (toNumber(rotation) * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return { x: cos * point.x + sin * point.y, y: cos * point.y - sin * point.x };
 }
 
 /**
@@ -809,8 +932,8 @@ function onDrag(event) {
   if (!det) {
     return;
   }
-  entry.object.x = roundMm(state.x + (d * dx - c * dy) / det);
-  entry.object.y = roundMm(state.y + (a * dy - b * dx) / det);
+      entry.object.x = round2(state.x + (d * dx - c * dy) / det);
+    entry.object.y = round2(state.y + (a * dy - b * dx) / det);
   if (!state.moved) {
     state.moved = true;
     forgetAnswers();
@@ -910,10 +1033,10 @@ function onResize(event) {
   const ownY = (a * dy - b * dx) / det;
   const [first, second] = state.fields;
   if (second) {
-    entry.object[first] = roundMm(Math.max(MIN_SIZE, state.sizes[0] + ownX));
-    entry.object[second] = roundMm(Math.max(MIN_SIZE, state.sizes[1] + ownY));
+    entry.object[first] = round2(Math.max(MIN_SIZE, state.sizes[0] + ownX));
+    entry.object[second] = round2(Math.max(MIN_SIZE, state.sizes[1] + ownY));
   } else {
-    entry.object[first] = roundMm(Math.max(MIN_SIZE, state.sizes[0] + (ownX + ownY) / 2));
+    entry.object[first] = round2(Math.max(MIN_SIZE, state.sizes[0] + (ownX + ownY) / 2));
   }
   if (!state.moved) {
     state.moved = true;
@@ -935,6 +1058,202 @@ function endResize() {
   if (entry) {
     const sizes = state.fields.map((name) => `${name} ${entry.object[name]}`).join(", ");
     editNote.value = `Resized ${entry.object.id} to ${sizes} mm. Save stores the change.`;
+  }
+}
+
+/**
+ * Start turning the selected object from the round handle on its box.
+ *
+ * RenderSpec turns an object clockwise about its own anchor (§9), so the screen
+ * reads the angle the pointer takes about that anchor, in the space of the layer or
+ * group that holds the object, and adds the short way round to the rotation the
+ * object already has. The press is stopped before the figure's drag reads it.
+ */
+function startTurn(shape, event) {
+  if (busy.value || !shape.box || !shape.parent) {
+    return;
+  }
+  event.stopPropagation?.();
+  event.preventDefault?.();
+  swallowClick = false;
+  selectPath(shape.path);
+  const entry = entries.value.find((candidate) => candidate.path === shape.path);
+  const svg = event.currentTarget.closest?.("svg");
+  const rect = svg?.getBoundingClientRect?.();
+  if (!entry || !rect?.width || !rect?.height) {
+    return;
+  }
+  const anchor = { x: toNumber(entry.object.x), y: toNumber(entry.object.y) };
+  const point = pointInParent(event, rect, shape.parent, anchor);
+  if (!point || (Math.abs(point.x) < 1e-6 && Math.abs(point.y) < 1e-6)) {
+    return;
+  }
+  turn.value = {
+    path: shape.path,
+    pointer: event.pointerId,
+    screenX: event.clientX,
+    screenY: event.clientY,
+    rect,
+    parent: shape.parent,
+    anchor,
+    rotation: toNumber(entry.object.rotation),
+    angle: (Math.atan2(point.y, point.x) * 180) / Math.PI,
+    turned: 0,
+    moved: false,
+  };
+  try {
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  } catch {
+    // A pointer the browser does not track leaves the turn to the element itself.
+  }
+}
+
+/**
+ * Turn the object by the angle the pointer travels about its anchor, in degrees and
+ * rounded to two places. A pointer that does not move leaves the rotation as it is.
+ */
+function onTurn(event) {
+  const state = turn.value;
+  if (!state) {
+    return;
+  }
+  const entry = entries.value.find((candidate) => candidate.path === state.path);
+  if (!entry) {
+    turn.value = null;
+    return;
+  }
+  const point = pointInParent(event, state.rect, state.parent, state.anchor);
+  if (!point || (Math.abs(point.x) < 1e-6 && Math.abs(point.y) < 1e-6)) {
+    return;
+  }
+  const angle = (Math.atan2(point.y, point.x) * 180) / Math.PI;
+  state.turned += wrapDegrees(angle - state.angle);
+  state.angle = angle;
+  if (!state.moved && Math.abs(state.turned) < 0.05) {
+    return;
+  }
+  entry.object.rotation = round2(state.rotation + state.turned);
+  if (!state.moved) {
+    state.moved = true;
+    forgetAnswers();
+    dirty.value = true;
+  }
+}
+
+/** Finish a turn, and say what angle the object now has when it changed. */
+function endTurn() {
+  const state = turn.value;
+  turn.value = null;
+  if (!state?.moved) {
+    return;
+  }
+  // The click a browser sends after the turn would drop the note; it is swallowed.
+  swallowClick = true;
+  const entry = entries.value.find((candidate) => candidate.path === state.path);
+  if (entry) {
+    editNote.value = `Turned ${entry.object.id} to ${entry.object.rotation} degrees. Save stores the change.`;
+  }
+}
+
+/**
+ * Start scaling the selected object from the square set back from its corner.
+ *
+ * The distance from the anchor is read in the frame the object's own rotation
+ * leaves, and divided by the distance the press started at: the press changes
+ * nothing, and dragging away from the anchor grows the object along each axis. A
+ * scale stays at or above `MIN_SCALE`, so an object never collapses to nothing.
+ */
+function startScale(shape, event) {
+  if (busy.value || !shape.box || !shape.parent) {
+    return;
+  }
+  event.stopPropagation?.();
+  event.preventDefault?.();
+  swallowClick = false;
+  selectPath(shape.path);
+  const entry = entries.value.find((candidate) => candidate.path === shape.path);
+  const svg = event.currentTarget.closest?.("svg");
+  const rect = svg?.getBoundingClientRect?.();
+  if (!entry || !rect?.width || !rect?.height) {
+    return;
+  }
+  const anchor = { x: toNumber(entry.object.x), y: toNumber(entry.object.y) };
+  const start = pointInOwnAxes(event, rect, shape.parent, anchor, entry.object.rotation);
+  if (!start || (Math.abs(start.x) < 1e-3 && Math.abs(start.y) < 1e-3)) {
+    return;
+  }
+  scaling.value = {
+    path: shape.path,
+    pointer: event.pointerId,
+    screenX: event.clientX,
+    screenY: event.clientY,
+    rect,
+    parent: shape.parent,
+    anchor,
+    rotation: toNumber(entry.object.rotation),
+    scales: [scaleOf(entry.object, "scale_x"), scaleOf(entry.object, "scale_y")],
+    start,
+    moved: false,
+  };
+  try {
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  } catch {
+    // A pointer the browser does not track leaves the scale to the element itself.
+  }
+}
+
+/**
+ * Scale the object by the ratio the pointer's distance from its anchor changed, on
+ * each of its own axes. An axis whose first distance is zero keeps its scale, because
+ * no ratio can be read from it, and neither scale goes under `MIN_SCALE`.
+ */
+function onScale(event) {
+  const state = scaling.value;
+  if (!state) {
+    return;
+  }
+  const entry = entries.value.find((candidate) => candidate.path === state.path);
+  if (!entry) {
+    scaling.value = null;
+    return;
+  }
+  const point = pointInOwnAxes(
+    event,
+    state.rect,
+    state.parent,
+    state.anchor,
+    state.rotation,
+  );
+  if (!point) {
+    return;
+  }
+  const ratioX = Math.abs(state.start.x) < 1e-3 ? 1 : point.x / state.start.x;
+  const ratioY = Math.abs(state.start.y) < 1e-3 ? 1 : point.y / state.start.y;
+  if (!state.moved && Math.abs(ratioX - 1) < 0.01 && Math.abs(ratioY - 1) < 0.01) {
+    return;
+  }
+  entry.object.scale_x = round2(Math.max(MIN_SCALE, state.scales[0] * ratioX));
+  entry.object.scale_y = round2(Math.max(MIN_SCALE, state.scales[1] * ratioY));
+  if (!state.moved) {
+    state.moved = true;
+    forgetAnswers();
+    dirty.value = true;
+  }
+}
+
+/** Finish a scale, and say what scales the object now has when it changed. */
+function endScale() {
+  const state = scaling.value;
+  scaling.value = null;
+  if (!state?.moved) {
+    return;
+  }
+  // The click a browser sends after the scale would drop the note; it is swallowed.
+  swallowClick = true;
+  const entry = entries.value.find((candidate) => candidate.path === state.path);
+  if (entry) {
+    const scales = `scale_x ${entry.object.scale_x}, scale_y ${entry.object.scale_y}`;
+    editNote.value = `Scaled ${entry.object.id} to ${scales}. Save stores the change.`;
   }
 }
 
@@ -1431,7 +1750,24 @@ onBeforeUnmount(discardPreview);
   fill: #b3261e;
   stroke: #ffffff;
   stroke-width: 1;
+  stroke-dasharray: none;
   cursor: nwse-resize;
+}
+
+.editor__scale {
+  fill: #ffffff;
+  stroke: #b3261e;
+  stroke-width: 1;
+  stroke-dasharray: none;
+  cursor: nwse-resize;
+}
+
+.editor__turn {
+  fill: #b3261e;
+  stroke: #ffffff;
+  stroke-width: 1;
+  stroke-dasharray: none;
+  cursor: grab;
 }
 
 .editor__canvas-note {
