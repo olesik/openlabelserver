@@ -19,9 +19,9 @@
  *   a `line` runs from it to `(x2, y2)`. A `group` draws nothing itself.
  * - `visible: false` on a layer or an object, and `opacity` on either, keep the
  *   page the renderer would draw.
- *
- * `transforms` (§9's ordered list) is not applied: the editor does not author
- * that list, and the canvas would have to interpret each operation to draw it.
+ * - the object's `transforms` list (§9.1) is applied after its scale, in the order
+ *   the list gives, so a document that states one draws where the renderer puts
+ *   it. The editor does not author that list; it draws the one a document holds.
  *
  * Each shape also carries the box it fills and the matrix its own millimetres take
  * to the page, so a resize handle on the box can turn the distance a pointer
@@ -54,7 +54,47 @@ function number(value, fallback = 0) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-/** §9: the object's place, rotation and scale, in its parent's space. */
+/**
+ * §9.1: one `transforms` entry as SVG names the same operation, or null for a
+ * type §9.1 does not publish, which the server rejects and the canvas cannot draw.
+ */
+function customOperationOf(operation) {
+  switch (operation?.type) {
+    case "translate":
+      return `translate(${number(operation.x)} ${number(operation.y)})`;
+    case "scale":
+      return `scale(${number(operation.sx, 1)} ${number(operation.sy, 1)})`;
+    case "rotate": {
+      const angle = number(operation.angle);
+      if (operation.cx === undefined && operation.cy === undefined) {
+        return `rotate(${angle})`;
+      }
+      // §9.1 turns about `(cx, cy)` by moving that point to the origin first.
+      const cx = number(operation.cx);
+      const cy = number(operation.cy);
+      return `translate(${cx} ${cy}) rotate(${angle}) translate(${-cx} ${-cy})`;
+    }
+    case "matrix": {
+      const values = Array.isArray(operation.matrix) ? operation.matrix : [];
+      const identity = [1, 0, 0, 1, 0, 0];
+      const parts = identity.map((fallback, at) => number(values[at], fallback));
+      return `matrix(${parts.join(" ")})`;
+    }
+    default:
+      return null;
+  }
+}
+
+/** §9.1: the object's `transforms` list, in the order the list gives it. */
+function customTransformOf(object) {
+  const list = Array.isArray(object?.transforms) ? object.transforms : [];
+  return list.map(customOperationOf).filter(Boolean).join(" ");
+}
+
+/**
+ * §9: the object's place, rotation, scale and `transforms`, in its parent's space.
+ * The custom list is applied last, as `M_parent × T × R × S × M_custom` states.
+ */
 function transformOf(object) {
   const parts = [];
   const x = number(object.x);
@@ -71,7 +111,8 @@ function transformOf(object) {
   if (scaleX !== 1 || scaleY !== 1) {
     parts.push(`scale(${scaleX} ${scaleY})`);
   }
-  return parts.join(" ");
+  parts.push(customTransformOf(object));
+  return parts.filter(Boolean).join(" ");
 }
 
 function join(...parts) {
@@ -247,6 +288,55 @@ function shapeOf(object) {
 /** The linear part of §9's `T(x, y) × R(θ) × S(sx, sy)`, without the translation. */
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1 };
 
+/** The product `outer × inner` of two linear maps, as RenderSpec §9 composes them. */
+function compose(outer, inner) {
+  return {
+    a: outer.a * inner.a + outer.c * inner.b,
+    b: outer.b * inner.a + outer.d * inner.b,
+    c: outer.a * inner.c + outer.c * inner.d,
+    d: outer.b * inner.c + outer.d * inner.d,
+  };
+}
+
+/** §9.1: the linear part of one `transforms` entry, without its translation. */
+function operationLinearOf(operation) {
+  switch (operation?.type) {
+    case "scale": {
+      const sx = number(operation.sx, 1);
+      const sy = number(operation.sy, 1);
+      return { a: sx, b: 0, c: 0, d: sy };
+    }
+    case "rotate": {
+      const angle = (number(operation.angle) * Math.PI) / 180;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      return { a: cos, b: sin, c: -sin, d: cos };
+    }
+    case "matrix": {
+      const values = Array.isArray(operation.matrix) ? operation.matrix : [];
+      return {
+        a: number(values[0], 1),
+        b: number(values[1], 0),
+        c: number(values[2], 0),
+        d: number(values[3], 1),
+      };
+    }
+    // A translation moves the object without stretching it, and a type §9.1 does
+    // not publish is not drawn at all, so neither changes the linear part.
+    default:
+      return IDENTITY;
+  }
+}
+
+/** §9.1: the linear part of the object's `transforms` list, in its order. */
+function customLinearOf(object) {
+  const list = Array.isArray(object?.transforms) ? object.transforms : [];
+  return list.reduce(
+    (matrix, operation) => compose(matrix, operationLinearOf(operation)),
+    IDENTITY,
+  );
+}
+
 // The properties a resize on the canvas changes, one pair for a type whose size is
 // a width and a height and one name for a type whose size is a single number. A
 // type this list does not name has no size to change: a `line` runs between two
@@ -272,10 +362,11 @@ export function resizeFieldsOf(type) {
 
 /**
  * The matrix an object's own millimetres take to its parent's, composed into the
- * matrix the parent already had: `parent × R(θ) × S(sx, sy)`.
+ * matrix the parent already had: `parent × R(θ) × S(sx, sy) × M_custom`.
  *
  * The translation stays out, so the drag can turn a distance on the page into a
- * distance in the layer or group that holds the object.
+ * distance in the layer or group that holds the object, and the custom list stays
+ * in, because a resize of the object is a size in its own millimetres.
  */
 function linearOf(object, parent) {
   const angle = (number(object.rotation) * Math.PI) / 180;
@@ -283,16 +374,13 @@ function linearOf(object, parent) {
   const sin = Math.sin(angle);
   const scaleX = number(object.scale_x, 1);
   const scaleY = number(object.scale_y, 1);
-  const a = cos * scaleX;
-  const b = sin * scaleX;
-  const c = -sin * scaleY;
-  const d = cos * scaleY;
-  return {
-    a: parent.a * a + parent.c * b,
-    b: parent.b * a + parent.d * b,
-    c: parent.a * c + parent.c * d,
-    d: parent.b * c + parent.d * d,
+  const turnedScaled = {
+    a: cos * scaleX,
+    b: sin * scaleX,
+    c: -sin * scaleY,
+    d: cos * scaleY,
   };
+  return compose(compose(parent, turnedScaled), customLinearOf(object));
 }
 
 /**

@@ -184,12 +184,17 @@ the renderer draws them: a later object covers an earlier one. It reads the same
 document the outline names, so a click on a shape selects the object the outline
 lists, and a layer or an object the document hides is not drawn. Each object
 draws in its own millimetres under the transforms the document gives it: `x` and
-`y` translate it inside its parent, `rotation` turns it about its own anchor, and
-`scale_x` and `scale_y` scale it there, so a group's children draw inside the
-group. The plane is the page, or one label of the stock, and the canvas says so
+`y` translate it inside its parent, `rotation` turns it about its own anchor,
+`scale_x` and `scale_y` scale it there, and the object's `transforms` list (§9.1)
+is applied after the scale in the order the list gives: a `translate`, a `scale`,
+a `rotate` about a point and a `matrix` draw as the renderer composes them, so a
+group's children draw inside the group. The editor draws that list but does not
+author it, because the properties panel writes one value into one property; a
+document that states one is drawn as it stands. The plane is the page, or one
+label of the stock, and the canvas says so
 when the stock repeats the label across the sheet. The canvas is a guide, not
 the page Preview renders: it has no fonts, no barcode bars and no asset pixels,
-it does not apply `transforms` (a list the editor does not author), and an object
+and an object
 whose document sets no colour gets a dashed outline so it can be seen and
 selected. A `barcode`, a `qrcode` and an `image` get that dashed guide over the
 area they fill, because the canvas holds no symbol, module grid or asset pixels;
@@ -214,7 +219,9 @@ corner. Drag the handle to resize the object: a `rect`, a `text`, an `image` and
 `circle` its `r` and a `qrcode` its `size`, by the mean of the distance across and
 the distance down, so the handle answers the same along either axis. The distance
 is turned back through the object's own rotation and scale and those of the layers
-and groups above it, so a corner inside a turned group stays under the pointer. A
+and groups above it, so a corner inside a turned group stays under the pointer,
+and an object's own `transforms` list joins that matrix, so a resize of an object
+that states one still changes its own millimetres. A
 size stops at 0.1 mm, because the schema requires a size above zero, and the
 resize joins the unsaved document as a drag does. A type whose size is not one
 number the canvas can change — a `line`, a `polyline`, a `polygon`, a `path` — and
@@ -262,12 +269,13 @@ does not offer, the values it refuses, the `points` list it reads for a
 layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
 and no further at either end, the canvas draws: the page or one label, every
-object type in its own millimetres, the transforms, opacity and visibility the
-document sets, the object a click selects, and one label of a stock, the
+object type in its own millimetres, the transforms and the `transforms` list the
+document sets, opacity and visibility, the object a click selects, and one label
+of a stock, the
 drag: the distance a pointer travels, a group's own axes, a press that does not
 move, and the answers a move clears, and the resize: a rect's two sizes, a
-circle's and a qrcode's one size, a group's own axes, the smallest size it leaves,
-and the types that draw no handle. The create
+circle's and a qrcode's one size, a group's own axes, an object's own `transforms`
+list, the smallest size it leaves, and the types that draw no handle. The create
 form has been used in Chromium against a live backend, and so have the resize
 handle: a `border_rect` of 88 × 27 mm became 117.65 × 42.67 mm in one drag and
 76.14 × 21.12 mm in the next, the points form: a `polygon` made from

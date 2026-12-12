@@ -1258,6 +1258,87 @@ describe("the label editor", () => {
     expect(badge.attributes("opacity")).toBe("0.25");
   });
 
+  it("applies the transforms a document states, in the order §9.1 reads them", async () => {
+    const document = renderSpec();
+    document.layers[1].objects = [
+      {
+        id: "moved",
+        type: "rect",
+        x: 5,
+        y: 10,
+        width: 20,
+        height: 8,
+        fill_color: "#ffffff",
+        transforms: [
+          { type: "translate", x: 2, y: 3 },
+          { type: "scale", sx: 2, sy: 0.5 },
+          { type: "rotate", angle: 30, cx: 1, cy: 2 },
+          { type: "matrix", matrix: [1, 0, 0, 1, 4, 5] },
+        ],
+      },
+      {
+        id: "turned",
+        type: "circle",
+        x: 40,
+        y: 20,
+        r: 4,
+        stroke_color: "#000000",
+        transforms: [{ type: "rotate", angle: 90 }],
+      },
+    ];
+    fetches(answer({ body: template({ document }) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+
+    // Each entry follows the object's own scale, as §9's product names it, and a
+    // rotation about a point moves that point to the origin first.
+    expect(figure(wrapper, "layers[1].objects[0]").attributes("transform")).toBe(
+      "translate(5 10) translate(2 3) scale(2 0.5) translate(1 2) rotate(30) " +
+        "translate(-1 -2) matrix(1 0 0 1 4 5)",
+    );
+    // A rotation with no centre turns about the object's own origin.
+    expect(figure(wrapper, "layers[1].objects[1]").attributes("transform")).toBe(
+      "translate(40 20) rotate(90)",
+    );
+  });
+
+  it("resizes an object in its own millimetres when it states a transform", async () => {
+    const document = renderSpec();
+    document.layers = [
+      {
+        id: "shapes",
+        name: "Shapes",
+        objects: [
+          {
+            id: "card",
+            type: "rect",
+            x: 0,
+            y: 0,
+            width: 20,
+            height: 10,
+            fill_color: "#ffffff",
+            transforms: [{ type: "scale", sx: 2, sy: 1 }],
+          },
+        ],
+      },
+    ];
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // 160 pixels across are 20 mm on the page, and the object's own scale of 2
+    // makes that 10 mm of its `width`; its `height` does not change.
+    await resizeFigure(wrapper, "layers[0].objects[0]", [400, 250], [560, 250]);
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[0]).toMatchObject({ width: 30, height: 10 });
+  });
+
   it("selects the object a shape on the canvas names", async () => {
     fetches(answer({ body: template() }));
     const wrapper = await mounted();
