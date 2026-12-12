@@ -220,9 +220,12 @@ resize joins the unsaved document as a drag does. A type whose size is not one
 number the canvas can change — a `line`, a `polyline`, a `polygon`, a `path` — and
 an object whose size the document leaves out draw no handle.
 
-Add offers every object type except two. An `image` needs the id of an asset the
-document registers, and a `group` needs its children, so those wait for the step
-that authors those values. A `polyline` and a `polygon` are offered: their
+Add offers every object type except a `group`, which needs its children, so that
+type waits for the step that authors them. An `image` is offered when the document
+registers an asset: RenderSpec requires its `asset_id` to be the id of an asset the
+registry names (§8.3), so the form gives those ids as the choices of the Asset ID
+field and a document that registers none offers no `image` at all. A `polyline`
+and a `polygon` are offered: their
 `points` list is written into the form as `x,y` pairs separated by spaces, such
 as `0,0 10,0 10,5`, and the form refuses text that is not a number pair or a
 `polygon` with fewer than the three points RenderSpec §8.2.6 names. The panel does
@@ -239,8 +242,8 @@ the reasons shown on a rejection, the preview (the submitted `document`, the pag
 and its file, a fresh job per press, the page dropped on a change, a failed job's
 reason and the stop on unmount), the template the form creates with its reasons,
 the object Add joins (its required properties, the layer it names, the types it
-does not offer, the values it refuses, and the `points` list it reads for a
-`polyline` and a `polygon`), and the object Delete removes: from a
+does not offer, the values it refuses, the `points` list it reads for a
+`polyline` and a `polygon`, and the asset ids an `image` offers), and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
 and no further at either end, the canvas draws: the page or one label, every
@@ -252,11 +255,13 @@ circle's and a qrcode's one size, a group's own axes, the smallest size it leave
 and the types that draw no handle. The create
 form has been used in Chromium against a live backend, and so have the resize
 handle: a `border_rect` of 88 × 27 mm became 117.65 × 42.67 mm in one drag and
-76.14 × 21.12 mm in the next, and the points form: a `polygon` made from
+76.14 × 21.12 mm in the next, the points form: a `polygon` made from
 `0,0 5,0 0,5` joined the document, the canvas drew it, and Validate accepted the
-document that carried it. The tests still mount the screen in jsdom against a
-mocked `fetch`, and no browser has shown the preview, the Add form, the Delete
-button or the order buttons against a live backend.
+document that carried it, and the asset field: on a document that registers
+`logo`, the Type list offered `image` and the Asset ID field offered `logo`, and
+the image the form added drew a 30 × 20 mm guide the server accepted. The tests
+still mount the screen in jsdom against a mocked `fetch`, and no browser has shown
+the preview, the Delete button or the order buttons against a live backend.
 
 ## Preview
 

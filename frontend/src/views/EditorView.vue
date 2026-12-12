@@ -101,7 +101,7 @@
             <label class="editor__field">
               Type
               <select v-model="addType" name="add_type">
-                <option v-for="type in ADD_TYPES" :key="type" :value="type">
+                <option v-for="type in addTypes" :key="type" :value="type">
                   {{ type }}
                 </option>
               </select>
@@ -134,6 +134,16 @@
                 <option v-for="option in field.options" :key="option" :value="option">
                   {{ option }}
                 </option>
+              </select>
+              <!-- An asset field names the ids the document's registry holds, so the
+                   image Add makes names an asset the document carries (§8.3). -->
+              <select
+                v-else-if="field.kind === 'asset'"
+                :id="`add-${field.name}`"
+                :name="`add_${field.name}`"
+                v-model="addValues[field.name]"
+              >
+                <option v-for="id in assetIds" :key="id" :value="id">{{ id }}</option>
               </select>
               <input
                 v-else
@@ -421,6 +431,7 @@ import { request, requestFile } from "../api/client.js";
 import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.js";
 import {
   ADD_TYPES,
+  addTypesFor,
   describe,
   fieldsFor,
   moveObject,
@@ -520,6 +531,15 @@ const canMoveForward = computed(() =>
 /** The properties the Add form asks for: the ones the chosen type requires. */
 const addFields = computed(() => requiredFieldsFor(addType.value));
 
+/** The ids of the assets the open document registers (§8.3). */
+const assetIds = computed(() => {
+  const assets = Array.isArray(edited.value?.assets) ? edited.value.assets : [];
+  return assets.map((asset) => asset.id).filter((id) => typeof id === "string");
+});
+
+/** The types the open document lets Add make: an `image` needs a registered asset. */
+const addTypes = computed(() => addTypesFor(edited.value));
+
 function fieldId(field) {
   return `object-${field.name}`;
 }
@@ -533,7 +553,13 @@ function fieldId(field) {
 function resetAddFields() {
   const values = {};
   for (const field of requiredFieldsFor(addType.value)) {
-    values[field.name] = field.kind === "select" ? field.options[0] : "";
+    if (field.kind === "select") {
+      values[field.name] = field.options[0];
+      continue;
+    }
+    // A required asset starts at the first asset the document registers, because
+    // the form offers the registered ids as choices and no empty one.
+    values[field.name] = field.kind === "asset" ? (assetIds.value[0] ?? "") : "";
   }
   addValues.value = values;
   addNote.value = null;
@@ -572,6 +598,11 @@ async function open(id = templateId.value.trim()) {
     const last = layers.length - 1;
     addLayer.value = last < 0 ? "" : (layers[last].id ?? `layers[${last}]`);
     addId.value = "";
+    // The type on the form may be one this document does not offer: an `image` on a
+    // document that registers no asset.
+    if (!addTypes.value.includes(addType.value)) {
+      addType.value = addTypes.value[0];
+    }
     resetAddFields();
   } catch (error) {
     problem.value = error;

@@ -56,6 +56,14 @@ function renderSpec() {
   };
 }
 
+/** The fixture document, with the assets its registry names (§8.3). */
+function withAssets(...assets) {
+  return { ...renderSpec(), assets };
+}
+
+const LOGO = { id: "logo", type: "svg", source: "assets/logo.svg" };
+const MARK = { id: "mark", type: "png", source: "assets/mark.png" };
+
 function template(overrides = {}) {
   return {
     id: "shipping-label",
@@ -721,22 +729,80 @@ describe("the label editor", () => {
     expect(sent.layers[1].objects).toHaveLength(2);
   });
 
+  function addTypes(wrapper) {
+    return wrapper
+      .find("select[name='add_type']")
+      .findAll("option")
+      .map((option) => option.element.value);
+  }
+
   it("offers only the object types whose required properties the form can fill", async () => {
     fetches(answer({ body: template() }));
     const wrapper = await mounted();
 
     await open(wrapper);
-    const types = wrapper
-      .find("select[name='add_type']")
-      .findAll("option")
-      .map((option) => option.element.value);
-
+    const types = addTypes(wrapper);
     expect(types).toContain("text");
     expect(types).toContain("barcode");
     expect(types).toContain("polyline");
     expect(types).toContain("polygon");
+    // The fixture registers no asset, so an image has no asset to name.
     expect(types).not.toContain("image");
     expect(types).not.toContain("group");
+  });
+
+  it("offers an image when the document registers an asset", async () => {
+    fetches(answer({ body: template({ document: withAssets(LOGO, MARK) }) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(addTypes(wrapper)).toContain("image");
+
+    await wrapper.find("select[name='add_type']").setValue("image");
+    const assets = wrapper
+      .find("select[name='add_asset_id']")
+      .findAll("option")
+      .map((option) => option.element.value);
+    expect(assets).toEqual(["logo", "mark"]);
+    expect(wrapper.find("#add-asset_id").element.value).toBe("logo");
+    expect(wrapper.find("#add-width").exists()).toBe(true);
+    expect(wrapper.find("#add-height").exists()).toBe(true);
+    expect(wrapper.find("#add-preserve_aspect_ratio").exists()).toBe(false);
+  });
+
+  it("adds an image from an asset the document registers", async () => {
+    const fetch = fetches(
+      answer({ body: template({ document: withAssets(LOGO, MARK) }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addObject(wrapper, "image", "logo-img", {
+      asset_id: "mark",
+      width: "30",
+      height: "20",
+    });
+
+    expect(wrapper.find(".editor__subject").text()).toContain("logo-img");
+    // The canvas draws the viewport the document asks for, not the asset pixels.
+    const drawn = figure(wrapper, "layers[1].objects[2]").find("rect");
+    expect(drawn.attributes("width")).toBe("30");
+    expect(drawn.attributes("height")).toBe("20");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[2]).toEqual({
+      id: "logo-img",
+      type: "image",
+      x: 0,
+      y: 0,
+      asset_id: "mark",
+      width: 30,
+      height: 20,
+    });
+    // The registry the document carries stays as it was.
+    expect(sent.assets).toEqual([LOGO, MARK]);
   });
 
   it("adds a polyline and a polygon from the points the form names", async () => {

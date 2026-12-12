@@ -21,6 +21,9 @@ const COMMON_FIELDS = [
 // that holds a list (`points`, `transforms`, `assets`, `fonts`) is not edited
 // here, and a `group` is edited through its children.
 //
+// A field of kind `asset` holds the id of an asset the document registers (§8.3),
+// which the Add form offers as a choice of the ids its registry names.
+//
 // `required` marks a property the RenderSpec schema names in this type's
 // `required` list, so the panel keeps its value when the field is cleared.
 const TYPE_FIELDS = {
@@ -109,7 +112,7 @@ const TYPE_FIELDS = {
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
   image: [
-    { name: "asset_id", label: "Asset ID", kind: "text", required: true },
+    { name: "asset_id", label: "Asset ID", kind: "asset", required: true },
     { name: "width", label: "Width (mm)", kind: "number", required: true },
     { name: "height", label: "Height (mm)", kind: "number", required: true },
     { name: "preserve_aspect_ratio", label: "Keep the aspect ratio", kind: "boolean" },
@@ -211,12 +214,11 @@ export function pointsOf(text) {
 }
 
 /**
- * The types the Add form offers.
+ * The types RenderSpec publishes outside a `group`, which the Add form can make.
  *
- * RenderSpec also publishes `group` and `image`, and each requires a property this
- * screen cannot fill yet: the children of a group, and the `asset_id` of an asset
- * the document registers. They wait for the step that authors those values, so Add
- * cannot make a document the server must reject (§11 rules 1 and 2).
+ * `addTypesFor()` answers the ones the document offers, because an `image` needs an
+ * asset the document registers. `group` is not here: it requires `objects`, the
+ * children of a group, which this screen does not author (§11 rules 1 and 2).
  */
 export const ADD_TYPES = [
   "text",
@@ -229,7 +231,25 @@ export const ADD_TYPES = [
   "path",
   "barcode",
   "qrcode",
+  "image",
 ];
+
+/**
+ * The types the Add form offers for one document.
+ *
+ * RenderSpec requires the `asset_id` of an `image` to be the id of an asset the
+ * document registers (§8.2.7, §8.3). A document that registers no asset cannot
+ * hold an image, so that type is offered only when the registry names an asset.
+ * Then the form's asset field offers the ids the registry names as its choices, so
+ * Add cannot make an image whose asset the document does not hold.
+ */
+export function addTypesFor(document) {
+  const assets = Array.isArray(document?.assets) ? document.assets : [];
+  if (assets.length > 0) {
+    return [...ADD_TYPES];
+  }
+  return ADD_TYPES.filter((type) => type !== "image");
+}
 
 function walk(objects, layerId, prefix, entries) {
   objects.forEach((object, index) => {
