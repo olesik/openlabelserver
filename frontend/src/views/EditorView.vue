@@ -341,6 +341,57 @@
                 />
               </label>
             </form>
+            <!-- RenderSpec §9.1 holds the object's `transforms` as an array of
+                 operations, so the panel lists them here and adds one at a time. -->
+            <div class="editor__transforms">
+              <h4>Transforms</h4>
+              <p class="editor__transform-hint">
+                RenderSpec applies each entry after the object's own rotation and
+                scale, in the order the list gives it (§9.1), and the canvas draws
+                the list as it stands.
+              </p>
+              <ol v-if="transforms.length" class="editor__transform-list">
+                <li v-for="(operation, at) in transforms" :key="at">
+                  <span class="editor__transform">{{ describeTransform(operation) }}</span>
+                  <button type="button" :disabled="busy" @click="removeTransform(at)">
+                    Remove this transform
+                  </button>
+                </li>
+              </ol>
+              <p v-else class="editor__transform-hint">This object states no transform.</p>
+              <form class="editor__transform-add" @submit.prevent="addTransform">
+                <label class="editor__field">
+                  Operation
+                  <select v-model="transformType" name="transform_type">
+                    <option v-for="type in transformTypes" :key="type" :value="type">
+                      {{ type }}
+                    </option>
+                  </select>
+                </label>
+                <label
+                  v-for="field in transformFields"
+                  :key="field.name"
+                  class="editor__field"
+                  :for="`transform-${field.name}`"
+                >
+                  <span>
+                    {{ field.label }}
+                    <template v-if="field.required">(required)</template>
+                  </span>
+                  <input
+                    :id="`transform-${field.name}`"
+                    :name="`transform_${field.name}`"
+                    type="number"
+                    step="any"
+                    v-model="transformValues[field.name]"
+                  />
+                </label>
+                <button type="submit" :disabled="busy">Add transform</button>
+                <p v-if="transformNote" class="editor__transform-note" role="alert">
+                  {{ transformNote }}
+                </p>
+              </form>
+            </div>
           </template>
           <p v-else>Select an object to change its properties.</p>
           <p v-if="editNote" class="editor__edit-note" role="status">
@@ -453,15 +504,19 @@ import { request, requestFile } from "../api/client.js";
 import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.js";
 import {
   ADD_TYPES,
+  TRANSFORM_TYPES,
   addTypesFor,
   describe,
+  describeTransform,
   fieldsFor,
   moveObject,
   objectsOf,
   ownerOf,
   pointsOf,
+  readTransform,
   removeObject,
   requiredFieldsFor,
+  transformFieldsFor,
 } from "../editor/document.js";
 
 // A job the server runs finishes long before this; the screen stops following it
@@ -506,6 +561,9 @@ const addY = ref("0");
 const addValues = ref({});
 const addNote = ref(null);
 const editNote = ref(null);
+const transformType = ref(TRANSFORM_TYPES[0]);
+const transformValues = ref({});
+const transformNote = ref(null);
 // The drag in progress: the object it moves, where the pointer started, the x and
 // y it started from and the matrix of the layer or group that holds the object.
 const drag = ref(null);
@@ -573,6 +631,33 @@ const addTypes = computed(() => addTypesFor(edited.value));
 function fieldId(field) {
   return `object-${field.name}`;
 }
+
+/** The §9.1 operations an object's `transforms` list may hold. */
+const transformTypes = TRANSFORM_TYPES;
+
+/** The numbers the chosen transform operation names. */
+const transformFields = computed(() => transformFieldsFor(transformType.value));
+
+/** The `transforms` list the selected object states, in the order it gives. */
+const transforms = computed(() => {
+  const list = selected.value?.object?.transforms;
+  return Array.isArray(list) ? list : [];
+});
+
+/**
+ * Start the Add transform form's values again: one field per number the chosen
+ * operation names, empty except a `matrix`, which starts at the identity.
+ */
+function resetTransformValues() {
+  const values = {};
+  for (const field of transformFieldsFor(transformType.value)) {
+    values[field.name] = field.value ?? "";
+  }
+  transformValues.value = values;
+  transformNote.value = null;
+}
+
+watch(transformType, resetTransformValues, { immediate: true });
 
 /**
  * Start the Add form's values again, one per property the chosen type requires.
@@ -668,6 +753,7 @@ function select(entry) {
   selected.value = entry;
   requiredNote.value = null;
   editNote.value = null;
+  transformNote.value = null;
 }
 
 /**
@@ -703,6 +789,7 @@ function forgetAnswers() {
   requiredNote.value = null;
   addNote.value = null;
   editNote.value = null;
+  transformNote.value = null;
   discardPreview();
 }
 
@@ -755,6 +842,57 @@ function toNumber(value) {
 /** Two decimal places: a length in millimetres, an angle or a scale. */
 function round2(value) {
   return Math.round(value * 100) / 100;
+}
+
+/**
+ * Add the transform the form names to the selected object's `transforms` list.
+ *
+ * RenderSpec composes the list in the order it holds (§9.1), so the entry joins at
+ * the end: the object's own rotation and scale stay first, and each later entry
+ * works on what the earlier ones left. The entry is made only from the numbers the
+ * schema accepts for its type, so the list cannot put the document in a state the
+ * server must reject, and the canvas draws the list as it stands. The change joins
+ * the unsaved document as any other edit does.
+ */
+function addTransform() {
+  if (!selected.value) {
+    return;
+  }
+  const { operation, note } = readTransform(transformType.value, transformValues.value);
+  if (!operation) {
+    transformNote.value = note;
+    return;
+  }
+  const object = selected.value.object;
+  forgetAnswers();
+  const list = Array.isArray(object.transforms) ? object.transforms : [];
+  list.push(operation);
+  object.transforms = list;
+  dirty.value = true;
+  editNote.value = `Added ${describeTransform(operation)} to ${object.id}. Save stores the change.`;
+}
+
+/**
+ * Remove one entry from the selected object's `transforms` list. An object that
+ * states no entry holds no list, so the property goes when its last entry does, as
+ * the panel removes any optional property it clears.
+ */
+function removeTransform(at) {
+  if (!selected.value) {
+    return;
+  }
+  const object = selected.value.object;
+  const list = Array.isArray(object.transforms) ? object.transforms : [];
+  if (at < 0 || at >= list.length) {
+    return;
+  }
+  const [removed] = list.splice(at, 1);
+  if (list.length === 0) {
+    delete object.transforms;
+  }
+  forgetAnswers();
+  dirty.value = true;
+  editNote.value = `Removed ${describeTransform(removed)} from ${object.id}. Save stores the change.`;
 }
 
 /**
@@ -1349,6 +1487,7 @@ function change(field, event) {
   created.value = null;
   requiredNote.value = null;
   editNote.value = null;
+  transformNote.value = null;
   const object = selected.value.object;
   if (field.kind === "boolean") {
     if (event.target.checked) {
@@ -1892,5 +2031,47 @@ onBeforeUnmount(discardPreview);
   flex-basis: 100%;
   margin: 0;
   color: #5b5b54;
+}
+
+.editor__transforms {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #d8d8d3;
+}
+
+.editor__transforms h4 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+.editor__transform-hint {
+  margin: 0 0 0.5rem;
+  color: #5b5b54;
+}
+
+.editor__transform-list {
+  margin: 0 0 0.75rem;
+  padding-left: 1.25rem;
+}
+
+.editor__transform-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin-bottom: 0.25rem;
+}
+
+.editor__transform-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+}
+
+.editor__transform-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: #a33;
 }
 </style>

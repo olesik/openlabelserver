@@ -212,6 +212,17 @@ async function press(wrapper, label) {
   await flushPromises();
 }
 
+/** Make one `transforms` entry from the panel's form, as the reader does. */
+async function addTransform(wrapper, type, values = {}) {
+  await wrapper.find("select[name='transform_type']").setValue(type);
+  await flushPromises();
+  for (const [name, value] of Object.entries(values)) {
+    await wrapper.find(`input[name='transform_${name}']`).setValue(value);
+  }
+  await wrapper.find(".editor__transform-add").trigger("submit");
+  await flushPromises();
+}
+
 async function createCopy(wrapper, id, name) {
   await wrapper.find("input[name='new_id']").setValue(id);
   if (name !== undefined) {
@@ -1795,6 +1806,115 @@ describe("the label editor", () => {
 
     expect(wrapper.text()).not.toContain("The server accepts this document.");
     expect(wrapper.find(".editor__edit-note").text()).toContain("Moved title to x 10,");
+  });
+});
+
+describe("the label editor's transforms", () => {
+  it("adds a transform to the selected object, after the ones it holds", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await addTransform(wrapper, "translate", { x: "2", y: "3" });
+    await addTransform(wrapper, "scale", { sx: "2", sy: "0.5" });
+
+    // §9.1 composes the list in the order it holds, so each new entry joins the end.
+    const lines = wrapper.findAll(".editor__transform").map((line) => line.text());
+    expect(lines).toEqual(["translate by 2, 3 mm", "scale by 2 × 0.5"]);
+    expect(wrapper.text()).toContain("Unsaved changes.");
+    expect(figure(wrapper, "layers[1].objects[0]").attributes("transform")).toBe(
+      "translate(5 5) translate(2 3) scale(2 0.5)",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[0].transforms).toEqual([
+      { type: "translate", x: 2, y: 3 },
+      { type: "scale", sx: 2, sy: 0.5 },
+    ]);
+  });
+
+  it("reads a rotate about a named centre and the six numbers of a matrix", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "frame");
+    await addTransform(wrapper, "rotate", { angle: "30", cx: "1", cy: "2" });
+    // A matrix starts at the identity, which changes nothing, so only the two
+    // numbers that move the object are typed.
+    await addTransform(wrapper, "matrix", { e: "4", f: "5" });
+
+    const lines = wrapper.findAll(".editor__transform").map((line) => line.text());
+    expect(lines).toEqual(["rotate 30° about 1, 2 mm", "matrix 1 0 0 1 4 5"]);
+    expect(figure(wrapper, "layers[0].objects[0]").attributes("transform")).toBe(
+      "translate(1 2) rotate(30) translate(-1 -2) matrix(1 0 0 1 4 5)",
+    );
+  });
+
+  it("refuses a transform whose required number is missing", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "frame");
+    await addTransform(wrapper, "translate", { x: "2" });
+
+    expect(wrapper.find(".editor__transform-note").text()).toContain(
+      "RenderSpec requires y for a translate transform",
+    );
+    expect(wrapper.findAll(".editor__transform")).toHaveLength(0);
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+
+    await addTransform(wrapper, "matrix", { b: "" });
+    expect(wrapper.find(".editor__transform-note").text()).toContain(
+      "RenderSpec requires b for a matrix transform",
+    );
+    expect(wrapper.findAll(".editor__transform")).toHaveLength(0);
+  });
+
+  it("removes one entry, and the list when its last entry goes", async () => {
+    const document = renderSpec();
+    document.layers[1].objects[0].transforms = [
+      { type: "translate", x: 2, y: 3 },
+      { type: "scale", sx: 2, sy: 0.5 },
+    ];
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    expect(wrapper.findAll(".editor__transform")).toHaveLength(2);
+
+    await wrapper.findAll(".editor__transform-list button")[0].trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll(".editor__transform").map((line) => line.text())).toEqual([
+      "scale by 2 × 0.5",
+    ]);
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Removed translate by 2, 3 mm",
+    );
+
+    await wrapper.findAll(".editor__transform-list button")[0].trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll(".editor__transform")).toHaveLength(0);
+    expect(wrapper.text()).toContain("This object states no transform.");
+    expect(figure(wrapper, "layers[1].objects[0]").attributes("transform")).toBe(
+      "translate(5 5)",
+    );
+
+    // An object that states no entry holds no list, so the property goes with the
+    // last entry rather than staying as an empty array.
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[0]).not.toHaveProperty("transforms");
   });
 });
 

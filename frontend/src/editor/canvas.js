@@ -21,7 +21,8 @@
  *   page the renderer would draw.
  * - the object's `transforms` list (§9.1) is applied after its scale, in the order
  *   the list gives, so a document that states one draws where the renderer puts
- *   it. The editor does not author that list; it draws the one a document holds.
+ *   it. The properties panel authors that list, and the canvas draws it as it
+ *   stands.
  *
  * Each shape also carries the box it fills and the matrix its own millimetres take
  * to the page, so a resize handle on the box can turn the distance a pointer

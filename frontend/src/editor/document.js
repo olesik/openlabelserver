@@ -18,8 +18,9 @@ const COMMON_FIELDS = [
 ];
 
 // RenderSpec §8.2: the type-specific properties this screen edits. A property
-// that holds a list (`points`, `transforms`, `assets`, `fonts`) is not edited
-// here, and a `group` is edited through its children.
+// that holds a list (`points`, `assets`, `fonts`) is not edited here, and a `group`
+// is edited through its children. The `transforms` list §9.1 publishes has its own
+// editor, which the panel shows under these fields.
 //
 // A field of kind `asset` holds the id of an asset the document registers (§8.3),
 // which the Add form offers as a choice of the ids its registry names.
@@ -169,6 +170,9 @@ function everyFieldFor(type) {
  * the §8.2 ones that type publishes. A type the specification does not publish
  * keeps only the common properties.
  *
+ * A `transforms` list is not one of them: §9.1 holds it as an array of operations,
+ * which the panel edits as a list of its own beside these fields.
+ *
  * A property that holds a list (`points`) has no field here: the panel writes one
  * value into one property, so that list is filled by the Add form, where a new
  * object is made (§8.2.5, §8.2.6).
@@ -211,6 +215,110 @@ export function pointsOf(text) {
     points.push(point);
   }
   return points;
+}
+
+/**
+ * RenderSpec §9.1: the operations an object's `transforms` list may hold.
+ *
+ * Each entry is one operation, applied after the object's own rotation and scale
+ * and in the order the list gives. A `translate` and a `scale` name both of their
+ * numbers, a `rotate` names its angle and turns about `(cx, cy)` when it names one,
+ * and a `matrix` is the six numbers `[a, b, c, d, e, f]` the schema requires of it.
+ */
+export const TRANSFORM_TYPES = ["translate", "scale", "rotate", "matrix"];
+
+// The numbers each §9.1 operation publishes, with the ones the schema requires.
+// A `matrix` starts at the identity, which changes nothing, so the form makes an
+// entry at once and the writer changes the numbers that place the object.
+const TRANSFORM_FIELDS = {
+  translate: [
+    { name: "x", label: "X (mm)", required: true },
+    { name: "y", label: "Y (mm)", required: true },
+  ],
+  scale: [
+    { name: "sx", label: "Scale X", required: true },
+    { name: "sy", label: "Scale Y", required: true },
+  ],
+  rotate: [
+    { name: "angle", label: "Angle (degrees clockwise)", required: true },
+    { name: "cx", label: "Centre X (mm), or empty for the origin" },
+    { name: "cy", label: "Centre Y (mm), or empty for the origin" },
+  ],
+  matrix: [
+    { name: "a", label: "a", required: true, value: "1" },
+    { name: "b", label: "b", required: true, value: "0" },
+    { name: "c", label: "c", required: true, value: "0" },
+    { name: "d", label: "d", required: true, value: "1" },
+    { name: "e", label: "e", required: true, value: "0" },
+    { name: "f", label: "f", required: true, value: "0" },
+  ],
+};
+
+/** The numbers one §9.1 operation names, for the form that makes an entry of it. */
+export function transformFieldsFor(type) {
+  return TRANSFORM_FIELDS[type] ?? [];
+}
+
+/**
+ * The `transforms` entry one operation type and the typed values make, or the note
+ * that says which value the schema would reject.
+ *
+ * RenderSpec §9.1 requires both numbers of a `translate` and of a `scale`, the
+ * `angle` of a `rotate` and exactly six numbers of a `matrix`, so an entry is made
+ * only from values the schema accepts for its type. A `rotate` centre is optional:
+ * one the writer leaves out turns about the current origin, as the section says.
+ */
+export function readTransform(type, values) {
+  if (!TRANSFORM_TYPES.includes(type)) {
+    return { note: `RenderSpec publishes no ${type} transform operation.` };
+  }
+  const numbers = {};
+  for (const field of transformFieldsFor(type)) {
+    const raw = values?.[field.name];
+    if (raw === "" || raw === undefined || raw === null) {
+      if (field.required) {
+        return { note: `RenderSpec requires ${field.name} for a ${type} transform.` };
+      }
+      continue;
+    }
+    const value = Number(raw);
+    if (!Number.isFinite(value)) {
+      return { note: `A ${type} transform needs ${field.name} as a number.` };
+    }
+    numbers[field.name] = value;
+  }
+  if (type === "matrix") {
+    // §9.1 holds a matrix as its six numbers, in the order the section writes them.
+    return { operation: { type, matrix: ["a", "b", "c", "d", "e", "f"].map((name) => numbers[name]) } };
+  }
+  return { operation: { type, ...numbers } };
+}
+
+/** One `transforms` entry as the line the panel lists it on. */
+export function describeTransform(operation) {
+  const say = (name) => {
+    const value = operation?.[name];
+    return typeof value === "number" && Number.isFinite(value) ? value : 0;
+  };
+  switch (operation?.type) {
+    case "translate":
+      return `translate by ${say("x")}, ${say("y")} mm`;
+    case "scale":
+      return `scale by ${say("sx")} × ${say("sy")}`;
+    case "rotate": {
+      const angle = say("angle");
+      if (operation.cx === undefined && operation.cy === undefined) {
+        return `rotate ${angle}° about the origin`;
+      }
+      return `rotate ${angle}° about ${say("cx")}, ${say("cy")} mm`;
+    }
+    case "matrix": {
+      const values = Array.isArray(operation.matrix) ? operation.matrix : [];
+      return `matrix ${values.join(" ")}`;
+    }
+    default:
+      return String(operation?.type ?? "transform");
+  }
 }
 
 /**
