@@ -235,7 +235,10 @@ states, so the scale follows the pointer rather than the pixels, and a scale sto
 at 0.01, because a scale of zero would collapse the object to nothing. The round
 handle just inside the middle of the top edge turns it: the angle the pointer takes about the
 anchor gives the change, in degrees clockwise RenderSpec §9 names, and the object's
-`rotation` is set to two places. A turn and a scale join the unsaved document as a
+`rotation` is set to two places. Both are measured in the space of the layer or
+group that holds the object, with that group's own place, rotation and scale taken
+off the pointer first, so a child of a moved, turned or scaled group is measured
+about its own anchor and its handle stays under the pointer. A turn and a scale join the unsaved document as a
 drag and a resize do, and a press that does not move changes nothing. An object the
 canvas reads no box for — a `line`, a `polyline`, a `polygon`, a `path`, a `group`,
 and a `text` whose document leaves its `width` out — draws no handle at all.
@@ -262,7 +265,8 @@ the reasons shown on a rejection, the preview (the submitted `document`, the pag
 and its file, a fresh job per press, the page dropped on a change, a failed job's
 reason and the stop on unmount), the template the form creates with its reasons,
 the handles a selected object draws, the turn a drag on the round handle makes and
-the scale its square handle makes, the object Add joins (its required properties,
+the scale its square handle makes, a group's child turned and scaled about its own
+anchor when the group sits away from the page origin, the object Add joins (its required properties,
 the layer it names, the types it
 does not offer, the values it refuses, the `points` list it reads for a
 `polyline` and a `polygon`, and the asset ids an `image` offers), and the object Delete removes: from a
@@ -284,8 +288,11 @@ document that carried it, and the asset field: on a document that registers
 `logo`, the Type list offered `image` and the Asset ID field offered `logo`, and
 the image the form added drew a 30 × 20 mm guide the server accepted, and the
 canvas handles: on a 20 × 10 mm rect the round handle turned it to 22.71° and the
-square handle scaled it to 1.67 across and 1.11 down, and Validate accepted the
-document. The tests
+square handle scaled it to 1.67 across and 1.11 down, and on a card inside a group
+turned 30° and scaled 1.6 × 1.2 the round handle turned it to −19.43° and stayed
+on the pointer's ray about its anchor, and the square handle scaled it to 1.85
+across and 1.41 down and landed 0.7 pixels from the pointer, and Validate accepted
+the document. The tests
 still mount the screen in jsdom against a mocked `fetch`, and no browser has shown
 the preview, the Delete button or the order buttons against a live backend.
 

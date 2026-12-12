@@ -285,32 +285,62 @@ function shapeOf(object) {
   }
 }
 
-/** The linear part of §9's `T(x, y) × R(θ) × S(sx, sy)`, without the translation. */
-const IDENTITY = { a: 1, b: 0, c: 0, d: 1 };
+/** §9's affine map `[a c e; b d f]`, which places one object inside its parent. */
+const IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
-/** The product `outer × inner` of two linear maps, as RenderSpec §9 composes them. */
+/** The product `outer × inner` of two affine maps, as RenderSpec §9 composes them. */
 function compose(outer, inner) {
+  const e = inner.e ?? 0;
+  const f = inner.f ?? 0;
   return {
     a: outer.a * inner.a + outer.c * inner.b,
     b: outer.b * inner.a + outer.d * inner.b,
     c: outer.a * inner.c + outer.c * inner.d,
     d: outer.b * inner.c + outer.d * inner.d,
+    e: outer.a * e + outer.c * f + (outer.e ?? 0),
+    f: outer.b * e + outer.d * f + (outer.f ?? 0),
   };
 }
 
-/** §9.1: the linear part of one `transforms` entry, without its translation. */
-function operationLinearOf(operation) {
+/** A move by `(x, y)` millimetres, which stretches nothing. */
+function shift(x, y) {
+  return { a: 1, b: 0, c: 0, d: 1, e: x, f: y };
+}
+
+/** A turn of `degrees` clockwise about the origin (§9). */
+function rotationMatrix(degrees) {
+  const angle = (degrees * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return { a: cos, b: sin, c: -sin, d: cos, e: 0, f: 0 };
+}
+
+/**
+ * §9.1: one `transforms` entry as an affine map, or the identity for a type §9.1
+ * does not publish, which the server rejects and the canvas cannot draw.
+ */
+function operationMatrixOf(operation) {
   switch (operation?.type) {
-    case "scale": {
-      const sx = number(operation.sx, 1);
-      const sy = number(operation.sy, 1);
-      return { a: sx, b: 0, c: 0, d: sy };
-    }
+    case "translate":
+      return shift(number(operation.x), number(operation.y));
+    case "scale":
+      return {
+        a: number(operation.sx, 1),
+        b: 0,
+        c: 0,
+        d: number(operation.sy, 1),
+        e: 0,
+        f: 0,
+      };
     case "rotate": {
-      const angle = (number(operation.angle) * Math.PI) / 180;
-      const cos = Math.cos(angle);
-      const sin = Math.sin(angle);
-      return { a: cos, b: sin, c: -sin, d: cos };
+      const turned = rotationMatrix(number(operation.angle));
+      if (operation.cx === undefined && operation.cy === undefined) {
+        return turned;
+      }
+      // §9.1 turns about `(cx, cy)` by moving that point to the origin first.
+      const cx = number(operation.cx);
+      const cy = number(operation.cy);
+      return compose(compose(shift(cx, cy), turned), shift(-cx, -cy));
     }
     case "matrix": {
       const values = Array.isArray(operation.matrix) ? operation.matrix : [];
@@ -319,20 +349,20 @@ function operationLinearOf(operation) {
         b: number(values[1], 0),
         c: number(values[2], 0),
         d: number(values[3], 1),
+        e: number(values[4], 0),
+        f: number(values[5], 0),
       };
     }
-    // A translation moves the object without stretching it, and a type §9.1 does
-    // not publish is not drawn at all, so neither changes the linear part.
     default:
       return IDENTITY;
   }
 }
 
-/** §9.1: the linear part of the object's `transforms` list, in its order. */
-function customLinearOf(object) {
+/** §9.1: the object's `transforms` list as one affine map, in the order it gives. */
+function customMatrixOf(object) {
   const list = Array.isArray(object?.transforms) ? object.transforms : [];
   return list.reduce(
-    (matrix, operation) => compose(matrix, operationLinearOf(operation)),
+    (matrix, operation) => compose(matrix, operationMatrixOf(operation)),
     IDENTITY,
   );
 }
@@ -361,14 +391,15 @@ export function resizeFieldsOf(type) {
 }
 
 /**
- * The matrix an object's own millimetres take to its parent's, composed into the
- * matrix the parent already had: `parent × R(θ) × S(sx, sy) × M_custom`.
+ * The matrix an object's own millimetres take to the page: the parent's matrix
+ * times `T(x, y) × R(θ) × S(sx, sy) × M_custom` (§9).
  *
- * The translation stays out, so the drag can turn a distance on the page into a
- * distance in the layer or group that holds the object, and the custom list stays
- * in, because a resize of the object is a size in its own millimetres.
+ * The translation stays in, because a turn and a scale measure the pointer's place
+ * about the object's anchor, and an anchor inside a group is not the page origin. A
+ * drag and a resize read the linear part of this map, which a translation leaves as
+ * it is.
  */
-function linearOf(object, parent) {
+function matrixOf(object, parent) {
   const angle = (number(object.rotation) * Math.PI) / 180;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
@@ -379,8 +410,16 @@ function linearOf(object, parent) {
     b: sin * scaleX,
     c: -sin * scaleY,
     d: cos * scaleY,
+    e: 0,
+    f: 0,
   };
-  return compose(compose(parent, turnedScaled), customLinearOf(object));
+  return compose(
+    compose(
+      compose(parent, shift(number(object.x), number(object.y))),
+      turnedScaled,
+    ),
+    customMatrixOf(object),
+  );
 }
 
 /**
@@ -423,7 +462,7 @@ function boundsOf(object) {
   }
 }
 
-function walk(objects, prefix, parentTransform, parentLinear, parentOpacity, shapes) {
+function walk(objects, prefix, parentTransform, parentMatrix, parentOpacity, shapes) {
   (objects ?? []).forEach((object, index) => {
     const path = `${prefix}.objects[${index}]`;
     if (object.visible === false) {
@@ -433,7 +472,7 @@ function walk(objects, prefix, parentTransform, parentLinear, parentOpacity, sha
     const opacity = parentOpacity * number(object.opacity, 1);
     // The matrix the object's own millimetres take to the page, which its children
     // and a resize of the object itself both read.
-    const page = linearOf(object, parentLinear);
+    const page = matrixOf(object, parentMatrix);
     const shape = shapeOf(object);
     if (shape) {
       shapes.push({
@@ -442,7 +481,7 @@ function walk(objects, prefix, parentTransform, parentLinear, parentOpacity, sha
         type: object.type,
         transform,
         opacity,
-        parent: parentLinear,
+        parent: parentMatrix,
         page,
         box: boundsOf(object),
         title: `${object.id} (${object.type})`,
@@ -462,9 +501,10 @@ function walk(objects, prefix, parentTransform, parentLinear, parentOpacity, sha
  * The order is the order the renderer draws in: layers first to last, then the
  * objects of a layer in the order the array holds them, with a group's children
  * after the group. Each shape names the object's path, so a click on the canvas
- * selects the object the outline shows at that path, and carries the matrix of
- * the layer or group that holds it, so a drag moves it in that space, and the
- * matrix its own millimetres take to the page, so a resize changes its size there.
+ * selects the object the outline shows at that path, and carries the matrix that
+ * places the layer or group holding it on the page, so a drag moves it in that
+ * space, a turn and a scale measure about its anchor there, and the matrix its own
+ * millimetres take to the page, so a resize changes its size there.
  */
 export function canvasShapesOf(document) {
   const shapes = [];

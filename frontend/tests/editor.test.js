@@ -1561,6 +1561,100 @@ describe("the label editor", () => {
     expect(sent.layers[0].objects[0].objects[0]).toMatchObject({ width: 39.6, height: 10 });
   });
 
+  it("turns a group's child about its own anchor, wherever the group sits", async () => {
+    const document = renderSpec();
+    document.layers = [
+      {
+        id: "content",
+        name: "Content",
+        objects: [
+          {
+            id: "pivot",
+            type: "group",
+            x: 10,
+            y: 10,
+            objects: [
+              { id: "card", type: "rect", x: 0, y: 0, width: 20, height: 10, fill_color: "#ffffff" },
+            ],
+          },
+        ],
+      },
+    ];
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The card's anchor is the group's own origin, at (10, 10) mm. A pointer that
+    // starts 10 mm across and 2.5 mm down from it and ends 2.5 mm across and 10 mm
+    // down turns the card 61.93° about that point, not about the page origin.
+    await handleFigure(
+      wrapper,
+      "layers[0].objects[0].objects[0]",
+      ".editor__turn",
+      [160, 104.1667],
+      [100, 166.6667],
+    );
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Turned card to 61.93 degrees.",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[0].objects[0]).toMatchObject({ rotation: 61.93 });
+  });
+
+  it("scales a group's child about its own anchor, wherever the group sits", async () => {
+    const document = renderSpec();
+    document.layers = [
+      {
+        id: "content",
+        name: "Content",
+        objects: [
+          {
+            id: "pivot",
+            type: "group",
+            x: 10,
+            y: 10,
+            objects: [
+              { id: "card", type: "rect", x: 0, y: 0, width: 20, height: 10, fill_color: "#ffffff" },
+            ],
+          },
+        ],
+      },
+    ];
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The scale handle sits at (17, 7) mm in the card's own space, which is (27, 17)
+    // mm on the page. The pointer leaves for twice that distance from the anchor.
+    await handleFigure(
+      wrapper,
+      "layers[0].objects[0].objects[0]",
+      ".editor__scale",
+      [216, 141.6667],
+      [352, 200],
+    );
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Scaled card to scale_x 2, scale_y 2.",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[0].objects[0]).toMatchObject({
+      scale_x: 2,
+      scale_y: 2,
+    });
+  });
+
   it("stops a resize at the smallest size the schema accepts", async () => {
     fetches(answer({ body: template() }));
     const wrapper = await mounted();
