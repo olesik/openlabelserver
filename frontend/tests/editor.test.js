@@ -731,7 +731,7 @@ describe("the label editor", () => {
     const wrapper = await mounted();
 
     await open(wrapper);
-    await addObject(wrapper, "text", "note", { content: "Hello" }, "background");
+    await addObject(wrapper, "text", "note", { content: "Hello" }, "layers[0]");
     await press(wrapper, "Validate");
 
     const sent = JSON.parse(fetch.mock.calls[1][1].body);
@@ -784,7 +784,11 @@ describe("the label editor", () => {
 
     await open(wrapper);
     // The layer, then the groups it holds (§8.2.12), so a child can name one.
-    expect(addParents(wrapper)).toEqual(["background", "content", "layers[1].objects[1]"]);
+    expect(addParents(wrapper)).toEqual([
+      "layers[0]",
+      "layers[1]",
+      "layers[1].objects[1]",
+    ]);
 
     await addObject(wrapper, "group", "card");
     expect(wrapper.find(".editor__subject").text()).toContain("card");

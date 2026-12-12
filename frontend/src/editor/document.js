@@ -365,9 +365,9 @@ export function addTypesFor(document) {
  * Every place a new object can join a document: each layer, and every group it
  * holds, at any depth (§8.2.12).
  *
- * `key` is what the Add form names the place by: the layer id for a layer, and the
- * group's path for a group, so the places are listed in drawing order. `name` names
- * the place for a reader, from the layer down to the group, and `holder` is the
+ * `path` is the place's path in the document (`layers[1].objects[2]`), so the places
+ * are listed in drawing order and the Add form names a place by its path. `name`
+ * names the place for a reader, from the layer down to the group. `holder` is the
  * layer or group object the object joins, so the caller pushes into that object's
  * own `objects` array. `layerId` is the layer the place sits in, which is the scope
  * an object's id must be unique in (§11 rule 6), so a group's child shares its
@@ -376,14 +376,12 @@ export function addTypesFor(document) {
 export function addTargetsOf(document) {
   const targets = [];
   (document?.layers ?? []).forEach((layer, index) => {
-    const layerKey = layer.id ?? `layers[${index}]`;
-    const layerName = layer.name ?? layerKey;
     const layerPath = `layers[${index}]`;
+    const layerName = layer.name ?? layer.id ?? layerPath;
     targets.push({
-      key: layerKey,
-      name: layerName,
       path: layerPath,
-      layerId: layerKey,
+      name: layerName,
+      layerId: layer.id ?? layerPath,
       holder: layer,
     });
     const visit = (objects, path, names) => {
@@ -396,10 +394,9 @@ export function addTargetsOf(document) {
         const objectPath = `${path}.objects[${at}]`;
         const nested = [...names, object.id ?? `objects[${at}]`];
         targets.push({
-          key: objectPath,
-          name: nested.join(" / "),
           path: objectPath,
-          layerId: layerKey,
+          name: nested.join(" / "),
+          layerId: layer.id ?? layerPath,
           holder: object,
         });
         visit(object.objects, objectPath, nested);

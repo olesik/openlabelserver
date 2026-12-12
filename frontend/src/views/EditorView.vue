@@ -95,7 +95,7 @@
             <label class="editor__field">
               Layer or group
               <select v-model="addTarget" name="add_parent">
-                <option v-for="target in addTargets" :key="target.key" :value="target.key">
+                <option v-for="target in addTargets" :key="target.path" :value="target.path">
                   {{ target.name }}
                 </option>
               </select>
@@ -717,18 +717,12 @@ async function open(id = templateId.value.trim()) {
     newName.value = `${edited.value.name ?? id} copy`;
     // A new object joins the last layer until the writer names another place.
     const layers = edited.value.layers ?? [];
-    const place = addTargetsOf(edited.value).find(
-      (target) => target.holder === layers.at(-1),
-    );
-    addTarget.value = place?.key ?? "";
+    addTarget.value = layers.length ? `layers[${layers.length - 1}]` : "";
     addId.value = "";
     // The type on the form may be one this document does not offer: an `image` on a
     // document that registers no asset.
     if (!addTypes.value.includes(addType.value)) {
       addType.value = addTypes.value[0];
-    }
-    if (!addTargets.value.some((target) => target.key === addTarget.value)) {
-      addTarget.value = addTargets.value[0]?.key ?? "";
     }
     resetAddFields();
   } catch (error) {
@@ -1392,7 +1386,7 @@ function onFigureClick(shape) {
  */
 function addObject() {
   const id = addId.value.trim();
-  const target = addTargets.value.find((entry) => entry.key === addTarget.value);
+  const target = addTargets.value.find((entry) => entry.path === addTarget.value);
   if (!target) {
     addNote.value = "Choose the layer or group the object joins.";
     return;
