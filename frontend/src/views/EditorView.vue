@@ -166,8 +166,11 @@
           <p class="editor__canvas-hint">
             The shapes the document draws, in drawing order: a later object covers
             an earlier one. Click a shape to select its object, and drag it to move
-            it. A selected object with a size has a handle at its corner: drag the
-            handle to change that size. The canvas is a guide, with no fonts, no
+            it. A selected object with a size draws its box and three handles: the
+            square at the corner changes its size, the square set back from that
+            corner scales the object, and the round handle just inside the top edge
+            turns it.
+            The canvas is a guide, with no fonts, no
             barcode bars and no asset pixels; Preview shows the page the renderer
             makes.
           </p>
@@ -213,9 +216,9 @@
               <polygon v-else-if="shape.element === 'polygon'" v-bind="shape.attrs" />
               <path v-else-if="shape.element === 'path'" v-bind="shape.attrs" />
               <rect v-else v-bind="shape.attrs" />
-              <template
-                v-if="shape.path === selected?.path && shape.box && resizeFieldsOf(shape.type)"
-              >
+              <!-- The handles sit on the object's own box, so they are drawn only
+                   for an object whose document states a size. -->
+              <template v-if="shape.path === selected?.path && shape.box">
                 <rect
                   class="editor__selection"
                   :x="shape.box.x"
@@ -225,6 +228,7 @@
                   vector-effect="non-scaling-stroke"
                 />
                 <rect
+                  v-if="resizeFieldsOf(shape.type)"
                   class="editor__resize"
                   v-bind="handleOf(shape)"
                   vector-effect="non-scaling-stroke"
@@ -232,6 +236,24 @@
                   @pointermove="onResize"
                   @pointerup="endResize"
                   @pointercancel="endResize"
+                />
+                <rect
+                  class="editor__scale"
+                  v-bind="scaleHandleOf(shape)"
+                  vector-effect="non-scaling-stroke"
+                  @pointerdown="startScale(shape, $event)"
+                  @pointermove="onScale"
+                  @pointerup="endScale"
+                  @pointercancel="endScale"
+                />
+                <circle
+                  class="editor__turn"
+                  v-bind="turnHandleOf(shape)"
+                  vector-effect="non-scaling-stroke"
+                  @pointerdown="startTurn(shape, $event)"
+                  @pointermove="onTurn"
+                  @pointerup="endTurn"
+                  @pointercancel="endTurn"
                 />
               </template>
             </g>
@@ -452,6 +474,10 @@ const POLL_LIMIT = 120;
 // the canvas resizes, so a resize stops here rather than at zero.
 const MIN_SIZE = 0.1;
 
+// RenderSpec publishes no bound on `scale_x` and `scale_y`, but a scale of zero
+// collapses an object to nothing, so a scale on the canvas stops here.
+const MIN_SCALE = 0.01;
+
 const route = useRoute();
 const templateId = ref("");
 const edited = ref(null);
@@ -484,6 +510,10 @@ const editNote = ref(null);
 // y it started from and the matrix of the layer or group that holds the object.
 const drag = ref(null);
 const resize = ref(null);
+// The turn and the scale in progress: the object they change, the pointer that
+// started it and the angle or scales it started from.
+const turn = ref(null);
+const scaling = ref(null);
 // A browser sends a click after a drag ends. That click selects the object again
 // and would wipe the note that says where the drag put it, so it is swallowed.
 let swallowClick = false;
@@ -722,16 +752,22 @@ function toNumber(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-function roundMm(value) {
+/** Two decimal places: a length in millimetres, an angle or a scale. */
+function round2(value) {
   return Math.round(value * 100) / 100;
 }
 
 /**
- * The side of the resize handle, in the object's own millimetres and at the
- * bottom-right corner of its box, so the handle stays inside a small object.
+ * The side of a handle, in the object's own millimetres, so a handle stays inside a
+ * small object as well as a large one.
  */
+function handleSideOf(shape) {
+  return Math.max(0.3, Math.min(2, Math.min(shape.box.width, shape.box.height) / 4));
+}
+
+/** The resize handle: a square at the bottom-right corner of the box. */
 function handleOf(shape) {
-  const side = Math.max(0.3, Math.min(2, Math.min(shape.box.width, shape.box.height) / 4));
+  const side = handleSideOf(shape);
   return {
     x: shape.box.x + shape.box.width - side / 2,
     y: shape.box.y + shape.box.height - side / 2,
@@ -741,15 +777,113 @@ function handleOf(shape) {
 }
 
 /**
- * Start dragging the shape the pointer pressed.
- *
- * The screen reads the page's size on screen once, so a later pointer move can
- * turn a distance in pixels into millimetres. The move starts when the pointer
- * has left the spot it pressed, so a click still only selects.
+ * The scale handle: a square inside the bottom-right corner, set back along the
+ * box's diagonal, so it never covers the resize handle at that corner.
  */
-function startDrag(shape, event) {
-  if (busy.value || !shape.parent) {
+function scaleHandleOf(shape) {
+  const side = handleSideOf(shape);
+  const set = side * 1.5 + side / 2;
+  return {
+    x: shape.box.x + shape.box.width - set,
+    y: shape.box.y + shape.box.height - set,
+    width: side,
+    height: side,
+  };
+}
+
+/**
+ * The turn handle: a circle just inside the middle of the box's top edge, so it
+ * stays on the page and inside the box it belongs to.
+ */
+function turnHandleOf(shape) {
+  const side = handleSideOf(shape);
+  const radius = side / 2;
+  return {
+    cx: shape.box.x + shape.box.width / 2,
+    cy: shape.box.y + radius + side * 0.75,
+    r: radius,
+  };
+}
+
+/** §8.1: the scale an object states, which the document leaves out when it is one. */
+function scaleOf(object, name) {
+  return typeof object[name] === "number" && Number.isFinite(object[name]) ? object[name] : 1;
+}
+
+/** An angle difference folded into (−180, 180], so a turn takes the short way. */
+function wrapDegrees(value) {
+  let angle = value % 360;
+  if (angle > 180) {
+    angle -= 360;
+  }
+  if (angle <= -180) {
+    angle += 360;
+  }
+  return angle;
+}
+
+/** The page point a pointer event names, in millimetres. */
+function pagePointOf(event, rect) {
+  return {
+    x: (event.clientX - rect.left) * (canvasPage.value.width / rect.width),
+    y: (event.clientY - rect.top) * (canvasPage.value.height / rect.height),
+  };
+}
+
+/**
+ * A pointer event in the millimetres of the object's parent and from its anchor:
+ * the space a turn is measured in.
+ */
+function pointInParent(event, rect, parent, anchor) {
+  const point = pagePointOf(event, rect);
+  const { a, b, c, d } = parent;
+  const det = a * d - b * c;
+  if (!det) {
+    return null;
+  }
+  return {
+    x: (d * point.x - c * point.y) / det - anchor.x,
+    y: (a * point.y - b * point.x) / det - anchor.y,
+  };
+}
+
+/**
+ * A pointer event in the frame the object's own `scale_x` and `scale_y` stretch, and
+ * from its anchor: the space a scale is measured in. RenderSpec turns an object about
+ * its anchor (§9), so the parent point is turned back through that rotation.
+ */
+function pointInOwnAxes(event, rect, parent, anchor, rotation) {
+  const point = pointInParent(event, rect, parent, anchor);
+  if (!point) {
+    return null;
+  }
+  const angle = (toNumber(rotation) * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return { x: cos * point.x + sin * point.y, y: cos * point.y - sin * point.x };
+}
+
+/** The angle, in degrees, from the anchor to a point in the parent's axes. */
+function angleOf(point) {
+  return (Math.atan2(point.y, point.x) * 180) / Math.PI;
+}
+
+/**
+ * Start a gesture on the shape the pointer pressed.
+ *
+ * Four gestures share this start: a press on a figure moves it, and a press on one
+ * of its handles resizes, turns or scales it. Each reads the page's size on screen
+ * once, so a later pointer move can turn pixels into millimetres, and each ends the
+ * same way. `when` says whether this shape may start the gesture, `handle` marks a
+ * press on a handle — the figure's own move must not read it too — and `part` gives
+ * what the gesture needs, or `null` when the press names nothing it can work on.
+ */
+function startGesture(ref, shape, event, { when, handle = false, part } = {}) {
+  if (busy.value || (when && !when())) {
     return;
+  }
+  if (handle) {
+    event.stopPropagation?.();
   }
   swallowClick = false;
   selectPath(shape.path);
@@ -759,16 +893,18 @@ function startDrag(shape, event) {
   if (!entry || !rect?.width || !rect?.height) {
     return;
   }
-  drag.value = {
+  const state = part ? part(entry, rect) : {};
+  if (!state) {
+    return;
+  }
+  ref.value = {
     path: shape.path,
     pointer: event.pointerId,
     screenX: event.clientX,
     screenY: event.clientY,
-    x: toNumber(entry.object.x),
-    y: toNumber(entry.object.y),
     rect,
-    parent: shape.parent,
     moved: false,
+    ...state,
   };
   try {
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -776,6 +912,85 @@ function startDrag(shape, event) {
     // A pointer the browser does not track leaves the move to the element itself.
   }
   event.preventDefault?.();
+}
+
+/**
+ * Carry a gesture on: find the object it changes, and let the gesture apply what
+ * the pointer asks for. The first change joins the unsaved document; a press that
+ * has changed nothing yet leaves the object alone, so a click only selects.
+ */
+function stepGesture(ref, event, apply) {
+  const state = ref.value;
+  if (!state) {
+    return;
+  }
+  const entry = entries.value.find((candidate) => candidate.path === state.path);
+  if (!entry) {
+    ref.value = null;
+    return;
+  }
+  if (!apply(state, entry, event) || state.moved) {
+    return;
+  }
+  state.moved = true;
+  forgetAnswers();
+  dirty.value = true;
+}
+
+/**
+ * Finish a gesture, and say what it did to the object when it changed it. The
+ * click a browser sends after a gesture would select the object again and drop
+ * that note, so the click is swallowed.
+ */
+function endGesture(ref, note) {
+  const state = ref.value;
+  ref.value = null;
+  if (!state?.moved) {
+    return;
+  }
+  swallowClick = true;
+  const entry = entries.value.find((candidate) => candidate.path === state.path);
+  if (entry) {
+    editNote.value = note(entry, state);
+  }
+}
+
+/** The distance the pointer travelled since the press, in the page's millimetres. */
+function travelOf(state, event) {
+  return {
+    dx: (event.clientX - state.screenX) * (canvasPage.value.width / state.rect.width),
+    dy: (event.clientY - state.screenY) * (canvasPage.value.height / state.rect.height),
+  };
+}
+
+/**
+ * A distance on the page turned back through a linear map to the millimetres of
+ * the object's own axes, or `null` when the map collapses them (§9).
+ */
+function backThrough(matrix, dx, dy) {
+  const { a, b, c, d } = matrix;
+  const det = a * d - b * c;
+  if (!det) {
+    return null;
+  }
+  return { x: (d * dx - c * dy) / det, y: (a * dy - b * dx) / det };
+}
+
+/**
+ * Start dragging the shape the pointer pressed.
+ *
+ * The move starts when the pointer has left the spot it pressed, so a click still
+ * only selects.
+ */
+function startDrag(shape, event) {
+  startGesture(drag, shape, event, {
+    when: () => shape.parent,
+    part: (entry) => ({
+      x: toNumber(entry.object.x),
+      y: toNumber(entry.object.y),
+      parent: shape.parent,
+    }),
+  });
 }
 
 /**
@@ -788,88 +1003,46 @@ function startDrag(shape, event) {
  * the object's own offsets, so this edit changes no other property.
  */
 function onDrag(event) {
-  const state = drag.value;
-  if (!state) {
-    return;
-  }
-  const entry = entries.value.find((candidate) => candidate.path === state.path);
-  if (!entry) {
-    drag.value = null;
-    return;
-  }
-  const ratioX = canvasPage.value.width / state.rect.width;
-  const ratioY = canvasPage.value.height / state.rect.height;
-  const dx = (event.clientX - state.screenX) * ratioX;
-  const dy = (event.clientY - state.screenY) * ratioY;
-  if (!state.moved && Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) {
-    return;
-  }
-  const { a, b, c, d } = state.parent;
-  const det = a * d - b * c;
-  if (!det) {
-    return;
-  }
-  entry.object.x = roundMm(state.x + (d * dx - c * dy) / det);
-  entry.object.y = roundMm(state.y + (a * dy - b * dx) / det);
-  if (!state.moved) {
-    state.moved = true;
-    forgetAnswers();
-    dirty.value = true;
-  }
+  stepGesture(drag, event, (state, entry) => {
+    const { dx, dy } = travelOf(state, event);
+    if (!state.moved && Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) {
+      return false;
+    }
+    const own = backThrough(state.parent, dx, dy);
+    if (!own) {
+      return false;
+    }
+    entry.object.x = round2(state.x + own.x);
+    entry.object.y = round2(state.y + own.y);
+    return true;
+  });
 }
 
 /** Finish a drag, and say where the object now sits when it moved. */
 function endDrag() {
-  const state = drag.value;
-  drag.value = null;
-  if (!state?.moved) {
-    return;
-  }
-  swallowClick = true;
-  const entry = entries.value.find((candidate) => candidate.path === state.path);
-  if (entry) {
-    editNote.value = `Moved ${entry.object.id} to x ${entry.object.x}, y ${entry.object.y} mm. Save stores the change.`;
-  }
+  endGesture(drag, (entry) => {
+    const { id, x, y } = entry.object;
+    return `Moved ${id} to x ${x}, y ${y} mm. Save stores the change.`;
+  });
 }
 
 /**
  * Start resizing the selected object from the handle at its bottom-right corner.
  *
  * The handle sits inside the shape's figure, so the press is stopped before the
- * figure's drag reads it: a press on the handle resizes instead of moving. The
- * screen reads the page's size on screen once, as a drag does.
+ * figure's drag reads it: a press on the handle resizes instead of moving.
  */
 function startResize(shape, event) {
-  if (busy.value || !shape.box || !shape.page) {
-    return;
-  }
-  event.stopPropagation?.();
-  event.preventDefault?.();
-  swallowClick = false;
-  selectPath(shape.path);
-  const entry = entries.value.find((candidate) => candidate.path === shape.path);
   const fields = resizeFieldsOf(shape.type);
-  const svg = event.currentTarget.closest?.("svg");
-  const rect = svg?.getBoundingClientRect?.();
-  if (!entry || !fields || !rect?.width || !rect?.height) {
-    return;
-  }
-  resize.value = {
-    path: shape.path,
-    pointer: event.pointerId,
-    screenX: event.clientX,
-    screenY: event.clientY,
-    sizes: fields.map((name) => toNumber(entry.object[name])),
-    fields,
-    rect,
-    page: shape.page,
-    moved: false,
-  };
-  try {
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-  } catch {
-    // A pointer the browser does not track leaves the move to the element itself.
-  }
+  startGesture(resize, shape, event, {
+    handle: true,
+    when: () => shape.box && shape.page && fields,
+    part: (entry) => ({
+      sizes: fields.map((name) => toNumber(entry.object[name])),
+      fields,
+      page: shape.page,
+    }),
+  });
 }
 
 /**
@@ -885,57 +1058,156 @@ function startResize(shape, event) {
  * document keeps a size the schema accepts.
  */
 function onResize(event) {
-  const state = resize.value;
-  if (!state) {
-    return;
-  }
-  const entry = entries.value.find((candidate) => candidate.path === state.path);
-  if (!entry) {
-    resize.value = null;
-    return;
-  }
-  const ratioX = canvasPage.value.width / state.rect.width;
-  const ratioY = canvasPage.value.height / state.rect.height;
-  const dx = (event.clientX - state.screenX) * ratioX;
-  const dy = (event.clientY - state.screenY) * ratioY;
-  if (!state.moved && Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) {
-    return;
-  }
-  const { a, b, c, d } = state.page;
-  const det = a * d - b * c;
-  if (!det) {
-    return;
-  }
-  const ownX = (d * dx - c * dy) / det;
-  const ownY = (a * dy - b * dx) / det;
-  const [first, second] = state.fields;
-  if (second) {
-    entry.object[first] = roundMm(Math.max(MIN_SIZE, state.sizes[0] + ownX));
-    entry.object[second] = roundMm(Math.max(MIN_SIZE, state.sizes[1] + ownY));
-  } else {
-    entry.object[first] = roundMm(Math.max(MIN_SIZE, state.sizes[0] + (ownX + ownY) / 2));
-  }
-  if (!state.moved) {
-    state.moved = true;
-    forgetAnswers();
-    dirty.value = true;
-  }
+  stepGesture(resize, event, (state, entry) => {
+    const { dx, dy } = travelOf(state, event);
+    if (!state.moved && Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) {
+      return false;
+    }
+    const own = backThrough(state.page, dx, dy);
+    if (!own) {
+      return false;
+    }
+    const [first, second] = state.fields;
+    if (second) {
+      entry.object[first] = round2(Math.max(MIN_SIZE, state.sizes[0] + own.x));
+      entry.object[second] = round2(Math.max(MIN_SIZE, state.sizes[1] + own.y));
+    } else {
+      const mean = (own.x + own.y) / 2;
+      entry.object[first] = round2(Math.max(MIN_SIZE, state.sizes[0] + mean));
+    }
+    return true;
+  });
 }
 
 /** Finish a resize, and say what size the object now has when it changed. */
 function endResize() {
-  const state = resize.value;
-  resize.value = null;
-  if (!state?.moved) {
-    return;
-  }
-  // The click a browser sends after the resize would drop the note; it is swallowed.
-  swallowClick = true;
-  const entry = entries.value.find((candidate) => candidate.path === state.path);
-  if (entry) {
+  endGesture(resize, (entry, state) => {
     const sizes = state.fields.map((name) => `${name} ${entry.object[name]}`).join(", ");
-    editNote.value = `Resized ${entry.object.id} to ${sizes} mm. Save stores the change.`;
-  }
+    return `Resized ${entry.object.id} to ${sizes} mm. Save stores the change.`;
+  });
+}
+
+/**
+ * Start turning the selected object from the round handle on its box.
+ *
+ * RenderSpec turns an object clockwise about its own anchor (§9), so the screen
+ * reads the angle the pointer takes about that anchor, in the space of the layer or
+ * group that holds the object, and adds the short way round to the rotation the
+ * object already has.
+ */
+function startTurn(shape, event) {
+  startGesture(turn, shape, event, {
+    handle: true,
+    when: () => shape.box && shape.parent,
+    part: (entry, rect) => {
+      const anchor = { x: toNumber(entry.object.x), y: toNumber(entry.object.y) };
+      const point = pointInParent(event, rect, shape.parent, anchor);
+      if (!point || (Math.abs(point.x) < 1e-6 && Math.abs(point.y) < 1e-6)) {
+        return null;
+      }
+      return {
+        parent: shape.parent,
+        anchor,
+        rotation: toNumber(entry.object.rotation),
+        angle: angleOf(point),
+        turned: 0,
+      };
+    },
+  });
+}
+
+/**
+ * Turn the object by the angle the pointer travels about its anchor, in degrees and
+ * rounded to two places. A pointer that does not move leaves the rotation as it is.
+ */
+function onTurn(event) {
+  stepGesture(turn, event, (state, entry) => {
+    const point = pointInParent(event, state.rect, state.parent, state.anchor);
+    if (!point || (Math.abs(point.x) < 1e-6 && Math.abs(point.y) < 1e-6)) {
+      return false;
+    }
+    const angle = angleOf(point);
+    state.turned += wrapDegrees(angle - state.angle);
+    state.angle = angle;
+    if (!state.moved && Math.abs(state.turned) < 0.05) {
+      return false;
+    }
+    entry.object.rotation = round2(state.rotation + state.turned);
+    return true;
+  });
+}
+
+/** Finish a turn, and say what angle the object now has when it changed. */
+function endTurn() {
+  endGesture(turn, (entry) => {
+    return `Turned ${entry.object.id} to ${entry.object.rotation} degrees. Save stores the change.`;
+  });
+}
+
+/**
+ * Start scaling the selected object from the square set back from its corner.
+ *
+ * The distance from the anchor is read in the frame the object's own rotation
+ * leaves, and divided by the distance the press started at: the press changes
+ * nothing, and dragging away from the anchor grows the object along each axis. A
+ * scale stays at or above `MIN_SCALE`, so an object never collapses to nothing.
+ */
+function startScale(shape, event) {
+  startGesture(scaling, shape, event, {
+    handle: true,
+    when: () => shape.box && shape.parent,
+    part: (entry, rect) => {
+      const anchor = { x: toNumber(entry.object.x), y: toNumber(entry.object.y) };
+      const rotation = toNumber(entry.object.rotation);
+      const start = pointInOwnAxes(event, rect, shape.parent, anchor, rotation);
+      if (!start || (Math.abs(start.x) < 1e-3 && Math.abs(start.y) < 1e-3)) {
+        return null;
+      }
+      return {
+        parent: shape.parent,
+        anchor,
+        rotation,
+        scales: [scaleOf(entry.object, "scale_x"), scaleOf(entry.object, "scale_y")],
+        start,
+      };
+    },
+  });
+}
+
+/**
+ * Scale the object by the ratio the pointer's distance from its anchor changed, on
+ * each of its own axes. An axis whose first distance is zero keeps its scale, because
+ * no ratio can be read from it, and neither scale goes under `MIN_SCALE`.
+ */
+function onScale(event) {
+  stepGesture(scaling, event, (state, entry) => {
+    const point = pointInOwnAxes(
+      event,
+      state.rect,
+      state.parent,
+      state.anchor,
+      state.rotation,
+    );
+    if (!point) {
+      return false;
+    }
+    const ratioX = Math.abs(state.start.x) < 1e-3 ? 1 : point.x / state.start.x;
+    const ratioY = Math.abs(state.start.y) < 1e-3 ? 1 : point.y / state.start.y;
+    if (!state.moved && Math.abs(ratioX - 1) < 0.01 && Math.abs(ratioY - 1) < 0.01) {
+      return false;
+    }
+    entry.object.scale_x = round2(Math.max(MIN_SCALE, state.scales[0] * ratioX));
+    entry.object.scale_y = round2(Math.max(MIN_SCALE, state.scales[1] * ratioY));
+    return true;
+  });
+}
+
+/** Finish a scale, and say what scales the object now has when it changed. */
+function endScale() {
+  endGesture(scaling, (entry) => {
+    const scales = `scale_x ${entry.object.scale_x}, scale_y ${entry.object.scale_y}`;
+    return `Scaled ${entry.object.id} to ${scales}. Save stores the change.`;
+  });
 }
 
 /**
@@ -1431,7 +1703,24 @@ onBeforeUnmount(discardPreview);
   fill: #b3261e;
   stroke: #ffffff;
   stroke-width: 1;
+  stroke-dasharray: none;
   cursor: nwse-resize;
+}
+
+.editor__scale {
+  fill: #ffffff;
+  stroke: #b3261e;
+  stroke-width: 1;
+  stroke-dasharray: none;
+  cursor: nwse-resize;
+}
+
+.editor__turn {
+  fill: #b3261e;
+  stroke: #ffffff;
+  stroke-width: 1;
+  stroke-dasharray: none;
+  cursor: grab;
 }
 
 .editor__canvas-note {

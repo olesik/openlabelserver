@@ -220,6 +220,19 @@ resize joins the unsaved document as a drag does. A type whose size is not one
 number the canvas can change — a `line`, a `polyline`, a `polygon`, a `path` — and
 an object whose size the document leaves out draw no handle.
 
+That box carries two more handles. The square set back from the corner scales the
+object: the distance from its anchor along each of its own axes, once at the press
+and once at the pointer, gives the ratio, so a press changes nothing and a drag away
+from the anchor grows the object. The ratio is read before the scale the document
+states, so the scale follows the pointer rather than the pixels, and a scale stops
+at 0.01, because a scale of zero would collapse the object to nothing. The round
+handle just inside the middle of the top edge turns it: the angle the pointer takes about the
+anchor gives the change, in degrees clockwise RenderSpec §9 names, and the object's
+`rotation` is set to two places. A turn and a scale join the unsaved document as a
+drag and a resize do, and a press that does not move changes nothing. An object the
+canvas reads no box for — a `line`, a `polyline`, a `polygon`, a `path`, a `group`,
+and a `text` whose document leaves its `width` out — draws no handle at all.
+
 Add offers every object type except a `group`, which needs its children, so that
 type waits for the step that authors them. An `image` is offered when the document
 registers an asset: RenderSpec requires its `asset_id` to be the id of an asset the
@@ -241,7 +254,9 @@ validate and save requests, the answers a change clears, the save's own answer,
 the reasons shown on a rejection, the preview (the submitted `document`, the page
 and its file, a fresh job per press, the page dropped on a change, a failed job's
 reason and the stop on unmount), the template the form creates with its reasons,
-the object Add joins (its required properties, the layer it names, the types it
+the handles a selected object draws, the turn a drag on the round handle makes and
+the scale its square handle makes, the object Add joins (its required properties,
+the layer it names, the types it
 does not offer, the values it refuses, the `points` list it reads for a
 `polyline` and a `polygon`, and the asset ids an `image` offers), and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
@@ -259,7 +274,10 @@ handle: a `border_rect` of 88 × 27 mm became 117.65 × 42.67 mm in one drag and
 `0,0 5,0 0,5` joined the document, the canvas drew it, and Validate accepted the
 document that carried it, and the asset field: on a document that registers
 `logo`, the Type list offered `image` and the Asset ID field offered `logo`, and
-the image the form added drew a 30 × 20 mm guide the server accepted. The tests
+the image the form added drew a 30 × 20 mm guide the server accepted, and the
+canvas handles: on a 20 × 10 mm rect the round handle turned it to 22.71° and the
+square handle scaled it to 1.67 across and 1.11 down, and Validate accepted the
+document. The tests
 still mount the screen in jsdom against a mocked `fetch`, and no browser has shown
 the preview, the Delete button or the order buttons against a live backend.
 
