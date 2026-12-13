@@ -179,16 +179,20 @@ that holds it, keep it in its layer or group, and stop at the two ends, where
 they are disabled. The screen selects the object again where it now sits, says
 what it moved and marks the document unsaved.
 
-Move to puts the selected object into a group, or back out to its layer. RenderSpec
-holds an object in one layer or in one group of that layer (§8.2.12), so the field
-lists the layer the object sits in and every group that layer holds, at any depth.
-The place that holds it now is left out, because it would move nothing, and a group
-is not offered itself or a group it holds. The object keeps its id and stays in its
-layer, so the move cannot repeat an id in that layer (§11 rule 6) and the document
-stays one the server accepts. It joins the end of that place's array, so it draws
-over the objects already there (§8.1). The field goes back to its empty choice at
-once, never showing a place the object has left, and the screen says where it went
-and marks the document unsaved.
+Move to puts the selected object into another place in the document: another
+layer, a group of any layer, or back out to the layer it sits in. RenderSpec holds
+an object in one layer or in one group of a layer (§8.2.12), so the field lists
+every layer and every group a layer holds, at any depth, in drawing order. The place
+that holds it now is left out, because it would move nothing, and a group is not
+offered itself or a group it holds. A place in a layer that already holds an object
+with the object's id is left out too, because §11 rule 6 keeps an id unique in its
+layer, a group's children counted, and the field says so under it, so the field
+never offers a move the server must reject. The object joins the end of that place's
+array, so it draws over the objects already there (§8.1); a move into another layer
+puts the object in that layer, which draws where §6 rule 2 places the whole layer
+over the page. The field goes back to its empty choice at once, never showing a
+place the object has left, and the screen says where it went and marks the document
+unsaved.
 
 The canvas beside the outline draws the shapes the document holds, in the order
 the renderer draws them: a later object covers an earlier one. It reads the same
@@ -307,9 +311,11 @@ children a later Add puts inside it, at any depth, and an id a group's child alr
 holds, and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
-and no further at either end, the move into a group at any depth and back out to
-the layer with the document Validate sends, and the places the field offers and
-leaves out, the canvas draws: the page or one label, every
+and no further at either end, the move into a group at any depth, into another
+layer and into a group of another layer, and back out to the layer, with the
+document Validate sends, and the places the field offers and leaves out across the
+whole document, a layer that already holds the object's id among them, the canvas
+draws: the page or one label, every
 object type in its own millimetres, the transforms and the `transforms` list the
 document sets, opacity and visibility, the object a click selects, and one label
 of a stock, the `transforms` list the panel adds: a translate and a scale in the
@@ -340,8 +346,13 @@ removing the entries one at a time left the list empty and the shape back at
 still mount the screen in jsdom against a mocked `fetch`, and the Move to field was
 used in Chromium against a live backend: the field offered a `text` the layer and
 the group above it, the `text` moved into the group and a barcode moved back out
-to the layer, and Validate accepted the document that carried both. No browser has
-shown the preview, the Delete button or the order buttons against a live backend.
+to the layer, and Validate accepted the document that carried both. A second visit
+moved a `text` from Text Content into Border Layer: the outline listed it under
+Border Layer, the canvas drew it after that layer's border, the screen said it moved
+into the layer, and Validate accepted the document. On a document whose Border Layer
+already held the same id, the field offered the other layer alone and the hint said
+why Border Layer was missing. No browser has shown the preview, the Delete button or
+the order buttons against a live backend.
 
 ## Preview
 

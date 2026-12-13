@@ -213,6 +213,14 @@ async function moveInto(wrapper, place) {
   await flushPromises();
 }
 
+/** The place paths the Move to field offers, its empty choice first. */
+function placeOptions(wrapper) {
+  return wrapper
+    .find("select[name='move_parent']")
+    .findAll("option")
+    .map((option) => option.attributes("value"));
+}
+
 async function press(wrapper, label) {
   await wrapper.findAll("button").find((button) => button.text() === label).trigger("click");
   await flushPromises();
@@ -1288,29 +1296,126 @@ describe("the label editor", () => {
     expect(sent.layers[1].objects[1].objects).toEqual([]);
   });
 
-  it("offers the places in the object's own layer alone", async () => {
+  it("offers every place in the document, apart from the one that holds the object", async () => {
     fetches(answer({ body: template() }));
     const wrapper = await mounted();
 
     await open(wrapper);
 
-    // The object sits in a group of Content, so the layer is the one place left: the
-    // group that holds it would move nothing, and Background is another layer.
+    // The object sits in a group of Content, so that group would move nothing, and
+    // both layers are places it can join.
     await selectObject(wrapper, "shipping.barcode");
-    const places = wrapper
-      .find("select[name='move_parent']")
-      .findAll("option")
-      .map((option) => option.attributes("value"));
-    expect(places).toEqual(["", "layers[1]"]);
+    expect(placeOptions(wrapper)).toEqual(["", "layers[0]", "layers[1]"]);
+    expect(wrapper.find("select[name='move_parent']").text()).toContain("Background");
     expect(wrapper.find("select[name='move_parent']").text()).toContain("Content");
 
-    // A group cannot move into itself or into a group it holds.
-    await selectObject(wrapper, "codes");
-    expect(wrapper.find("select[name='move_parent']").exists()).toBe(false);
-
-    // A layer with no group gives its own objects no other place at all.
+    // An object directly in a layer can join another layer, or a group it holds.
     await selectObject(wrapper, "frame");
-    expect(wrapper.find("select[name='move_parent']").exists()).toBe(false);
+    expect(placeOptions(wrapper)).toEqual(["", "layers[1]", "layers[1].objects[1]"]);
+
+    // A group sits in a layer, so it can move to another layer but not into
+    // itself, and the layer that holds it would move nothing.
+    await selectObject(wrapper, "codes");
+    expect(placeOptions(wrapper)).toEqual(["", "layers[0]"]);
+  });
+
+  it("moves an object into another layer", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await moveInto(wrapper, "layers[0]");
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Moved title into the layer Background",
+    );
+    expect(wrapper.find(".editor__subject").text()).toContain("layers[0].objects[1]");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    // The object joins the end of that layer's array, so it draws over the objects
+    // already there, and the layer draws over the one below it (§6 rule 2).
+    expect(
+      wrapper.findAll(".editor__figure").map((shape) => shape.attributes("data-path")),
+    ).toEqual([
+      "layers[0].objects[0]",
+      "layers[0].objects[1]",
+      "layers[1].objects[0].objects[0]",
+    ]);
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects.map((object) => object.id)).toEqual(["frame", "title"]);
+    expect(sent.layers[1].objects.map((object) => object.id)).toEqual(["codes"]);
+  });
+
+  it("moves an object into a group of another layer", async () => {
+    const document = renderSpec();
+    document.layers[0].objects.push({
+      id: "frame_group",
+      type: "group",
+      x: 0,
+      y: 0,
+      objects: [],
+    });
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await moveInto(wrapper, "layers[0].objects[1]");
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Moved title into the group Background / frame_group",
+    );
+    expect(wrapper.find(".editor__subject").text()).toContain(
+      "layers[0].objects[1].objects[0]",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[0].objects[1].objects.map((object) => object.id)).toEqual(["title"]);
+    expect(sent.layers[1].objects.map((object) => object.id)).toEqual(["codes"]);
+  });
+
+  it("leaves out a layer that already holds the object's id", async () => {
+    const document = renderSpec();
+    // §11 rule 6 keeps an id unique in its layer, so Background can hold this id
+    // just as Content's barcode does.
+    document.layers[0].objects.push({
+      id: "shipping.barcode",
+      type: "text",
+      x: 2,
+      y: 2,
+      content: "Taken",
+    });
+    fetches(answer({ body: template({ document }) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The barcode shows the content it states, so the two objects that share the
+    // id are told apart by it.
+    const barcode = wrapper
+      .findAll(".editor__object")
+      .find(
+        (button) =>
+          button.find("strong").text() === "shipping.barcode" &&
+          button.text().includes("ABC-123"),
+      );
+    await barcode.trigger("click");
+    await flushPromises();
+
+    expect(placeOptions(wrapper)).toEqual(["", "layers[1]"]);
+    expect(wrapper.find("select[name='move_parent']").text()).not.toContain("Background");
+    expect(wrapper.find(".editor__move-hint").text()).toContain(
+      "already holds an object with this id",
+    );
   });
 
   it("drops the server's answer when an object is deleted", async () => {
