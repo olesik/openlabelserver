@@ -207,6 +207,12 @@ async function selectObject(wrapper, id) {
   await flushPromises();
 }
 
+/** Move the selected object into the layer or group the panel's field names. */
+async function moveInto(wrapper, place) {
+  await wrapper.find("select[name='move_parent']").setValue(place);
+  await flushPromises();
+}
+
 async function press(wrapper, label) {
   await wrapper.findAll("button").find((button) => button.text() === label).trigger("click");
   await flushPromises();
@@ -1220,6 +1226,105 @@ describe("the label editor", () => {
     await selectObject(wrapper, "codes");
     expect(button(wrapper, "Send back one place").attributes("disabled")).toBeUndefined();
     expect(button(wrapper, "Bring forward one place").attributes("disabled")).toBeDefined();
+  });
+
+  it("moves the selected object into a group at any depth", async () => {
+    const document = renderSpec();
+    document.layers[1].objects[1].objects.push({
+      id: "inner",
+      type: "group",
+      x: 0,
+      y: 0,
+      objects: [{ id: "note", type: "text", x: 5, y: 50, content: "Handle with care" }],
+    });
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await press(wrapper, "Validate");
+    expect(wrapper.text()).toContain("The server accepts this document.");
+
+    await moveInto(wrapper, "layers[1].objects[1].objects[1]");
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Moved title into the group Content / codes / inner",
+    );
+    // The group moved up by one place when title left the layer above it.
+    expect(wrapper.find(".editor__subject").text()).toContain(
+      "layers[1].objects[0].objects[1].objects[1]",
+    );
+    expect(wrapper.text()).not.toContain("The server accepts this document.");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+    expect(wrapper.find("select[name='move_parent']").element.value).toBe("");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[2][1].body);
+    expect(sent.layers[1].objects.map((object) => object.id)).toEqual(["codes"]);
+    expect(sent.layers[1].objects[0].objects.map((object) => object.id)).toEqual([
+      "shipping.barcode",
+      "inner",
+    ]);
+    expect(sent.layers[1].objects[0].objects[1].objects.map((object) => object.id)).toEqual([
+      "note",
+      "title",
+    ]);
+    expect(sent.layers[1].objects[0].objects[1].objects[1].content).toBe("OpenLabel");
+  });
+
+  it("moves a group's child back out to its layer", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "shipping.barcode");
+    await moveInto(wrapper, "layers[1]");
+
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Moved shipping.barcode out to the layer Content",
+    );
+    expect(wrapper.find(".editor__subject").text()).toContain("layers[1].objects[2]");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects.map((object) => object.id)).toEqual([
+      "title",
+      "codes",
+      "shipping.barcode",
+    ]);
+    expect(sent.layers[1].objects[1].objects).toEqual([]);
+  });
+
+  it("offers the places in the object's own layer alone", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+
+    // The object sits in a group of Content, so the layer is the one place left: the
+    // group that holds it would move nothing, and Background is another layer.
+    await selectObject(wrapper, "shipping.barcode");
+    const places = wrapper
+      .find("select[name='move_parent']")
+      .findAll("option")
+      .map((option) => option.attributes("value"));
+    expect(places).toEqual(["", "layers[1]"]);
+    expect(wrapper.find("select[name='move_parent']").text()).toContain("Content");
+
+    // A group cannot move into itself or into a group it holds.
+    await selectObject(wrapper, "codes");
+    expect(wrapper.find("select[name='move_parent']").exists()).toBe(false);
+
+    // A layer with no group gives its own objects no other place at all.
+    await selectObject(wrapper, "frame");
+    expect(wrapper.find("select[name='move_parent']").exists()).toBe(false);
   });
 
   it("drops the server's answer when an object is deleted", async () => {

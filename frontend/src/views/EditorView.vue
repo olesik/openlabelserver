@@ -397,6 +397,17 @@
                 Bring forward one place
               </button>
             </div>
+            <!-- RenderSpec holds an object in one layer or in one group of that layer
+                 (§8.2.12), so an object moves between those places alone. -->
+            <label v-if="moveTargets.length" class="editor__field">
+              Move to
+              <select name="move_parent" :disabled="busy" @change="moveInto">
+                <option value="">Choose a layer or group</option>
+                <option v-for="target in moveTargets" :key="target.path" :value="target.path">
+                  {{ target.name }}
+                </option>
+              </select>
+            </label>
             <p v-if="fields.length === 0">This object type publishes no editable property.</p>
             <form class="editor__properties">
               <label
@@ -624,6 +635,8 @@ import {
   layerIdsOf,
   moveLayer,
   moveObject,
+  moveObjectTo,
+  moveTargetsOf,
   objectsOf,
   ownerOf,
   pointsOf,
@@ -745,6 +758,11 @@ const canMoveBack = computed(() => (slot.value ? slot.value.index > 0 : false));
 
 const canMoveForward = computed(() =>
   slot.value ? slot.value.index < slot.value.objects.length - 1 : false,
+);
+
+/** The places in the selected object's own layer it can move into or out to. */
+const moveTargets = computed(() =>
+  selected.value ? moveTargetsOf(edited.value, selected.value.path) : [],
 );
 
 /** The properties the Add form asks for: the ones the chosen type requires. */
@@ -1194,6 +1212,38 @@ function move(step) {
   const place = depth > 1 ? "its group" : "the layer";
   const way = step < 0 ? "one place back in" : "one place forward in";
   editNote.value = `Moved ${object.id} ${way} ${place}. Save stores the change.`;
+}
+
+/**
+ * Move the selected object into the layer or group the field names, or back out to
+ * its layer.
+ *
+ * The field offers the places in the object's own layer (§8.2.12), so the object
+ * keeps its id unique in that layer (§11 rule 6). It joins the end of that place's
+ * array, so it draws over the objects already there (§8.1). The field goes back to
+ * its empty choice at once, so it never shows a place the object has left. Every
+ * answer on screen and the preview page describe the document before the move, so
+ * both go; the change joins the unsaved document.
+ */
+function moveInto(event) {
+  const placePath = event.target.value;
+  event.target.value = "";
+  if (!selected.value || !placePath) {
+    return;
+  }
+  const object = selected.value.object;
+  const place = moveObjectTo(edited.value, selected.value.path, placePath);
+  if (!place) {
+    return;
+  }
+  forgetAnswers();
+  selected.value = entries.value.find((entry) => entry.object === object) ?? null;
+  dirty.value = true;
+  const where =
+    place.holder.type === "group"
+      ? `into the group ${place.name}`
+      : `out to the layer ${place.name}`;
+  editNote.value = `Moved ${object.id} ${where}. Save stores the change.`;
 }
 
 function toNumber(value) {
