@@ -218,6 +218,14 @@ async function press(wrapper, label) {
   await flushPromises();
 }
 
+/** Press a key on the window, as the browser does while the screen is open. */
+async function pressKey(init) {
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+  );
+  await flushPromises();
+}
+
 /** Make one `transforms` entry from the panel's form, as the reader does. */
 async function addTransform(wrapper, type, values = {}) {
   await wrapper.find("select[name='transform_type']").setValue(type);
@@ -2130,6 +2138,146 @@ describe("the label editor's transforms", () => {
     await press(wrapper, "Validate");
     const sent = JSON.parse(fetch.mock.calls[1][1].body);
     expect(sent.layers[1].objects[0]).not.toHaveProperty("transforms");
+  });
+});
+
+describe("the label editor's undo and redo", () => {
+  it("takes back a change and puts it again", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Undo");
+    expect(wrapper.find("#object-content").element.value).toBe("OpenLabel");
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Undid the last change.");
+    // The undo put the document the server holds back, so nothing waits to be saved.
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+
+    await press(wrapper, "Redo");
+    expect(wrapper.find("#object-content").element.value).toBe("Edited");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[0].content).toBe("Edited");
+  });
+
+  it("takes back a drag on the canvas as one edit", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // Two pointer moves are one drag, and one drag is one edit.
+    stubPageSize(wrapper);
+    const shape = figure(wrapper, "layers[1].objects[0]");
+    await shape.trigger("pointerdown", { clientX: 100, clientY: 100, pointerId: 1 });
+    await shape.trigger("pointermove", { clientX: 120, clientY: 100, pointerId: 1 });
+    await shape.trigger("pointermove", { clientX: 140, clientY: 100, pointerId: 1 });
+    await shape.trigger("pointerup", { clientX: 140, clientY: 100, pointerId: 1 });
+    await flushPromises();
+    expect(figure(wrapper, "layers[1].objects[0]").attributes("transform")).toBe(
+      "translate(10 5)",
+    );
+
+    await press(wrapper, "Undo");
+    expect(figure(wrapper, "layers[1].objects[0]").attributes("transform")).toBe(
+      "translate(5 5)",
+    );
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+
+    await press(wrapper, "Redo");
+    expect(figure(wrapper, "layers[1].objects[0]").attributes("transform")).toBe(
+      "translate(10 5)",
+    );
+  });
+
+  it("brings back a deleted object", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "frame");
+    await press(wrapper, "Delete this object");
+    expect(objectButton(wrapper, "frame")).toBeUndefined();
+
+    await press(wrapper, "Undo");
+    expect(objectButton(wrapper, "frame")).toBeDefined();
+    expect(wrapper.findAll(".editor__object")).toHaveLength(4);
+  });
+
+  it("keeps one field's typing as one edit", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edit");
+    await wrapper.find("#object-content").setValue("Edited");
+
+    await press(wrapper, "Undo");
+    expect(wrapper.find("#object-content").element.value).toBe("OpenLabel");
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+  });
+
+  it("offers no undo before an edit, nor for a change it refuses", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+    expect(button(wrapper, "Redo").element.disabled).toBe(true);
+
+    await selectObject(wrapper, "title");
+    // RenderSpec requires `content` of a text, so the field keeps its value and the
+    // document does not change: there is nothing to take back.
+    await wrapper.find("#object-content").setValue("");
+    expect(wrapper.find("#object-content").element.value).toBe("OpenLabel");
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+  });
+
+  it("takes back and puts again from the keyboard", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+
+    await pressKey({ key: "z", ctrlKey: true });
+    expect(wrapper.find("#object-content").element.value).toBe("OpenLabel");
+
+    await pressKey({ key: "y", ctrlKey: true });
+    expect(wrapper.find("#object-content").element.value).toBe("Edited");
+
+    await pressKey({ key: "z", ctrlKey: true });
+    expect(wrapper.find("#object-content").element.value).toBe("OpenLabel");
+    await pressKey({ key: "z", ctrlKey: true, shiftKey: true });
+    expect(wrapper.find("#object-content").element.value).toBe("Edited");
+  });
+
+  it("drops the server's answer when it takes an edit back", async () => {
+    fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+    await press(wrapper, "Validate");
+    expect(wrapper.text()).toContain("The server accepts this document.");
+
+    await press(wrapper, "Undo");
+    expect(wrapper.text()).not.toContain("The server accepts this document.");
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Undid the last change.");
   });
 });
 

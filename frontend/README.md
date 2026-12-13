@@ -270,6 +270,22 @@ removed holds no list at all, as any other cleared optional property is removed.
 The canvas draws the list as it stands, so a turn, a scale or a move the entry
 makes can be seen without a render job.
 
+Undo takes back the last edit and Redo puts it again, from the two buttons beside
+Preview or from Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y. Every edit this screen makes is one
+step: a changed property, Add, Delete, the two order buttons, Move to, a
+`transforms` entry added or removed, and a drag, resize, turn or scale on the
+canvas. A gesture is one step, because `src/editor/history.js` keeps the document
+as it stood when the pointer pressed rather than one state per pointer move, and a
+value typed into one field is one step, so Undo takes the whole value back rather
+than one letter. The history holds a hundred steps and drops the oldest, a redo
+holds the states an undo left, and an edit after an undo replaces them. An undo
+drops the page beside the form and every answer on screen, because both described
+the document it replaces; it keeps the selected object when the document still
+holds it, found by the id it has in its layer (§11 rule 6); and it clears the
+unsaved mark when the document on screen is again the one the server holds.
+Opening another template and Create start a new history, because the steps before
+them belong to another document.
+
 The Add form names the place a new object joins: the Layer or group field lists
 each layer and every group it holds, at any depth, in drawing order, so an object
 can be put inside a group. A `group` is offered like any other type: RenderSpec
@@ -318,7 +334,11 @@ form refuses, and the removal that leaves no list, the
 drag: the distance a pointer travels, a group's own axes, a press that does not
 move, and the answers a move clears, and the resize: a rect's two sizes, a
 circle's and a qrcode's one size, a group's own axes, an object's own `transforms`
-list, the smallest size it leaves, and the types that draw no handle. The create
+list, the smallest size it leaves, and the types that draw no handle. The undo is
+pinned too: a change taken back and put again with the document Validate sends, a
+drag of two pointer moves taken back as one step, a deleted object brought back, a
+field's typing taken back in one step, the buttons dead before an edit and after a
+refused required property, the keys, and the server's answer an undo clears. The create
 form has been used in Chromium against a live backend, and so have the resize
 handle: a `border_rect` of 88 × 27 mm became 117.65 × 42.67 mm in one drag and
 76.14 × 21.12 mm in the next, the points form: a `polygon` made from
@@ -342,6 +362,10 @@ used in Chromium against a live backend: the field offered a `text` the layer an
 the group above it, the `text` moved into the group and a barcode moved back out
 to the layer, and Validate accepted the document that carried both. No browser has
 shown the preview, the Delete button or the order buttons against a live backend.
+The Undo and Redo buttons and Ctrl+Z were used in Chromium against a live backend:
+a drag of the `title` text to x 13.08, y 9.03 mm was taken back to x 5, y 5 mm by
+one Undo, the unsaved mark went with it, Redo put the drag back, and Ctrl+Z took it
+back again.
 
 ## Preview
 

@@ -449,6 +449,22 @@
       </div>
 
       <div class="editor__actions">
+        <button
+          type="button"
+          :disabled="busy || !canUndo"
+          title="Take back the last edit (Ctrl+Z)"
+          @click="undo"
+        >
+          Undo
+        </button>
+        <button
+          type="button"
+          :disabled="busy || !canRedo"
+          title="Put the undone edit back (Ctrl+Shift+Z)"
+          @click="redo"
+        >
+          Redo
+        </button>
         <button type="button" :disabled="busy" @click="preview">Preview</button>
         <button type="button" :disabled="busy" @click="validate">Validate</button>
         <button type="button" :disabled="busy" @click="save">Save</button>
@@ -503,14 +519,16 @@
       <p class="editor__note">
         Preview renders the document as it stands and stores nothing, so an edit that
         is not saved is still the page beside the form. Save keeps the document the
-        server holds, and Create stores it as a new template.
+        server holds, and Create stores it as a new template. Undo takes back the
+        last edit and Redo puts it again, and Ctrl+Z and Ctrl+Shift+Z do the same. A
+        gesture on the canvas is one edit, so one Undo takes it back whole.
       </p>
     </template>
   </section>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import { request, requestFile } from "../api/client.js";
@@ -534,6 +552,7 @@ import {
   requiredFieldsFor,
   transformFieldsFor,
 } from "../editor/document.js";
+import { copyOf, createHistory } from "../editor/history.js";
 
 // A job the server runs finishes long before this; the screen stops following it
 // so a job it cannot observe leaves a reason on screen instead of spinning.
@@ -580,6 +599,11 @@ const editNote = ref(null);
 const transformType = ref(TRANSFORM_TYPES[0]);
 const transformValues = ref({});
 const transformNote = ref(null);
+// The edits this screen made, so Undo takes one back and Redo puts it again.
+const history = createHistory();
+// The document the server holds, as text, so an undo that reaches it again clears
+// the unsaved mark.
+const savedState = ref("");
 // The drag in progress: the object it moves, where the pointer started, the x and
 // y it started from and the matrix of the layer or group that holds the object.
 const drag = ref(null);
@@ -596,6 +620,10 @@ let wake = null;
 let run = 0;
 
 const entries = computed(() => objectsOf(edited.value));
+
+/** Whether an edit waits to be taken back, or one waits to be put again. */
+const canUndo = computed(() => history.past.value.length > 0);
+const canRedo = computed(() => history.future.value.length > 0);
 
 /** The plane the canvas draws, and each object's shape on it, in drawing order. */
 const canvasPage = computed(() => canvasPageOf(edited.value));
@@ -725,9 +753,13 @@ async function open(id = templateId.value.trim()) {
   requiredNote.value = null;
   editNote.value = null;
   discardPreview();
+  // Another template starts with no edit behind it: an undo must not reach back
+  // into the document this screen held before.
+  history.reset();
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
     edited.value = template.document;
+    markSaved();
     templateId.value = template.document.id ?? id;
     selected.value = null;
     dirty.value = false;
@@ -775,6 +807,9 @@ watch(
 
 function select(entry) {
   selected.value = entry;
+  // A field typed earlier is behind the writer now, so the next change to it is an
+  // edit of its own.
+  history.forget();
   requiredNote.value = null;
   editNote.value = null;
   transformNote.value = null;
@@ -817,14 +852,98 @@ function forgetAnswers() {
   discardPreview();
 }
 
+/** Note the document the server holds, so an undo knows when the screen holds it again. */
+function markSaved() {
+  savedState.value = JSON.stringify(edited.value ?? null);
+}
+
+/** Whether the document on screen differs from the one the server holds. */
+function differsFromSaved() {
+  return JSON.stringify(edited.value ?? null) !== savedState.value;
+}
+
+/**
+ * Put a state the history kept back on screen.
+ *
+ * Every answer on screen and the page beside the form described the document this
+ * state replaces, so both go. The selected object is found again by the id it holds
+ * in its layer (§11 rule 6), so an undo that keeps the selection keeps the panel
+ * open on the same object; a state without it leaves the panel with no selection.
+ */
+function restore(state, note) {
+  const before = selected.value;
+  edited.value = copyOf(state);
+  forgetAnswers();
+  dirty.value = differsFromSaved();
+  const again = before
+    ? (entries.value.find(
+        (entry) => entry.layerId === before.layerId && entry.object.id === before.object.id,
+      ) ?? entries.value.find((entry) => entry.path === before.path))
+    : null;
+  selected.value = again ?? null;
+  editNote.value = note;
+}
+
+/**
+ * Take back the last edit.
+ *
+ * The history keeps the document as it stood before each edit, so an undo puts that
+ * state back. A drag, a resize, a turn and a scale are one edit each, so one undo
+ * takes a whole gesture back.
+ */
+function undo() {
+  if (!edited.value || busy.value) {
+    return;
+  }
+  const state = history.undo(edited.value);
+  if (state) {
+    restore(state, "Undid the last change.");
+  }
+}
+
+/** Put the edit an undo took back again. */
+function redo() {
+  if (!edited.value || busy.value) {
+    return;
+  }
+  const state = history.redo(edited.value);
+  if (state) {
+    restore(state, "Redid the change.");
+  }
+}
+
+/**
+ * Take back or put back an edit from the keyboard: Ctrl+Z takes back, and
+ * Ctrl+Shift+Z or Ctrl+Y puts back. The screen reads the keys itself, before the
+ * browser does, so a field follows the document rather than a copy of its own text.
+ */
+function onKeydown(event) {
+  if (!edited.value || busy.value || event.altKey) {
+    return;
+  }
+  if (!(event.ctrlKey || event.metaKey)) {
+    return;
+  }
+  const key = String(event.key ?? "").toLowerCase();
+  if (key === "z" && !event.shiftKey) {
+    event.preventDefault();
+    undo();
+  } else if (key === "z" || key === "y") {
+    event.preventDefault();
+    redo();
+  }
+}
+
 function deleteObject() {
   if (!selected.value) {
     return;
   }
   const id = selected.value.object.id;
+  const before = copyOf(edited.value);
   if (!removeObject(edited.value, selected.value.path)) {
     return;
   }
+  history.remember(before);
   selected.value = null;
   forgetAnswers();
   dirty.value = true;
@@ -848,9 +967,11 @@ function move(step) {
   }
   const object = selected.value.object;
   const depth = selected.value.path.match(/objects\[/g)?.length ?? 1;
+  const before = copyOf(edited.value);
   if (!moveObject(edited.value, selected.value.path, step)) {
     return;
   }
+  history.remember(before);
   forgetAnswers();
   selected.value = entries.value.find((entry) => entry.object === object) ?? null;
   dirty.value = true;
@@ -877,10 +998,12 @@ function moveInto(event) {
     return;
   }
   const object = selected.value.object;
+  const before = copyOf(edited.value);
   const place = moveObjectTo(edited.value, selected.value.path, placePath);
   if (!place) {
     return;
   }
+  history.remember(before);
   forgetAnswers();
   selected.value = entries.value.find((entry) => entry.object === object) ?? null;
   dirty.value = true;
@@ -921,6 +1044,7 @@ function addTransform() {
   }
   const object = selected.value.object;
   forgetAnswers();
+  history.remember(edited.value);
   const list = Array.isArray(object.transforms) ? object.transforms : [];
   list.push(operation);
   object.transforms = list;
@@ -942,6 +1066,7 @@ function removeTransform(at) {
   if (at < 0 || at >= list.length) {
     return;
   }
+  history.remember(edited.value);
   const [removed] = list.splice(at, 1);
   if (list.length === 0) {
     delete object.transforms;
@@ -1099,6 +1224,9 @@ function startGesture(ref, shape, event, { when, handle = false, part } = {}) {
   }
   ref.value = {
     path: shape.path,
+    // The document as it stood before the gesture, so one undo takes the whole
+    // drag, resize, turn or scale back rather than one pointer move of it.
+    before: copyOf(edited.value),
     pointer: event.pointerId,
     screenX: event.clientX,
     screenY: event.clientY,
@@ -1133,6 +1261,9 @@ function stepGesture(ref, event, apply) {
     return;
   }
   state.moved = true;
+  // The first change is the one the history keeps: every later pointer move works
+  // on the same edit, so they are one step back.
+  history.remember(state.before);
   forgetAnswers();
   dirty.value = true;
 }
@@ -1509,6 +1640,7 @@ function addObject() {
   Object.assign(object, values);
   const holder = target.holder;
   holder.objects = holder.objects ?? [];
+  history.remember(edited.value);
   holder.objects.push(object);
   problem.value = null;
   checked.value = null;
@@ -1550,7 +1682,11 @@ function change(field, event) {
   editNote.value = null;
   transformNote.value = null;
   const object = selected.value.object;
+  // One field typed in a row is one edit: the state the first keystroke keeps is
+  // the value before it, not one state per letter.
+  const key = `${selected.value.path}|${field.name}`;
   if (field.kind === "boolean") {
+    history.remember(edited.value, key);
     if (event.target.checked) {
       object[field.name] = true;
     } else {
@@ -1561,12 +1697,13 @@ function change(field, event) {
     return;
   }
   const raw = event.target.value;
+  if (raw === "" && field.required) {
+    event.target.value = object[field.name] ?? "";
+    requiredNote.value = `RenderSpec requires ${field.name} for a ${object.type} object, so the editor keeps its value.`;
+    return;
+  }
+  history.remember(edited.value, key);
   if (raw === "") {
-    if (field.required) {
-      event.target.value = object[field.name] ?? "";
-      requiredNote.value = `RenderSpec requires ${field.name} for a ${object.type} object, so the editor keeps its value.`;
-      return;
-    }
     delete object[field.name];
   } else if (field.kind === "number") {
     object[field.name] = Number(raw);
@@ -1621,6 +1758,7 @@ async function save() {
       body: edited.value,
     });
     edited.value = template.document ?? template;
+    markSaved();
     saved.value = template;
     selected.value = null;
     dirty.value = false;
@@ -1661,6 +1799,10 @@ async function create() {
       body: { ...document, id, name: newName.value.trim() || document.name },
     });
     edited.value = template.document ?? template;
+    // The screen edits a new template now, so the edits behind the copy are not
+    // this template's to take back.
+    history.reset();
+    markSaved();
     templateId.value = edited.value.id ?? id;
     selected.value = null;
     dirty.value = false;
@@ -1818,7 +1960,12 @@ async function preview() {
   }
 }
 
-onBeforeUnmount(discardPreview);
+onMounted(() => window.addEventListener("keydown", onKeydown));
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeydown);
+  discardPreview();
+});
 </script>
 
 <style scoped>
