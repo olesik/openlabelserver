@@ -486,29 +486,36 @@ function containsObject(container, object) {
 }
 
 /**
- * The places the object at `path` can move to: the layer it sits in, and every group
- * that layer holds, at any depth, in drawing order.
+ * The places the object at `path` can move to: every layer of the document, and
+ * every group those layers hold, at any depth, in drawing order (§6, §8.2.12).
  *
  * Left out are the place that holds it now, which would move nothing, and the object
  * itself when it is a group, with the groups inside it: an object cannot hold
- * itself. Every other place is in its own layer, so a move keeps its id unique in
- * that layer (§11 rule 6) without a further check.
+ * itself. A place in a layer that already holds an object with this id is left out
+ * too, because §11 rule 6 keeps an object's id unique in its layer, a group's
+ * children counted, so the field never offers a move the server must reject.
  */
 export function moveTargetsOf(document, path) {
-  const match = /^layers\[(\d+)\](?:\.objects\[(\d+)\])+$/.exec(path ?? "");
-  if (!match) {
-    return [];
-  }
-  const index = Number(match[1]);
-  const layer = document?.layers?.[index];
-  const entry = objectsOf(document).find((candidate) => candidate.path === path);
+  const entries = objectsOf(document);
+  const entry = entries.find((candidate) => candidate.path === path);
   const slot = ownerOf(document, path);
-  if (!layer || !entry || !slot) {
+  if (!entry || !slot) {
     return [];
   }
-  return placesOf(layer, index).filter(
-    (place) => place.holder.objects !== slot.objects && !containsObject(entry.object, place.holder),
-  );
+  return (document?.layers ?? []).flatMap(placesOf).filter((place) => {
+    if (place.holder.objects === slot.objects) {
+      return false;
+    }
+    if (containsObject(entry.object, place.holder)) {
+      return false;
+    }
+    return !entries.some(
+      (other) =>
+        other.layerId === place.layerId &&
+        other.object !== entry.object &&
+        other.object.id === entry.object.id,
+    );
+  });
 }
 
 /**
