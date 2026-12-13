@@ -499,8 +499,8 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
 import { request, requestFile } from "../api/client.js";
 import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.js";
@@ -537,6 +537,7 @@ const MIN_SIZE = 0.1;
 const MIN_SCALE = 0.01;
 
 const route = useRoute();
+const router = useRouter();
 const templateId = ref("");
 const edited = ref(null);
 const selected = ref(null);
@@ -733,9 +734,40 @@ async function open(id = templateId.value.trim()) {
   }
 }
 
-/** Open the template the form names. */
+// What the browser asks before an unsaved document is replaced. A confirm box
+// names the reason, because the browser's own question before a page closes is
+// fixed and a page cannot add to it.
+const LOST_OPEN =
+  "The document on screen has unsaved changes. Open another template and lose them?";
+const LOST_LEAVE =
+  "The document on screen has unsaved changes. Leave this screen and lose them?";
+
+/**
+ * Ask before the document on screen is replaced, when it holds unsaved changes.
+ *
+ * An open replaces the whole document, so the screen asks first and the writer's
+ * answer decides: yes goes on, and no keeps the document on screen. A document
+ * with no unsaved change goes without a question.
+ */
+function mayReplace() {
+  return !edited.value || !dirty.value || window.confirm(LOST_OPEN);
+}
+
+/**
+ * Open the template the form names, but ask first when the document on screen has
+ * unsaved changes, because the open would lose them. A writer who says no keeps
+ * the document, and the field goes back to the template it names.
+ */
 function openTemplate() {
-  return open(templateId.value.trim());
+  const id = templateId.value.trim();
+  if (!id) {
+    return;
+  }
+  if (!mayReplace()) {
+    templateId.value = edited.value?.id ?? "";
+    return;
+  }
+  return open(id);
 }
 
 /**
@@ -743,17 +775,61 @@ function openTemplate() {
  *
  * The Library links `/editor?template=<id>` for each template it lists, so the
  * editor is reached with a template rather than asking the reader to copy an id
- * the other screen already had. No query opens nothing: the form stays empty.
+ * the other screen already had. No query opens nothing: the form stays empty. A
+ * link that names the template on screen opens nothing while that document holds
+ * unsaved changes, because the writer has already said to keep it.
  */
+function openFromLink(id) {
+  if (dirty.value && id === edited.value?.id) {
+    return;
+  }
+  if (mayReplace()) {
+    open(id);
+    return;
+  }
+  // The writer keeps the document, so the address names it again: a reload must
+  // not open the template the writer refused.
+  const current = edited.value?.id;
+  templateId.value = current ?? "";
+  router.replace({ query: current ? { template: current } : {} });
+}
+
 watch(
   () => route.query.template,
   (id) => {
     if (typeof id === "string" && id.trim()) {
-      open(id.trim());
+      openFromLink(id.trim());
     }
   },
   { immediate: true },
 );
+
+/**
+ * Ask before the screen is left, when the document on screen has unsaved changes.
+ * An answer of false keeps the route the screen is on, so the writer can save or
+ * stay with the edits. The guard belongs to this screen and goes when it does. A
+ * move within the screen — another template named in its query — is the screen's
+ * own business, and `openFromLink()` asks about that one.
+ */
+const stopLeaving = router.beforeEach((to) => {
+  if (to.path === router.currentRoute.value.path) {
+    return true;
+  }
+  return !edited.value || !dirty.value || window.confirm(LOST_LEAVE);
+});
+
+/**
+ * Ask before the page is closed or reloaded, when the document on screen has
+ * unsaved changes. The browser writes that question itself, and `preventDefault()`
+ * with the empty `returnValue` is what asks it.
+ */
+function onBeforeUnload(event) {
+  if (!edited.value || !dirty.value) {
+    return;
+  }
+  event.preventDefault();
+  event.returnValue = "";
+}
 
 function select(entry) {
   selected.value = entry;
@@ -1768,7 +1844,13 @@ async function preview() {
   }
 }
 
-onBeforeUnmount(discardPreview);
+onMounted(() => window.addEventListener("beforeunload", onBeforeUnload));
+
+onBeforeUnmount(() => {
+  stopLeaving();
+  window.removeEventListener("beforeunload", onBeforeUnload);
+  discardPreview();
+});
 </script>
 
 <style scoped>

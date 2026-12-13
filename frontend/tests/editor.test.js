@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
+import App from "../src/App.vue";
 import { routes } from "../src/router/index.js";
 import EditorView from "../src/views/EditorView.vue";
 
@@ -75,6 +76,14 @@ function template(overrides = {}) {
   };
 }
 
+/** A second stored template, so a case can open one while another is on screen. */
+function otherTemplate() {
+  return template({
+    id: "other",
+    document: { ...renderSpec(), id: "other", name: "Other label" },
+  });
+}
+
 function answer({ status = 200, body = null, type = "application/json", file = null } = {}) {
   const text = file === null && body !== null ? JSON.stringify(body) : "";
   return {
@@ -126,6 +135,17 @@ async function mounted(path = "/editor") {
   await router.push(path);
   await router.isReady();
   return mount(EditorView, { global: { plugins: [router] } });
+}
+
+/**
+ * The whole application at a router path, because the guard that asks before the
+ * screen is left is registered on the route record the router view carries.
+ */
+async function mountedApp(path = "/editor") {
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push(path);
+  await router.isReady();
+  return { router, wrapper: mount(App, { global: { plugins: [router] } }) };
 }
 
 async function open(wrapper, id = "shipping-label") {
@@ -235,6 +255,147 @@ async function createCopy(wrapper, id, name) {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+/**
+ * These cases run before the others, because the screen listens for `beforeunload`
+ * on the window for as long as it is mounted: a case that ran after another
+ * mounted screen would see that screen's listener too.
+ */
+describe("the label editor's unsaved changes", () => {
+  it("asks the browser before the page is closed or reloaded", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+    const changed = new Event("beforeunload", { cancelable: true });
+    expect(window.dispatchEvent(changed)).toBe(false);
+    expect(changed.defaultPrevented).toBe(true);
+  });
+
+  it("asks before it opens another template, and keeps the document when the writer says no", async () => {
+    const fetch = fetches(answer({ body: template() }), answer({ body: otherTemplate() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    await wrapper.find("input[name='template_id']").setValue("other");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0][0]).toContain("unsaved changes");
+    // No other template was read, and the edit is still on the screen.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.find("h2").text()).toBe("Shipping label");
+    expect(wrapper.find("#object-content").element.value).toBe("Edited");
+    expect(wrapper.find("input[name='template_id']").element.value).toBe("shipping-label");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+  });
+
+  it("keeps the document a Library link would replace, and the address that names it", async () => {
+    const fetch = fetches(answer({ body: template() }));
+    const { router, wrapper } = await mountedApp("/editor?template=shipping-label");
+    await flushPromises();
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+
+    vi.stubGlobal("confirm", vi.fn(() => false));
+    await router.push("/editor?template=other");
+    await flushPromises();
+
+    // No other template was read, and the address names the document on screen
+    // again, so a reload does not open the one the writer refused.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.find("h2").text()).toBe("Shipping label");
+    expect(wrapper.find("#object-content").element.value).toBe("Edited");
+    expect(router.currentRoute.value.query.template).toBe("shipping-label");
+  });
+
+  it("opens another template when the writer agrees", async () => {
+    const fetch = fetches(answer({ body: template() }), answer({ body: otherTemplate() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+    vi.stubGlobal("confirm", vi.fn(() => true));
+
+    await wrapper.find("input[name='template_id']").setValue("other");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/templates/other");
+    expect(wrapper.find("h2").text()).toBe("Other label");
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+  });
+
+  it("opens another template without a question when the document is stored", async () => {
+    fetches(answer({ body: template() }), answer({ body: otherTemplate() }));
+    const wrapper = await mounted();
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+
+    await open(wrapper);
+    await wrapper.find("input[name='template_id']").setValue("other");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(wrapper.find("h2").text()).toBe("Other label");
+  });
+
+  it("asks before the screen is left, and keeps it when the writer says no", async () => {
+    fetches(
+      answer({ body: template() }),
+      // The Library the screen is left for reads its own page of templates.
+      answer({
+        body: {
+          object: "list",
+          data: [],
+          pagination: {
+            page: 1,
+            page_size: 20,
+            total_items: 0,
+            total_pages: 1,
+            has_next: false,
+            has_previous: false,
+          },
+        },
+      }),
+    );
+    const { router, wrapper } = await mountedApp("/editor?template=shipping-label");
+    await flushPromises();
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    await router.push("/library");
+    await flushPromises();
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0][0]).toContain("unsaved changes");
+    expect(router.currentRoute.value.path).toBe("/editor");
+    expect(wrapper.find("h1").text()).toBe("Label editor");
+
+    confirm.mockReturnValue(true);
+    await router.push("/library");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/library");
+    expect(wrapper.find("h1").text()).toBe("Library");
+  });
 });
 
 describe("the label editor", () => {

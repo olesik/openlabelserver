@@ -279,7 +279,14 @@ writes one value into one property, so a list is filled by the Add form. A
 `transforms` list has its own editor, which the panel shows under those fields. Apart from Add, Delete and the two order buttons, the screen
 does not author a layout from nothing: it opens a stored template, changes the
 objects that template holds, renders it beside the form and stores a copy of it
-under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
+under a new id. A document with unsaved changes is not replaced without a
+question. Opening another template, from the form or from a Library link, asks
+first, and so does leaving the screen for another one. A writer who says no keeps
+the document. The field goes back to the template it names, and the address names
+that template again, so a reload does not open the one the writer refused. The
+browser asks its own question before the page is closed or reloaded, because only
+the browser can stop that. A document with no unsaved change leaves without a
+question. `frontend/tests/editor.test.js` mounts the screen against a mocked
 `fetch` and pins the read, the fields offered per object type, the property
 removed when cleared, the required properties that keep their value, the
 validate and save requests, the answers a change clears, the save's own answer,
@@ -305,8 +312,12 @@ form refuses, and the removal that leaves no list, the
 drag: the distance a pointer travels, a group's own axes, a press that does not
 move, and the answers a move clears, and the resize: a rect's two sizes, a
 circle's and a qrcode's one size, a group's own axes, an object's own `transforms`
-list, the smallest size it leaves, and the types that draw no handle. The create
-form has been used in Chromium against a live backend, and so have the resize
+list, the smallest size it leaves, and the types that draw no handle, and the
+question it asks before another template replaces an unsaved document, before the
+screen is left and before the page is closed, the document it keeps when the
+writer says no, and the address it puts back on that document when a Library link
+asked. The create form has been used in Chromium against a live backend,
+and so have the resize
 handle: a `border_rect` of 88 × 27 mm became 117.65 × 42.67 mm in one drag and
 76.14 × 21.12 mm in the next, the points form: a `polygon` made from
 `0,0 5,0 0,5` joined the document, the canvas drew it, and Validate accepted the
@@ -324,8 +335,12 @@ a `translate` by 5, 4 mm, a `rotate` of 25° about 10, 10 mm and a `matrix` whos
 translate(-10 -10) matrix(1 0 0 1 -2 0)`, Validate accepted the document, and
 removing the entries one at a time left the list empty and the shape back at
 `translate(10 10)`. The tests
-still mount the screen in jsdom against a mocked `fetch`, and no browser has shown
-the preview, the Delete button or the order buttons against a live backend.
+still mount the screen in jsdom against a mocked `fetch`, and no browser has shown the preview, the Delete button or the order buttons against a live backend.
+The question before another template replaces an unsaved document, and before the
+screen is left, was seen in Chromium against a live backend: the dialog named the
+reason, no kept the document and its edit, and yes went on to the next template or
+to the Library. A reload with unsaved changes raised the browser's own question
+before the page went.
 
 ## Preview
 
