@@ -55,11 +55,30 @@
           <h3>Layers and objects</h3>
           <ul class="editor__layers">
             <li v-for="group in groups" :key="group.key">
-              <p class="editor__layer">
-                {{ group.layer.name }}
+              <p
+                class="editor__layer"
+                :class="{ 'editor__layer--selected': selectedLayer === group.index }"
+              >
+                <button
+                  type="button"
+                  class="editor__layer-name"
+                  @click="selectLayer(group.index)"
+                >
+                  <strong>{{ group.layer.name }}</strong>
+                  <span class="editor__layer-id">{{ group.layer.id }}</span>
+                </button>
                 <span class="editor__count">
                   {{ group.entries.length }}
                   {{ group.entries.length === 1 ? "object" : "objects" }}
+                </span>
+                <span v-if="group.layer.visible === false" class="editor__layer-state">
+                  Hidden
+                </span>
+                <span
+                  v-else-if="typeof group.layer.opacity === 'number'"
+                  class="editor__layer-state"
+                >
+                  Opacity {{ group.layer.opacity }}
                 </span>
               </p>
               <ul class="editor__objects">
@@ -82,6 +101,13 @@
               </ul>
             </li>
           </ul>
+          <p class="editor__add-layer">
+            <button type="button" :disabled="busy" @click="appendLayer">
+              Add a layer
+            </button>
+            The new layer joins the top of the drawing order, so the renderer draws
+            it after every other layer, over the whole page (§6 rule 2).
+          </p>
           <form v-if="groups.length" class="editor__add" @submit.prevent="addObject">
             <h3>Add an object</h3>
             <p class="editor__add-hint">
@@ -271,7 +297,86 @@
 
         <div class="editor__panel">
           <h3>Properties</h3>
-          <template v-if="selected">
+          <!-- RenderSpec draws a layer as a whole, over the page (§6), so the panel
+               edits the layer the outline selects beside the objects it holds. -->
+          <template v-if="layer">
+            <p class="editor__subject">
+              <strong>{{ layer.name }}</strong> (layer) at
+              <code>layers[{{ selectedLayer }}]</code>
+            </p>
+            <div class="editor__order">
+              <button
+                type="button"
+                :disabled="busy || selectedLayer === 0"
+                @click="moveLayerBy(-1)"
+              >
+                Send this layer back one place
+              </button>
+              <button
+                type="button"
+                :disabled="busy || selectedLayer >= layers.length - 1"
+                @click="moveLayerBy(1)"
+              >
+                Bring this layer forward one place
+              </button>
+              <button
+                type="button"
+                class="editor__delete"
+                :disabled="busy"
+                @click="deleteLayer"
+              >
+                Delete this layer
+              </button>
+            </div>
+            <label class="editor__field" for="layer-name">
+              Name
+              <input
+                id="layer-name"
+                name="layer_name"
+                :value="layer.name ?? ''"
+                @input="renameLayerName"
+              />
+            </label>
+            <label class="editor__field" for="layer-id">
+              ID
+              <input
+                id="layer-id"
+                name="layer_id"
+                :value="layer.id ?? ''"
+                @input="renameLayerId"
+              />
+            </label>
+            <label class="editor__field" for="layer-visible">
+              Visible
+              <input
+                id="layer-visible"
+                name="layer_visible"
+                type="checkbox"
+                :checked="layer.visible !== false"
+                @change="setLayerVisible"
+              />
+            </label>
+            <label class="editor__field" for="layer-opacity">
+              Opacity (0 to 1)
+              <input
+                id="layer-opacity"
+                name="layer_opacity"
+                type="number"
+                step="any"
+                min="0"
+                max="1"
+                :value="layer.opacity ?? 1"
+                @input="setLayerOpacity"
+              />
+            </label>
+            <p class="editor__layer-hint">
+              RenderSpec draws the layers in the order the array holds them, the
+              first as the background and the last over it (§6 rule 2). A hidden
+              layer draws none of its objects, and its opacity multiplies down to
+              every object in it (§6 rule 3).
+            </p>
+          </template>
+          <template v-else-if="selected">
             <p class="editor__subject">
               <strong>{{ selected.object.id }}</strong> ({{ selected.object.type }}) at
               <code>{{ selected.path }}</code>
@@ -395,9 +500,12 @@
               </form>
             </div>
           </template>
-          <p v-else>Select an object to change its properties.</p>
+          <p v-else>Select an object or a layer to change its properties.</p>
           <p v-if="editNote" class="editor__edit-note" role="status">
             {{ editNote }}
+          </p>
+          <p v-if="layerNote" class="editor__layer-note" role="alert">
+            {{ layerNote }}
           </p>
         </div>
 
@@ -507,16 +615,20 @@ import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.j
 import {
   ADD_TYPES,
   TRANSFORM_TYPES,
+  addLayer,
   addTargetsOf,
   addTypesFor,
   describe,
   describeTransform,
   fieldsFor,
+  layerIdsOf,
+  moveLayer,
   moveObject,
   objectsOf,
   ownerOf,
   pointsOf,
   readTransform,
+  removeLayer,
   removeObject,
   requiredFieldsFor,
   transformFieldsFor,
@@ -540,6 +652,9 @@ const route = useRoute();
 const templateId = ref("");
 const edited = ref(null);
 const selected = ref(null);
+// The layer the outline selected, by its place in the document's `layers`, or null
+// when the panel shows an object. RenderSpec draws a layer as a whole (§6).
+const selectedLayer = ref(null);
 const problem = ref(null);
 const opening = ref(false);
 const busy = ref(false);
@@ -564,6 +679,7 @@ const addY = ref("0");
 const addValues = ref({});
 const addNote = ref(null);
 const editNote = ref(null);
+const layerNote = ref(null);
 const transformType = ref(TRANSFORM_TYPES[0]);
 const transformValues = ref({});
 const transformNote = ref(null);
@@ -597,10 +713,19 @@ const groups = computed(() =>
     const key = layer.id ?? `layers[${index}]`;
     return {
       key,
+      index,
       layer,
       entries: entries.value.filter((entry) => entry.layerId === key),
     };
   }),
+);
+
+/** The document's layers in drawing order. */
+const layers = computed(() => edited.value?.layers ?? []);
+
+/** The layer the properties panel shows, or null when it shows an object. */
+const layer = computed(() =>
+  selectedLayer.value === null ? null : (layers.value[selectedLayer.value] ?? null),
 );
 
 /** The layers and groups a new object can join, in drawing order. */
@@ -706,12 +831,14 @@ async function open(id = templateId.value.trim()) {
   created.value = null;
   requiredNote.value = null;
   editNote.value = null;
+  layerNote.value = null;
   discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
     edited.value = template.document;
     templateId.value = template.document.id ?? id;
     selected.value = null;
+    selectedLayer.value = null;
     dirty.value = false;
     newId.value = "";
     newName.value = `${edited.value.name ?? id} copy`;
@@ -757,9 +884,21 @@ watch(
 
 function select(entry) {
   selected.value = entry;
+  selectedLayer.value = null;
   requiredNote.value = null;
   editNote.value = null;
   transformNote.value = null;
+  layerNote.value = null;
+}
+
+/** Show one layer's properties, by its place in the document's `layers`. */
+function selectLayer(index) {
+  selected.value = null;
+  selectedLayer.value = index;
+  requiredNote.value = null;
+  editNote.value = null;
+  transformNote.value = null;
+  layerNote.value = null;
 }
 
 /**
@@ -795,8 +934,224 @@ function forgetAnswers() {
   requiredNote.value = null;
   addNote.value = null;
   editNote.value = null;
+  layerNote.value = null;
   transformNote.value = null;
   discardPreview();
+}
+
+/**
+ * Forget every answer and show nothing in the panel, after a layer edit moved the
+ * places its objects sit in.
+ *
+ * A layer's objects sit at paths that name the layer's place, so a layer that moves
+ * or goes moves the path of every object it holds. No object stays selected, and the
+ * Add form names the last layer again, as it does when a template opens.
+ */
+function layerChanged(note) {
+  forgetAnswers();
+  selected.value = null;
+  addTarget.value = layers.value.length
+    ? `layers[${layers.value.length - 1}]`
+    : "";
+  dirty.value = true;
+  layerNote.value = note;
+}
+
+/**
+ * Add an empty layer at the top of the drawing order and select it, so the writer
+ * names it and fills it with the Add form.
+ *
+ * RenderSpec draws the layers in the order the array holds them, the first as the
+ * background and the last over it (§6 rule 2), so a new layer joins the end of the
+ * array. Its id and name are the ones `addLayer()` gives, and the panel renames it.
+ */
+function appendLayer() {
+  const added = addLayer(edited.value);
+  if (!added) {
+    return;
+  }
+  selectedLayer.value = added.index;
+  layerChanged(
+    `Added the layer ${added.layer.name} at the top of the drawing order. Save stores the change.`,
+  );
+}
+
+/**
+ * Write the name the layer panel's Name field carries.
+ *
+ * RenderSpec requires a name for every layer (§6 rule 3), so a field with nothing
+ * in it keeps the stored name rather than making a layer the server must reject.
+ */
+function renameLayerName(event) {
+  const found = layer.value;
+  if (!found) {
+    return;
+  }
+  const value = event.target.value;
+  if (value === found.name) {
+    return;
+  }
+  if (value.trim() === "") {
+    event.target.value = found.name ?? "";
+    layerNote.value = "RenderSpec requires a name for every layer, so the editor keeps its value.";
+    return;
+  }
+  const before = found.name;
+  found.name = value;
+  event.target.value = value;
+  layerChanged(`Renamed the layer ${before} to ${value}. Save stores the change.`);
+}
+
+/**
+ * Write the id the layer panel's ID field carries.
+ *
+ * RenderSpec holds a layer's `id` as a string and keeps it unique in the document
+ * (§6 rule 3, §11 rule 6), so an empty id and one another layer holds are refused
+ * and the field keeps the stored id. The layer keeps its place, so the objects it
+ * holds stay where they are.
+ */
+function renameLayerId(event) {
+  const found = layer.value;
+  if (!found) {
+    return;
+  }
+  const value = event.target.value.trim();
+  if (value === found.id) {
+    event.target.value = found.id ?? "";
+    return;
+  }
+  if (value === "") {
+    event.target.value = found.id ?? "";
+    layerNote.value = "RenderSpec requires an id for every layer, so the editor keeps its value.";
+    return;
+  }
+  if (layerIdsOf(edited.value).some((id) => id === value && id !== found.id)) {
+    event.target.value = found.id ?? "";
+    layerNote.value = `The document already holds a layer with the id ${value}.`;
+    return;
+  }
+  const before = found.id;
+  found.id = value;
+  event.target.value = value;
+  layerChanged(`Renamed the layer ${before} to ${value}. Save stores the change.`);
+}
+
+/**
+ * Hide or show the layer the panel shows.
+ *
+ * RenderSpec §6 rule 3 draws none of a layer's objects when `visible` is false, so
+ * the property is written false to hide and removed to show, because a layer that
+ * states nothing is drawn. The canvas drops the objects of a hidden layer as it
+ * drops a hidden object.
+ */
+function setLayerVisible(event) {
+  const found = layer.value;
+  if (!found) {
+    return;
+  }
+  if (event.target.checked) {
+    delete found.visible;
+    layerChanged(`Showing the layer ${found.name}. Save stores the change.`);
+    return;
+  }
+  found.visible = false;
+  layerChanged(
+    `Hid the layer ${found.name}, so the renderer draws none of its objects. Save stores the change.`,
+  );
+}
+
+/**
+ * Write the opacity the layer panel's field carries.
+ *
+ * RenderSpec holds `opacity` from 0 to 1 and multiplies it down to every object in
+ * the layer (§6 rule 3). A number outside that range is refused and the field keeps
+ * the stored value, so the document stays one the server accepts. A layer that
+ * states no opacity draws at 1, so an empty field removes the property.
+ */
+function setLayerOpacity(event) {
+  const found = layer.value;
+  if (!found) {
+    return;
+  }
+  const raw = event.target.value;
+  const stated = typeof found.opacity === "number" ? found.opacity : 1;
+  if (raw === "") {
+    event.target.value = "1";
+    if (found.opacity === undefined) {
+      return;
+    }
+    delete found.opacity;
+    layerChanged(
+      `A layer that states no opacity draws at 1. Save stores the change.`,
+    );
+    return;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    event.target.value = String(stated);
+    layerNote.value = "RenderSpec holds a layer's opacity from 0 to 1, so the editor keeps its value.";
+    return;
+  }
+  if (found.opacity === value) {
+    return;
+  }
+  found.opacity = value;
+  layerChanged(
+    `Set the opacity of the layer ${found.name} to ${value}. Save stores the change.`,
+  );
+}
+
+/**
+ * Move the layer the panel shows one place in the drawing order, over the whole
+ * page.
+ *
+ * RenderSpec draws the layers in the order the array holds them, the first as the
+ * background and the last over it (§6 rule 2), so the array is the order of the
+ * whole page. The layer keeps the objects it holds; their paths move with it, so no
+ * object stays selected.
+ */
+function moveLayerBy(step) {
+  const index = selectedLayer.value;
+  const found = layer.value;
+  if (index === null || !found) {
+    return;
+  }
+  if (!moveLayer(edited.value, index, step)) {
+    return;
+  }
+  selectedLayer.value = index + step;
+  layerChanged(
+    `Moved the layer ${found.name} ${step < 0 ? "back" : "forward"} one place in the drawing order. Save stores the change.`,
+  );
+}
+
+/**
+ * Remove the layer the panel shows, with the objects it holds.
+ *
+ * RenderSpec requires at least one layer (`minItems: 1` in the schema), so the last
+ * layer stays and the screen says why. A layer that goes takes every object inside
+ * it, a group's children counted, so the screen names how many went.
+ */
+function deleteLayer() {
+  const index = selectedLayer.value;
+  const found = layer.value;
+  if (index === null || !found) {
+    return;
+  }
+  if (layers.value.length <= 1) {
+    layerNote.value =
+      "RenderSpec requires at least one layer, so the editor keeps the last one.";
+    return;
+  }
+  const layerId = found.id ?? `layers[${index}]`;
+  const count = entries.value.filter((entry) => entry.layerId === layerId).length;
+  if (!removeLayer(edited.value, index)) {
+    return;
+  }
+  selectedLayer.value = null;
+  layerChanged(
+    `Removed the layer ${found.name} and the ${count} ${count === 1 ? "object" : "objects"} it held. Save stores the change.`,
+  );
 }
 
 function deleteObject() {
@@ -1470,6 +1825,7 @@ function addObject() {
   addId.value = "";
   discardPreview();
   dirty.value = true;
+  selectedLayer.value = null;
   selected.value = {
     layerId: target.layerId,
     path: `${target.path}.objects[${holder.objects.length - 1}]`,
@@ -1573,6 +1929,7 @@ async function save() {
     edited.value = template.document ?? template;
     saved.value = template;
     selected.value = null;
+    selectedLayer.value = null;
     dirty.value = false;
   } catch (error) {
     problem.value = error;
@@ -1613,6 +1970,7 @@ async function create() {
     edited.value = template.document ?? template;
     templateId.value = edited.value.id ?? id;
     selected.value = null;
+    selectedLayer.value = null;
     dirty.value = false;
     created.value = template;
     newId.value = "";
@@ -1909,13 +2267,62 @@ onBeforeUnmount(discardPreview);
 }
 
 .editor__layer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
   margin: 1rem 0 0.35rem;
   font-weight: 600;
+}
+
+.editor__layer--selected {
+  border-left: 2px solid currentColor;
+  padding-left: 0.4rem;
+}
+
+.editor__layer-name {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.editor__layer-id,
+.editor__layer-state {
+  font-weight: 400;
+  font-size: 0.85em;
+  color: #5b5b54;
 }
 
 .editor__count {
   font-weight: 400;
   color: #5b5b54;
+}
+
+.editor__add-layer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin: 0.5rem 0 1rem;
+  color: #5b5b54;
+}
+
+.editor__add-layer button {
+  flex-basis: auto;
+}
+
+.editor__layer-hint {
+  color: #5b5b54;
+}
+
+.editor__layer-note {
+  border-left: 3px solid #8a5a00;
+  padding-left: 0.75rem;
 }
 
 .editor__object {

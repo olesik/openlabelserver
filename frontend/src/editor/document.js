@@ -500,6 +500,81 @@ export function moveObject(document, path, step) {
 }
 
 /**
+ * The ids the document's layers hold.
+ *
+ * RenderSpec §11 rule 6 keeps a layer's `id` unique in the document, where an
+ * object's id is unique in its layer, so the layer panel reads this list before it
+ * writes an id.
+ */
+export function layerIdsOf(document) {
+  return (document?.layers ?? []).map((layer) => layer.id);
+}
+
+/**
+ * Add an empty layer at the end of the document's `layers`, so the renderer draws
+ * it after every other layer, over the whole page (§6 rule 2).
+ *
+ * RenderSpec §6 rule 3 requires a layer's `id` and `name` and §11 rule 6 keeps the
+ * id unique in the document, so the layer takes `layer_1`, `layer_2` and so on,
+ * whichever the document does not hold yet, and that number as its name. The layer
+ * is the writer's to rename in the panel, and the Add form fills it. Answers the
+ * layer and its place in the array, or null when the document holds no `layers`
+ * list.
+ */
+export function addLayer(document) {
+  if (!Array.isArray(document?.layers)) {
+    return null;
+  }
+  const taken = new Set(layerIdsOf(document));
+  let count = 1;
+  while (taken.has(`layer_${count}`)) {
+    count += 1;
+  }
+  const layer = { id: `layer_${count}`, name: `Layer ${count}`, objects: [] };
+  document.layers.push(layer);
+  return { index: document.layers.length - 1, layer };
+}
+
+/**
+ * Remove the layer at `index`, with the objects it holds.
+ *
+ * RenderSpec requires at least one layer (`minItems: 1` in the schema), so the last
+ * layer stays and this answers false. Answers true when the layer went.
+ */
+export function removeLayer(document, index) {
+  const layers = document?.layers;
+  if (!Array.isArray(layers) || layers.length <= 1) {
+    return false;
+  }
+  if (index < 0 || index >= layers.length) {
+    return false;
+  }
+  layers.splice(index, 1);
+  return true;
+}
+
+/**
+ * Move the layer at `index` by `step` places in the array, where a negative step
+ * moves it earlier in drawing order and a positive step later (§6 rule 2).
+ *
+ * The layer keeps the objects it holds. Answers true when it moved, and false when
+ * the step would leave the array.
+ */
+export function moveLayer(document, index, step) {
+  const layers = document?.layers;
+  if (!Array.isArray(layers) || index < 0 || index >= layers.length) {
+    return false;
+  }
+  const to = index + step;
+  if (to < 0 || to >= layers.length) {
+    return false;
+  }
+  const [layer] = layers.splice(index, 1);
+  layers.splice(to, 0, layer);
+  return true;
+}
+
+/**
  * A one-line description of an object for the outline: what it says or draws.
  */
 export function describe(object) {

@@ -179,6 +179,28 @@ that holds it, keep it in its layer or group, and stop at the two ends, where
 they are disabled. The screen selects the object again where it now sits, says
 what it moved and marks the document unsaved.
 
+A click on a layer name in the outline selects the layer, and the properties panel
+edits it. RenderSpec §6 treats a layer as a whole: the array order is the drawing
+order over the page, `visible: false` draws none of its objects, and `opacity`
+multiplies down to each of them. The panel writes the layer's Name and ID, which §6
+rule 3 requires, where an empty id and one another layer of the document holds are
+refused (§11 rule 6) and the field keeps the stored value. Send this layer back one
+place and Bring this layer forward one place move the layer in the drawing order,
+the first layer as the background and the last over it (§6 rule 2), and stop at the
+two ends. Visible writes `visible: false`, so the renderer draws none of the layer's
+objects and the canvas drops them; it removes the property again to show the layer,
+because a layer that states nothing is drawn. Opacity takes a number from 0 to 1,
+which the schema bounds, so a number outside that range is refused; the canvas
+applies it to every object in the layer, a group's child counted, as the renderer
+does. Add a layer makes an empty layer above every other layer with the id
+`layer_1`, `layer_2` and so on, whichever the document does not hold yet, and the
+panel renames it; the Add form names it as the layer a new object joins. Delete
+this layer removes the layer and the objects it holds, a group's children counted,
+and the screen names how many went; the last layer stays, because the schema
+requires at least one. A layer edit moves the path of every object the layer holds,
+so the screen selects no object and forgets every answer, and the change joins the
+unsaved document as any other edit does.
+
 The canvas beside the outline draws the shapes the document holds, in the order
 the renderer draws them: a later object covers an earlier one. It reads the same
 document the outline names, so a click on a shape selects the object the outline
@@ -296,7 +318,12 @@ children a later Add puts inside it, at any depth, and an id a group's child alr
 holds, and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
-and no further at either end, the canvas draws: the page or one label, every
+and no further at either end, and the layers the outline selects: a layer added at
+the top of the drawing order, a layer renamed with an id the document holds
+refused, a layer hidden with its objects off the canvas, an opacity the canvas
+applies to a group's child, a layer's own values kept where the schema would
+reject them, a layer moved one place back, and a layer deleted with its objects
+and the last one kept, the canvas draws: the page or one label, every
 object type in its own millimetres, the transforms and the `transforms` list the
 document sets, opacity and visibility, the object a click selects, and one label
 of a stock, the `transforms` list the panel adds: a translate and a scale in the
@@ -325,7 +352,13 @@ translate(-10 -10) matrix(1 0 0 1 -2 0)`, Validate accepted the document, and
 removing the entries one at a time left the list empty and the shape back at
 `translate(10 10)`. The tests
 still mount the screen in jsdom against a mocked `fetch`, and no browser has shown
-the preview, the Delete button or the order buttons against a live backend.
+the preview, the Delete button or the order buttons against a live backend. The
+layer panel was opened in Chromium against a live backend on a stored 90 × 29 mm
+label: a layer renamed to `Entered` kept its five objects on the canvas, hiding
+`Border Layer` left only the five text shapes, an opacity of 0.5 drew every text
+shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
+0.5, the layer moved back drew first, and Add a layer made a third layer above
+the other two.
 
 ## Preview
 
