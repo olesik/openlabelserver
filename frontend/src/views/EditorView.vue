@@ -40,6 +40,15 @@
 
     <template v-if="edited">
       <h2>{{ edited.name }}</h2>
+      <label class="editor__field editor__name">
+        Document name
+        <input
+          name="document_name"
+          :value="edited.name ?? ''"
+          @input="renameDocument"
+        />
+      </label>
+      <p v-if="nameNote" class="editor__required" role="status">{{ nameNote }}</p>
       <p class="editor__summary">
         {{ edited.id }} — page {{ edited.page?.width }} × {{ edited.page?.height }} mm.
         <template v-if="edited.stock">
@@ -277,6 +286,9 @@
               <code>{{ selected.path }}</code>
             </p>
             <div class="editor__order">
+              <button type="button" :disabled="busy" @click="duplicateSelected">
+                Duplicate this object
+              </button>
               <button
                 type="button"
                 class="editor__delete"
@@ -292,6 +304,17 @@
                 Bring forward one place
               </button>
             </div>
+            <!-- RenderSpec holds an object's id as a string and requires it to be
+                 unique in its layer (§11 rule 6), so the panel edits it here. -->
+            <label class="editor__field" for="object-id">
+              ID
+              <input
+                id="object-id"
+                name="object_id"
+                :value="selected.object.id ?? ''"
+                @input="renameObject"
+              />
+            </label>
             <p v-if="fields.length === 0">This object type publishes no editable property.</p>
             <form class="editor__properties">
               <label
@@ -511,6 +534,7 @@ import {
   addTypesFor,
   describe,
   describeTransform,
+  duplicateObject,
   fieldsFor,
   moveObject,
   objectsOf,
@@ -567,6 +591,7 @@ const editNote = ref(null);
 const transformType = ref(TRANSFORM_TYPES[0]);
 const transformValues = ref({});
 const transformNote = ref(null);
+const nameNote = ref(null);
 // The drag in progress: the object it moves, where the pointer started, the x and
 // y it started from and the matrix of the layer or group that holds the object.
 const drag = ref(null);
@@ -706,6 +731,7 @@ async function open(id = templateId.value.trim()) {
   created.value = null;
   requiredNote.value = null;
   editNote.value = null;
+  nameNote.value = null;
   discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
@@ -796,7 +822,101 @@ function forgetAnswers() {
   addNote.value = null;
   editNote.value = null;
   transformNote.value = null;
+  nameNote.value = null;
   discardPreview();
+}
+
+/**
+ * Write the name the header field carries.
+ *
+ * RenderSpec requires a name for a document and the other screens show it, so a
+ * field with nothing in it keeps the stored name rather than making a document
+ * with no name. Every answer on screen and the page beside the form describe the
+ * document before the change, so both go; the change joins the unsaved document.
+ */
+function renameDocument(event) {
+  if (!edited.value) {
+    return;
+  }
+  const value = event.target.value;
+  if (value === edited.value.name) {
+    return;
+  }
+  if (value.trim() === "") {
+    event.target.value = edited.value.name ?? "";
+    nameNote.value = "RenderSpec requires a name for a document, so the editor keeps its value.";
+    return;
+  }
+  forgetAnswers();
+  edited.value.name = value;
+  dirty.value = true;
+}
+
+/**
+ * Write the id the panel's ID field carries.
+ *
+ * RenderSpec holds an object's id as a string and requires it to be unique in its
+ * layer, a group's children counted (§11 rule 6), so an empty id and one another
+ * object of the layer holds are refused and the field keeps the stored id. The
+ * object keeps its place, so its path, and with it the outline and the canvas, is
+ * the one they already name.
+ */
+function renameObject(event) {
+  if (!selected.value) {
+    return;
+  }
+  const object = selected.value.object;
+  const value = event.target.value.trim();
+  if (value === object.id) {
+    event.target.value = object.id ?? "";
+    return;
+  }
+  if (value === "") {
+    event.target.value = object.id ?? "";
+    editNote.value = "RenderSpec requires an id for every object, so the editor keeps its value.";
+    return;
+  }
+  const taken = objectsOf(edited.value).some(
+    (entry) =>
+      entry.layerId === selected.value.layerId &&
+      entry.object !== object &&
+      entry.object.id === value,
+  );
+  if (taken) {
+    event.target.value = object.id ?? "";
+    editNote.value = `This layer already holds an object with the id ${value}.`;
+    return;
+  }
+  const before = object.id;
+  forgetAnswers();
+  object.id = value;
+  event.target.value = value;
+  dirty.value = true;
+  editNote.value = `Renamed ${before} to ${value}. Save stores the change.`;
+}
+
+/**
+ * Copy the selected object, a group's children with it, and select the copy.
+ *
+ * `duplicateObject()` gives the copy and every object inside it an id its layer
+ * does not hold (§11 rule 6) and puts it directly after the object it copies, so it
+ * draws over it (§8.1). The copy is selected, so its properties open beside the
+ * outline, and the writer can give it another id in the ID field.
+ */
+function duplicateSelected() {
+  if (!selected.value || !edited.value) {
+    return;
+  }
+  const before = selected.value.object.id;
+  const path = duplicateObject(edited.value, selected.value.path);
+  if (!path) {
+    return;
+  }
+  forgetAnswers();
+  dirty.value = true;
+  const copy = entries.value.find((entry) => entry.path === path) ?? null;
+  selected.value = copy;
+  editNote.value = `Copied ${before} to ${copy?.object.id}. Save stores the change.`;
 }
 
 function deleteObject() {

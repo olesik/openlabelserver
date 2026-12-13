@@ -499,6 +499,59 @@ export function moveObject(document, path, step) {
   return true;
 }
 
+/** The ids one layer holds, a group's children counted (§11 rule 6). */
+function idsOf(document, layerId) {
+  return new Set(
+    objectsOf(document)
+      .filter((entry) => entry.layerId === layerId)
+      .map((entry) => entry.object.id),
+  );
+}
+
+/** `base`, or the first `base_2`, `base_3` … that `taken` does not hold. */
+function freeId(taken, base) {
+  if (!taken.has(base)) {
+    return base;
+  }
+  let count = 2;
+  while (taken.has(`${base}_${count}`)) {
+    count += 1;
+  }
+  return `${base}_${count}`;
+}
+
+/**
+ * Copy the object at `path`, give the copy an id its layer does not hold, and put
+ * the copy directly after the object it copies, so it draws over it (§8.1).
+ *
+ * The copy is a copy of the whole object: a group's children come with it, and each
+ * of them takes a new id too, because a group's children share their layer's ids
+ * (§11 rule 6). A new id is the object's own id and `_copy`, or `_copy_2` and so on
+ * when that one is taken; the writer can change it in the panel's ID field. The
+ * copy holds no reference to the original, so a later edit of one leaves the other
+ * as it is. Answers the copy's path, or null when the document holds no object at
+ * `path`.
+ */
+export function duplicateObject(document, path) {
+  const slot = ownerOf(document, path);
+  const entry = objectsOf(document).find((candidate) => candidate.path === path);
+  if (!slot || !entry) {
+    return null;
+  }
+  const taken = idsOf(document, entry.layerId);
+  const copy = JSON.parse(JSON.stringify(slot.objects[slot.index]));
+  const nameIds = (object) => {
+    object.id = freeId(taken, `${object.id ?? "object"}_copy`);
+    taken.add(object.id);
+    (object.objects ?? []).forEach(nameIds);
+  };
+  nameIds(copy);
+  slot.objects.splice(slot.index + 1, 0, copy);
+  // The copy sits one place after the object it copies, so its path is the same
+  // path with the last index raised by one.
+  return path.replace(/objects\[\d+\]$/, `objects[${slot.index + 1}]`);
+}
+
 /**
  * A one-line description of an object for the outline: what it says or draws.
  */

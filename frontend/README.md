@@ -119,6 +119,10 @@ marked `(required)`, offers no `Default` choice, and keeps its stored value when
 the field is cleared, with the screen saying why. So a change cannot make a
 document the server must reject.
 
+The document's name is a field of its own at the top of the screen. It writes the
+document's `name`, which RenderSpec requires and the other screens show, so a
+field that is cleared keeps the stored name and says why.
+
 Validate sends the document to `POST /v1/templates/{template_id}/validate`, the
 stateless operation API §8.3 publishes, and shows the §5.3 `errors` a rejection
 names. Save replaces the stored document with `PUT /v1/templates/{template_id}`
@@ -170,6 +174,23 @@ stay and only the object goes. The outline drops it, the panel asks for another
 selection, and the screen says what it removed and that Save stores the change.
 Every answer on screen and the preview page describe the document before the
 removal, so both go, as they do for any other edit.
+
+Duplicate copies the selected object. The copy takes the object's own id and
+`_copy` as its id, or `_copy_2` and so on when that one is taken, because
+RenderSpec requires an object's id to be unique in its layer, a group's children
+counted (§11 rule 6). A group is copied with its children, and each of them takes
+a new id for the same reason. The copy joins the array directly after the object
+it copies, so it draws over it (§8.1), and it is selected, so its properties open
+and its new id can be changed at once. It holds no reference to the original, so
+an edit of one leaves the other as it is.
+
+The ID field under the properties writes the selected object's id. RenderSpec
+holds an id as a string and requires it to be unique in its layer, a group's
+children counted (§11 rule 6), so an empty id and one another object of that layer
+holds are refused, and the field keeps the stored id with the reason on screen.
+RenderSpec publishes no pattern for an object's id, so the field adds none. The
+object keeps its place, so the outline, the canvas and the path the panel shows it
+by stay the same.
 
 Send back one place and Bring forward one place change the order in which the
 renderer draws the objects of a layer, or the children of a group. RenderSpec
@@ -276,7 +297,7 @@ and a `polygon` are offered: their
 as `0,0 10,0 10,5`, and the form refuses text that is not a number pair or a
 `polygon` with fewer than the three points RenderSpec §8.2.6 names. The panel does not edit a property that holds a list (`points`, `assets`, `fonts`): it
 writes one value into one property, so a list is filled by the Add form. A
-`transforms` list has its own editor, which the panel shows under those fields. Apart from Add, Delete and the two order buttons, the screen
+`transforms` list has its own editor, which the panel shows under those fields. Apart from Add, Duplicate, Delete and the two order buttons, the screen
 does not author a layout from nothing: it opens a stored template, changes the
 objects that template holds, renders it beside the form and stores a copy of it
 under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
@@ -305,7 +326,9 @@ form refuses, and the removal that leaves no list, the
 drag: the distance a pointer travels, a group's own axes, a press that does not
 move, and the answers a move clears, and the resize: a rect's two sizes, a
 circle's and a qrcode's one size, a group's own axes, an object's own `transforms`
-list, the smallest size it leaves, and the types that draw no handle. The create
+list, the smallest size it leaves, and the types that draw no handle, the copy it
+makes of an object and of a group with the ids each one takes, the ID field that
+refuses an id the layer holds or an empty one, and the document's name field. The create
 form has been used in Chromium against a live backend, and so have the resize
 handle: a `border_rect` of 88 × 27 mm became 117.65 × 42.67 mm in one drag and
 76.14 × 21.12 mm in the next, the points form: a `polygon` made from

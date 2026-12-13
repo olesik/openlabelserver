@@ -196,6 +196,13 @@ function figure(wrapper, path) {
     .find((shape) => shape.attributes("data-path") === path);
 }
 
+/** The outline button of one object, found by the exact id it shows. */
+function idButton(wrapper, id) {
+  return wrapper
+    .findAll(".editor__object")
+    .find((button) => button.find("strong").text() === id);
+}
+
 function objectButton(wrapper, id) {
   return wrapper
     .findAll(".editor__object")
@@ -2025,6 +2032,142 @@ describe("the label editor's transforms", () => {
     await press(wrapper, "Validate");
     const sent = JSON.parse(fetch.mock.calls[1][1].body);
     expect(sent.layers[1].objects[0]).not.toHaveProperty("transforms");
+  });
+});
+
+describe("the label editor's ids and names", () => {
+  it("copies the selected object with an id its layer does not hold", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await press(wrapper, "Duplicate this object");
+
+    expect(wrapper.findAll(".editor__object")).toHaveLength(5);
+    expect(wrapper.find(".editor__subject").text()).toContain("title_copy");
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Copied title to title_copy.");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    // §8.1 draws the objects in the order the array holds them, so the copy sits
+    // directly after the object it copies.
+    expect(sent.layers[1].objects.map((object) => object.id)).toEqual([
+      "title",
+      "title_copy",
+      "codes",
+    ]);
+    expect(sent.layers[1].objects[1]).toMatchObject({ type: "text", content: "OpenLabel" });
+  });
+
+  it("copies a group with its children, each with an id its layer does not hold", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "codes");
+    await press(wrapper, "Duplicate this object");
+
+    await press(wrapper, "Validate");
+    const objects = JSON.parse(fetch.mock.calls[1][1].body).layers[1].objects;
+    expect(objects.map((object) => object.id)).toEqual(["title", "codes", "codes_copy"]);
+    expect(objects[1].objects.map((object) => object.id)).toEqual(["shipping.barcode"]);
+    // A group's children share their layer's ids (§11 rule 6), so the copy's child
+    // takes a new one too.
+    expect(objects[2].objects.map((object) => object.id)).toEqual(["shipping.barcode_copy"]);
+  });
+
+  it("gives the next copy the next free id", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await idButton(wrapper, "title").trigger("click");
+    await press(wrapper, "Duplicate this object");
+    await idButton(wrapper, "title").trigger("click");
+    await press(wrapper, "Duplicate this object");
+
+    expect(wrapper.find(".editor__subject").text()).toContain("title_copy_2");
+  });
+
+  it("renames an object, and refuses an id its layer holds", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+
+    await wrapper.find("input[name='object_id']").setValue("headline");
+    expect(wrapper.find(".editor__subject").text()).toContain("headline");
+    expect(wrapper.find(".editor__edit-note").text()).toContain("Renamed title to headline.");
+
+    // The id a group of the same layer already holds is refused (§11 rule 6).
+    await wrapper.find("input[name='object_id']").setValue("codes");
+    expect(wrapper.find("input[name='object_id']").element.value).toBe("headline");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "This layer already holds an object with the id codes.",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[0].id).toBe("headline");
+  });
+
+  it("keeps an object's id when its field is cleared", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("input[name='object_id']").setValue("");
+
+    expect(wrapper.find("input[name='object_id']").element.value).toBe("title");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec requires an id for every object",
+    );
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+  });
+
+  it("renames the document", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await wrapper.find("input[name='document_name']").setValue("Parcel label");
+
+    expect(wrapper.find("h2").text()).toBe("Parcel label");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.name).toBe("Parcel label");
+  });
+
+  it("keeps the document name when its field is cleared", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await wrapper.find("input[name='document_name']").setValue("");
+
+    expect(wrapper.find("input[name='document_name']").element.value).toBe("Shipping label");
+    expect(wrapper.find(".editor__required").text()).toContain(
+      "RenderSpec requires a name for a document",
+    );
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
   });
 });
 
