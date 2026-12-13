@@ -218,6 +218,18 @@ async function press(wrapper, label) {
   await flushPromises();
 }
 
+/** The outline button of one layer, found by the name it shows. */
+function layerButton(wrapper, name) {
+  return wrapper
+    .findAll(".editor__layer-name")
+    .find((button) => button.find("strong").text() === name);
+}
+
+async function selectLayer(wrapper, name) {
+  await layerButton(wrapper, name).trigger("click");
+  await flushPromises();
+}
+
 /** Make one `transforms` entry from the panel's form, as the reader does. */
 async function addTransform(wrapper, type, values = {}) {
   await wrapper.find("select[name='transform_type']").setValue(type);
@@ -1058,7 +1070,9 @@ describe("the label editor", () => {
     expect(ids).toHaveLength(3);
     expect(ids.join(" ")).not.toContain("title");
     expect(wrapper.find(".editor__edit-note").text()).toContain("Removed title");
-    expect(wrapper.text()).toContain("Select an object to change its properties.");
+    expect(wrapper.text()).toContain(
+      "Select an object or a layer to change its properties.",
+    );
     expect(wrapper.text()).toContain("Unsaved changes.");
 
     await press(wrapper, "Validate");
@@ -2130,6 +2144,197 @@ describe("the label editor's transforms", () => {
     await press(wrapper, "Validate");
     const sent = JSON.parse(fetch.mock.calls[1][1].body);
     expect(sent.layers[1].objects[0]).not.toHaveProperty("transforms");
+  });
+});
+
+describe("the label editor's layers", () => {
+  it("adds a layer at the top of the drawing order and selects it", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await press(wrapper, "Add a layer");
+
+    expect(wrapper.findAll(".editor__layer")).toHaveLength(3);
+    expect(wrapper.find(".editor__subject").text()).toContain("Layer 1 (layer)");
+    expect(wrapper.find(".editor__layer-note").text()).toContain(
+      "Added the layer Layer 1 at the top of the drawing order.",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    // §6 rule 2 draws the last layer over every other one, so the new layer joins
+    // the end of the array, and the Add form fills it with an empty list.
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers.map((layer) => layer.id)).toEqual([
+      "background",
+      "content",
+      "layer_1",
+    ]);
+    expect(sent.layers[2].objects).toEqual([]);
+  });
+
+  it("renames a layer, and refuses an id the document holds", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectLayer(wrapper, "Content");
+
+    await wrapper.find("input[name='layer_name']").setValue("Codes");
+    expect(wrapper.find(".editor__layer-note").text()).toContain(
+      "Renamed the layer Content to Codes.",
+    );
+
+    // §11 rule 6 keeps a layer's id unique in the document, not only in its place.
+    await wrapper.find("input[name='layer_id']").setValue("background");
+    expect(wrapper.find("input[name='layer_id']").element.value).toBe("content");
+    expect(wrapper.find(".editor__layer-note").text()).toContain(
+      "The document already holds a layer with the id background.",
+    );
+
+    await wrapper.find("input[name='layer_id']").setValue("codes_layer");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].name).toBe("Codes");
+    expect(sent.layers[1].id).toBe("codes_layer");
+  });
+
+  it("hides a layer and sets its opacity", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.findAll(".editor__figure")).toHaveLength(3);
+
+    await selectLayer(wrapper, "Content");
+    await wrapper.find("input[name='layer_visible']").setValue(false);
+    await flushPromises();
+
+    // §6 rule 3 draws none of a hidden layer's objects, so the canvas drops them.
+    expect(
+      wrapper.findAll(".editor__figure").map((shape) => shape.attributes("data-path")),
+    ).toEqual(["layers[0].objects[0]"]);
+    expect(wrapper.findAll(".editor__layer-state").map((state) => state.text())).toEqual([
+      "Hidden",
+    ]);
+
+    await wrapper.find("input[name='layer_visible']").setValue(true);
+    await flushPromises();
+    await wrapper.find("input[name='layer_opacity']").setValue("0.5");
+    await flushPromises();
+
+    // The canvas applies the layer's opacity to every object in it, a group's
+    // child included.
+    expect(figure(wrapper, "layers[1].objects[0]").attributes("opacity")).toBe("0.5");
+    expect(
+      figure(wrapper, "layers[1].objects[1].objects[0]").attributes("opacity"),
+    ).toBe("0.5");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    // A shown layer states nothing, because RenderSpec draws a layer as visible by
+    // default.
+    expect(sent.layers[1]).not.toHaveProperty("visible");
+    expect(sent.layers[1].opacity).toBe(0.5);
+  });
+
+  it("keeps a layer's values the schema would reject", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectLayer(wrapper, "Content");
+
+    await wrapper.find("input[name='layer_opacity']").setValue("1.5");
+    expect(wrapper.find("input[name='layer_opacity']").element.value).toBe("1");
+    expect(wrapper.find(".editor__layer-note").text()).toContain(
+      "RenderSpec holds a layer's opacity from 0 to 1",
+    );
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+
+    await wrapper.find("input[name='layer_name']").setValue("");
+    expect(wrapper.find("input[name='layer_name']").element.value).toBe("Content");
+    expect(wrapper.find(".editor__layer-note").text()).toContain(
+      "RenderSpec requires a name for every layer",
+    );
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+  });
+
+  it("moves a layer in the drawing order and stops at the two ends", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectLayer(wrapper, "Content");
+    expect(
+      button(wrapper, "Send this layer back one place").attributes("disabled"),
+    ).toBeUndefined();
+    expect(
+      button(wrapper, "Bring this layer forward one place").attributes("disabled"),
+    ).toBeDefined();
+
+    await press(wrapper, "Send this layer back one place");
+
+    expect(
+      button(wrapper, "Send this layer back one place").attributes("disabled"),
+    ).toBeDefined();
+    // The canvas draws the layers in the order the array now holds them.
+    expect(
+      wrapper.findAll(".editor__figure").map((shape) => shape.attributes("data-path")),
+    ).toEqual([
+      "layers[0].objects[0]",
+      "layers[0].objects[1].objects[0]",
+      "layers[1].objects[0]",
+    ]);
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers.map((layer) => layer.id)).toEqual(["content", "background"]);
+  });
+
+  it("deletes a layer with its objects, and keeps the last one", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectLayer(wrapper, "Content");
+    await press(wrapper, "Delete this layer");
+
+    expect(wrapper.findAll(".editor__layer")).toHaveLength(1);
+    expect(wrapper.findAll(".editor__object")).toHaveLength(1);
+    expect(wrapper.find(".editor__layer-note").text()).toContain(
+      "Removed the layer Content and the 3 objects it held.",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers.map((layer) => layer.id)).toEqual(["background"]);
+
+    await selectLayer(wrapper, "Background");
+    await press(wrapper, "Delete this layer");
+
+    // The schema requires at least one layer, so the last one stays.
+    expect(wrapper.findAll(".editor__layer")).toHaveLength(1);
+    expect(wrapper.find(".editor__layer-note").text()).toContain(
+      "RenderSpec requires at least one layer",
+    );
   });
 });
 
