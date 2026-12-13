@@ -331,6 +331,40 @@ describe("the label editor", () => {
     expect(sent.layers[1].objects[0].y).toBe(5);
   });
 
+  it("writes visible: false when the Visible box is unticked", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+
+    // §8.1 draws an object that states no visible, so the box starts ticked.
+    expect(wrapper.find("#object-visible").element.checked).toBe(true);
+
+    await wrapper.find("#object-visible").setValue(false);
+    await flushPromises();
+
+    // The canvas drops a hidden object, as it drops the objects of a hidden layer.
+    expect(figure(wrapper, "layers[1].objects[0]")).toBeUndefined();
+
+    await press(wrapper, "Validate");
+    const hidden = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(hidden.layers[1].objects[0].visible).toBe(false);
+
+    await wrapper.find("#object-visible").setValue(true);
+    await flushPromises();
+    expect(figure(wrapper, "layers[1].objects[0]")).toBeDefined();
+
+    await press(wrapper, "Validate");
+    const shown = JSON.parse(fetch.mock.calls[2][1].body);
+    // An object that states nothing is drawn, as a layer that states nothing is.
+    expect(shown.layers[1].objects[0]).not.toHaveProperty("visible");
+  });
+
   it("says when changes are not saved yet", async () => {
     fetches(answer({ body: template() }));
     const wrapper = await mounted();

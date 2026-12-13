@@ -112,7 +112,10 @@ the group. Selecting an object opens the properties RenderSpec §8.1 and §8.2
 publish for its type — the transform, `visible` and `opacity`, then `content`,
 `font_size`, `symbology`, `fill_color` and the rest of that type's fields. The
 screen writes the property that changed and removes one that is cleared, so an
-optional property stays absent rather than becoming an empty string. A property
+optional property stays absent rather than becoming an empty string. This is not
+so for the Visible box: RenderSpec draws an object that states no `visible`
+(§8.1), as §6 rule 3 draws a layer, so the box starts ticked, an unticked box
+writes `visible: false` and a ticked box removes the property again. A property
 the RenderSpec schema requires of that type — `content` of a `text`, `width` and
 `height` of a `rect` or `image`, `symbology` of a `barcode`, and the like — is
 marked `(required)`, offers no `Default` choice, and keeps its stored value when

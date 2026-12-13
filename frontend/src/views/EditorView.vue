@@ -423,7 +423,7 @@
                   :id="fieldId(field)"
                   :name="field.name"
                   type="checkbox"
-                  :checked="selected.object[field.name] === true"
+                  :checked="fieldTicked(field)"
                   @change="change(field, $event)"
                 />
                 <select
@@ -761,6 +761,18 @@ const addTypes = computed(() => addTypesFor(edited.value));
 
 function fieldId(field) {
   return `object-${field.name}`;
+}
+
+/**
+ * Whether the panel's box is ticked for a boolean property.
+ *
+ * RenderSpec §8.1 draws an object that states no `visible`, as §6 rule 3 draws a
+ * layer, so that box is ticked unless the document states `visible: false`. The
+ * other boolean properties keep the reading the panel gave them before.
+ */
+function fieldTicked(field) {
+  const value = selected.value?.object?.[field.name];
+  return field.name === "visible" ? value !== false : value === true;
 }
 
 /** The §9.1 operations an object's `transforms` list may hold. */
@@ -1857,7 +1869,16 @@ function change(field, event) {
   transformNote.value = null;
   const object = selected.value.object;
   if (field.kind === "boolean") {
-    if (event.target.checked) {
+    // RenderSpec §8.1 draws an object that states no `visible`, as §6 rule 3
+    // draws a layer, so an unticked box writes false and a ticked box removes the
+    // property; deleting it would leave the object drawn.
+    if (field.name === "visible") {
+      if (event.target.checked) {
+        delete object.visible;
+      } else {
+        object.visible = false;
+      }
+    } else if (event.target.checked) {
       object[field.name] = true;
     } else {
       delete object[field.name];
