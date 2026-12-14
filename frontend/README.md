@@ -194,6 +194,22 @@ over the page. The field goes back to its empty choice at once, never showing a
 place the object has left, and the screen says where it went and marks the document
 unsaved.
 
+The sheet form above the outline edits the page and the stock. RenderSpec §5.1
+requires a page `width` and `height` above zero, so the form refuses a size that is
+cleared, that is not a number, or that states zero or less, and the field keeps the
+stored one. RenderSpec §5.2 holds the inline `stock` as eight required properties —
+the label size, the rows and columns, the two margins and the two pitches — where a
+size and a pitch must be above zero, the rows and columns whole numbers of at least
+one, and the margins zero or more; the form refuses a value outside its bound the
+same way, so it cannot make a stock the server must reject. Add a stock of one label
+per sheet states all eight from the page: a label the size of the page in its
+top-left corner, one row and one column, and the pitches of the label's size. The
+renderer then draws the page as it did, and the writer changes the numbers for the
+sheet they have. Remove the stock returns the document to page-absolute mode, where
+the objects sit on the page itself. A change to either is on the canvas at once,
+because the canvas draws the label the stock states or the page, and it clears every
+answer on screen and marks the document unsaved as any other edit does.
+
 A click on a layer name in the outline selects the layer, and the properties panel
 edits it. RenderSpec §6 treats a layer as a whole: the array order is the drawing
 order over the page, `visible: false` draws none of its objects, and `opacity`

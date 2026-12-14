@@ -644,6 +644,108 @@ export function moveLayer(document, index, step) {
 }
 
 /**
+ * RenderSpec §5.1: the page the document renders on, which the sheet form sizes.
+ *
+ * The schema requires both numbers and requires each to be greater than zero.
+ */
+export const PAGE_FIELDS = [
+  { name: "width", label: "Page width (mm)", say: "page width", unit: "mm", positive: true },
+  { name: "height", label: "Page height (mm)", say: "page height", unit: "mm", positive: true },
+];
+
+/**
+ * RenderSpec §5.2: the properties of the inline `stock`, all eight of which the
+ * schema requires when a document states one.
+ *
+ * A stock changes the rendering mode from page-absolute to stock-grid: the canvas
+ * origin becomes the top-left of one label, and the renderer repeats the layers
+ * across `rows` × `columns` labels. `say` and `unit` make the sentence the screen
+ * says about a change, and `positive`, `whole` and `minimum` are the bounds the
+ * schema puts on the number.
+ */
+export const STOCK_FIELDS = [
+  { name: "width", label: "Label width (mm)", say: "label width", unit: "mm", positive: true },
+  { name: "height", label: "Label height (mm)", say: "label height", unit: "mm", positive: true },
+  { name: "rows", label: "Rows", say: "row count", whole: true },
+  { name: "columns", label: "Columns", say: "column count", whole: true },
+  { name: "margin_left", label: "Left margin (mm)", say: "left margin", unit: "mm", minimum: 0 },
+  { name: "margin_top", label: "Top margin (mm)", say: "top margin", unit: "mm", minimum: 0 },
+  { name: "horizontal_pitch", label: "Horizontal pitch (mm)", say: "horizontal pitch", unit: "mm", positive: true },
+  { name: "vertical_pitch", label: "Vertical pitch (mm)", say: "vertical pitch", unit: "mm", positive: true },
+];
+
+/** The number `raw` states, or null for text that is not one. */
+function readNumber(raw) {
+  if (typeof raw !== "number" && typeof raw !== "string") {
+    return null;
+  }
+  if (typeof raw === "string" && raw.trim() === "") {
+    return null;
+  }
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * One value of the sheet form, from the text the reader typed: `{ value }` for a
+ * number the schema accepts, or `{ note }` naming the rule the value breaks, so
+ * the screen keeps the stored one.
+ *
+ * The bounds are the schema's: §5.1 requires a page above zero, and §5.2 requires
+ * a label size and a pitch above zero, a whole number of rows and columns of one
+ * or more, and margins of zero or more.
+ */
+export function readSheetField(field, raw) {
+  const value = readNumber(raw);
+  if (value === null) {
+    return { note: `The ${field.say} is a number, so the editor keeps its value.` };
+  }
+  if (field.whole && (!Number.isInteger(value) || value < 1)) {
+    return {
+      note: `RenderSpec requires the ${field.say} as a whole number of one or more, so the editor keeps its value.`,
+    };
+  }
+  if (field.minimum !== undefined && value < field.minimum) {
+    return {
+      note: `RenderSpec requires the ${field.say} of ${field.minimum} or more, so the editor keeps its value.`,
+    };
+  }
+  if (field.positive && value <= 0) {
+    return {
+      note: `RenderSpec requires the ${field.say} above 0, so the editor keeps its value.`,
+    };
+  }
+  return { value };
+}
+
+/**
+ * Add a stock of one label per sheet (§5.2): a label the size of the page in the
+ * page's top-left corner, so all eight properties hold a value the schema accepts
+ * and the renderer draws the page as it is.
+ *
+ * A document that already holds a stock, or a page that states no positive size,
+ * gives nothing to make the stock from, so both answer null.
+ */
+export function addStock(document) {
+  const width = readNumber(document?.page?.width);
+  const height = readNumber(document?.page?.height);
+  if (!document || document.stock || !(width > 0) || !(height > 0)) {
+    return null;
+  }
+  document.stock = {
+    width,
+    height,
+    rows: 1,
+    columns: 1,
+    margin_left: 0,
+    margin_top: 0,
+    horizontal_pitch: width,
+    vertical_pitch: height,
+  };
+  return document.stock;
+}
+
+/**
  * A one-line description of an object for the outline: what it says or draws.
  */
 export function describe(object) {
