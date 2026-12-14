@@ -141,7 +141,9 @@ Each row has a Delete button, which sends `DELETE /v1/stocks/{stock_id}` (API §
 and then reads the page again, so the table shows what the server holds rather than
 an assumption that the delete worked. The operation answers `204`, or the §5.2 `404`
 for a stock the catalog no longer holds — one another writer removed since the page
-was read — so a refusal keeps the server's own reason on screen and the row stays.
+was read — so a refusal keeps the server's own reason on screen and the row stays. A
+delete that empties the last page steps back one page, because that page no longer
+exists and its pager would be gone.
 
 ## Editor
 

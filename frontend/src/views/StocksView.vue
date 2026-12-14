@@ -173,19 +173,33 @@ const deleted = ref(null);
 const filter = ref("");
 
 /**
- * Read one page of the stored stocks (API §8.4), of those whose name matches the
- * text on screen when there is one. The filter travels with every page, so a pager
- * step and a Refresh keep the search the writer asked for.
+ * One page of the stored stocks (API §8.4), of those whose name matches the text on
+ * screen when there is one.
+ */
+function read(page) {
+  return request("/stocks", { query: { page, filter: filter.value.trim() || undefined } });
+}
+
+/**
+ * Read one page and keep it, so the table, the pager and the count are the answer
+ * the server gave. The filter travels with every page, so a pager step and a
+ * Refresh keep the search the writer asked for.
+ *
+ * A page that comes back empty while an earlier page holds stocks is a page the
+ * catalog has outgrown — a delete that removed its last row, most often — so the
+ * screen steps back one page rather than showing a page that no longer exists.
  */
 async function load(page = pagination.value.page) {
   loading.value = true;
   problem.value = null;
   try {
-    const answer = await request("/stocks", {
-      query: { page, filter: filter.value.trim() || undefined },
-    });
-    stocks.value = answer.data;
-    pagination.value = answer.pagination;
+    const answer = await read(page);
+    const held =
+      answer.data.length === 0 && answer.pagination.has_previous
+        ? await read(answer.pagination.page - 1)
+        : answer;
+    stocks.value = held.data;
+    pagination.value = held.pagination;
   } catch (error) {
     problem.value = error;
     stocks.value = [];

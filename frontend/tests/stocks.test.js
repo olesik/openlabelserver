@@ -221,6 +221,25 @@ describe("the stocks screen", () => {
     expect(wrapper.text()).toContain("No stocks yet.");
   });
 
+  it("steps back a page when a delete empties it", async () => {
+    const fetch = fetches(
+      answer({ body: page([stock({ id: "b" })], { index: 2, count: 21, pages: 3 }) }),
+      answer({ status: 204 }),
+      answer({ body: page([], { index: 2, count: 20, pages: 1 }) }),
+      answer({ body: page([stock()], { count: 20, pages: 1 }) }),
+    );
+    const wrapper = await mounted();
+
+    await deleteButton(wrapper).trigger("click");
+    await flushPromises();
+
+    // The page the delete emptied no longer exists, so the screen reads the page
+    // before it rather than leaving the writer on an empty page with no pager.
+    expect(fetch.mock.calls[2][0]).toBe("/v1/stocks?page=2");
+    expect(fetch.mock.calls[3][0]).toBe("/v1/stocks?page=1");
+    expect(wrapper.find("tbody tr").text()).toContain("Avery 5160");
+  });
+
   it("shows the server's reason when it refuses the delete", async () => {
     const fetch = fetches(
       answer({ body: page([stock()]) }),
