@@ -646,12 +646,11 @@ export function moveLayer(document, index, step) {
 /**
  * RenderSpec §5.1: the page the document renders on, which the sheet form sizes.
  *
- * Both numbers are required and MUST be greater than zero, so the form asks for
- * each one and refuses a value the schema would reject.
+ * The schema requires both numbers and requires each to be greater than zero.
  */
 export const PAGE_FIELDS = [
-  { name: "width", label: "Page width (mm)" },
-  { name: "height", label: "Page height (mm)" },
+  { name: "width", label: "Page width (mm)", say: "page width", unit: "mm", positive: true },
+  { name: "height", label: "Page height (mm)", say: "page height", unit: "mm", positive: true },
 ];
 
 /**
@@ -660,26 +659,27 @@ export const PAGE_FIELDS = [
  *
  * A stock changes the rendering mode from page-absolute to stock-grid: the canvas
  * origin becomes the top-left of one label, and the renderer repeats the layers
- * across `rows` × `columns` labels. `kind` names the bound the schema puts on each
- * number, so the form reads a value with the rule that holds for it.
+ * across `rows` × `columns` labels. `say` and `unit` make the sentence the screen
+ * says about a change, and `positive`, `whole` and `minimum` are the bounds the
+ * schema puts on the number.
  */
 export const STOCK_FIELDS = [
-  { name: "width", label: "Label width (mm)", kind: "size" },
-  { name: "height", label: "Label height (mm)", kind: "size" },
-  { name: "rows", label: "Rows", kind: "count" },
-  { name: "columns", label: "Columns", kind: "count" },
-  { name: "margin_left", label: "Left margin (mm)", kind: "margin" },
-  { name: "margin_top", label: "Top margin (mm)", kind: "margin" },
-  { name: "horizontal_pitch", label: "Horizontal pitch (mm)", kind: "pitch" },
-  { name: "vertical_pitch", label: "Vertical pitch (mm)", kind: "pitch" },
+  { name: "width", label: "Label width (mm)", say: "label width", unit: "mm", positive: true },
+  { name: "height", label: "Label height (mm)", say: "label height", unit: "mm", positive: true },
+  { name: "rows", label: "Rows", say: "row count", whole: true },
+  { name: "columns", label: "Columns", say: "column count", whole: true },
+  { name: "margin_left", label: "Left margin (mm)", say: "left margin", unit: "mm", minimum: 0 },
+  { name: "margin_top", label: "Top margin (mm)", say: "top margin", unit: "mm", minimum: 0 },
+  { name: "horizontal_pitch", label: "Horizontal pitch (mm)", say: "horizontal pitch", unit: "mm", positive: true },
+  { name: "vertical_pitch", label: "Vertical pitch (mm)", say: "vertical pitch", unit: "mm", positive: true },
 ];
 
-/** The number `raw` reads as, or null for text that is not one. */
+/** The number `raw` states, or null for text that is not one. */
 function readNumber(raw) {
-  if (typeof raw === "number") {
-    return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== "number" && typeof raw !== "string") {
+    return null;
   }
-  if (typeof raw !== "string" || raw.trim() === "") {
+  if (typeof raw === "string" && raw.trim() === "") {
     return null;
   }
   const value = Number(raw);
@@ -687,93 +687,49 @@ function readNumber(raw) {
 }
 
 /**
- * The page size one field of the sheet form states, from the text the reader typed:
- * `{ value }` for a number RenderSpec §5.1 accepts, or `{ note }` naming the rule
- * the value breaks, so the screen keeps the stored size.
+ * One value of the sheet form, from the text the reader typed: `{ value }` for a
+ * number the schema accepts, or `{ note }` naming the rule the value breaks, so
+ * the screen keeps the stored one.
+ *
+ * The bounds are the schema's: §5.1 requires a page above zero, and §5.2 requires
+ * a label size and a pitch above zero, a whole number of rows and columns of one
+ * or more, and margins of zero or more.
  */
-export function readPageField(name, raw) {
-  if (!PAGE_FIELDS.some((field) => field.name === name)) {
-    return { note: `RenderSpec §5.1 publishes no page property ${name}.` };
-  }
+export function readSheetField(field, raw) {
   const value = readNumber(raw);
   if (value === null) {
+    return { note: `The ${field.say} is a number, so the editor keeps its value.` };
+  }
+  if (field.whole && (!Number.isInteger(value) || value < 1)) {
     return {
-      note: `A page's ${name} is a number of millimetres, so the editor keeps its value.`,
+      note: `RenderSpec requires the ${field.say} as a whole number of one or more, so the editor keeps its value.`,
     };
   }
-  if (value <= 0) {
+  if (field.minimum !== undefined && value < field.minimum) {
     return {
-      note: "RenderSpec requires a page wider and taller than 0 mm, so the editor keeps its value.",
+      note: `RenderSpec requires the ${field.say} of ${field.minimum} or more, so the editor keeps its value.`,
     };
   }
-  return { value };
-}
-
-/**
- * One property of the stock the sheet form states, from the text the reader typed:
- * `{ value }` for a number RenderSpec §5.2 accepts, or `{ note }` naming the rule
- * the value breaks, so the screen keeps the stored value.
- */
-export function readStockField(name, raw) {
-  const field = STOCK_FIELDS.find((candidate) => candidate.name === name);
-  if (!field) {
-    return { note: `RenderSpec §5.2 publishes no stock property ${name}.` };
-  }
-  const value = readNumber(raw);
-  if (value === null) {
-    const unit = field.kind === "count" ? "a whole number" : "a number of millimetres";
+  if (field.positive && value <= 0) {
     return {
-      note: `A stock's ${name} is ${unit}, so the editor keeps its value.`,
+      note: `RenderSpec requires the ${field.say} above 0, so the editor keeps its value.`,
     };
-  }
-  switch (field.kind) {
-    case "count":
-      if (!Number.isInteger(value) || value < 1) {
-        return {
-          note: "RenderSpec requires at least one row and one column, as whole numbers, so the editor keeps its value.",
-        };
-      }
-      break;
-    case "margin":
-      if (value < 0) {
-        return {
-          note: "RenderSpec requires a stock margin of 0 mm or more, so the editor keeps its value.",
-        };
-      }
-      break;
-    case "pitch":
-      if (value <= 0) {
-        return {
-          note: "RenderSpec requires a pitch above 0 mm, so the editor keeps its value.",
-        };
-      }
-      break;
-    default:
-      if (value <= 0) {
-        return {
-          note: "RenderSpec requires a label wider and taller than 0 mm, so the editor keeps its value.",
-        };
-      }
   }
   return { value };
 }
 
 /**
  * Add a stock of one label per sheet (§5.2): a label the size of the page in the
- * page's top-left corner, so every one of the eight properties holds a value the
- * schema accepts and the renderer draws the page as it is.
+ * page's top-left corner, so all eight properties hold a value the schema accepts
+ * and the renderer draws the page as it is.
  *
- * A document that already holds a stock is edited through its fields, and a page
- * that states no positive size gives nothing to make the stock from, so both
- * answer null. Answers the stock it added.
+ * A document that already holds a stock, or a page that states no positive size,
+ * gives nothing to make the stock from, so both answer null.
  */
 export function addStock(document) {
-  if (!document || typeof document !== "object" || document.stock) {
-    return null;
-  }
-  const width = readNumber(document.page?.width);
-  const height = readNumber(document.page?.height);
-  if (width === null || height === null || width <= 0 || height <= 0) {
+  const width = readNumber(document?.page?.width);
+  const height = readNumber(document?.page?.height);
+  if (!document || document.stock || !(width > 0) || !(height > 0)) {
     return null;
   }
   document.stock = {
@@ -787,18 +743,6 @@ export function addStock(document) {
     vertical_pitch: height,
   };
   return document.stock;
-}
-
-/**
- * Remove the stock, so the document renders in page-absolute mode: the objects sit
- * on the page itself (§5.2). Answers true when the stock went.
- */
-export function removeStock(document) {
-  if (!document?.stock) {
-    return false;
-  }
-  delete document.stock;
-  return true;
 }
 
 /**

@@ -2499,14 +2499,14 @@ describe("the label editor's page and stock", () => {
     await wrapper.find("input[name='page_width']").setValue("0");
     expect(wrapper.find("input[name='page_width']").element.value).toBe("100");
     expect(wrapper.find(".editor__sheet-note").text()).toContain(
-      "RenderSpec requires a page wider and taller than 0 mm",
+      "RenderSpec requires the page width above 0",
     );
     expect(wrapper.text()).not.toContain("Unsaved changes.");
 
     await wrapper.find("input[name='page_height']").setValue("");
     expect(wrapper.find("input[name='page_height']").element.value).toBe("60");
     expect(wrapper.find(".editor__sheet-note").text()).toContain(
-      "A page's height is a number of millimetres",
+      "The page height is a number",
     );
   });
 
@@ -2568,7 +2568,7 @@ describe("the label editor's page and stock", () => {
     // The canvas draws the label the stock now sizes.
     expect(wrapper.find(".editor__page").attributes("viewBox")).toBe("0 0 30 60");
     expect(wrapper.find(".editor__sheet-note").text()).toContain(
-      "Set the stock horizontal pitch to 33.",
+      "Set the horizontal pitch to 33 mm.",
     );
 
     // §5.2 bounds every property: a whole row, a margin of zero or more, a size
@@ -2576,19 +2576,19 @@ describe("the label editor's page and stock", () => {
     await wrapper.find("input[name='stock_rows']").setValue("0");
     expect(wrapper.find("input[name='stock_rows']").element.value).toBe("1");
     expect(wrapper.find(".editor__sheet-note").text()).toContain(
-      "RenderSpec requires at least one row and one column, as whole numbers",
+      "RenderSpec requires the row count as a whole number of one or more",
     );
 
     await wrapper.find("input[name='stock_margin_left']").setValue("-2");
     expect(wrapper.find("input[name='stock_margin_left']").element.value).toBe("0");
     expect(wrapper.find(".editor__sheet-note").text()).toContain(
-      "RenderSpec requires a stock margin of 0 mm or more",
+      "RenderSpec requires the left margin of 0 or more",
     );
 
     await wrapper.find("input[name='stock_width']").setValue("");
     expect(wrapper.find("input[name='stock_width']").element.value).toBe("30");
     expect(wrapper.find(".editor__sheet-note").text()).toContain(
-      "A stock's width is a number of millimetres",
+      "The label width is a number",
     );
 
     await press(wrapper, "Validate");

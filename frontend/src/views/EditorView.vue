@@ -62,7 +62,7 @@
           label and the canvas draws that label.
         </p>
         <label
-          v-for="field in pageFields"
+          v-for="field in PAGE_FIELDS"
           :key="field.name"
           class="editor__field"
           :for="`page-${field.name}`"
@@ -74,12 +74,12 @@
             type="number"
             step="any"
             :value="edited.page?.[field.name] ?? ''"
-            @input="setPageField(field, $event)"
+            @input="setSheetField(edited.page, field, $event)"
           />
         </label>
         <template v-if="edited.stock">
           <label
-            v-for="field in stockFields"
+            v-for="field in STOCK_FIELDS"
             :key="field.name"
             class="editor__field"
             :for="`stock-${field.name}`"
@@ -91,21 +91,16 @@
               type="number"
               step="any"
               :value="edited.stock[field.name] ?? ''"
-              @input="setStockField(field, $event)"
+              @input="setSheetField(edited.stock, field, $event)"
             />
           </label>
           <button type="button" :disabled="busy" @click="dropStock">
             Remove the stock
           </button>
         </template>
-        <template v-else>
-          <p class="editor__sheet-hint">
-            This document is page-absolute: the objects sit on the page itself.
-          </p>
-          <button type="button" :disabled="busy" @click="makeStock">
-            Add a stock of one label per sheet
-          </button>
-        </template>
+        <button v-else type="button" :disabled="busy" @click="makeStock">
+          Add a stock of one label per sheet
+        </button>
         <p v-if="sheetNote" class="editor__sheet-note" role="alert">{{ sheetNote }}</p>
       </form>
 
@@ -708,12 +703,10 @@ import {
   objectsOf,
   ownerOf,
   pointsOf,
+  readSheetField,
   readTransform,
-  readPageField,
-  readStockField,
   removeLayer,
   removeObject,
-  removeStock,
   requiredFieldsFor,
   transformFieldsFor,
 } from "../editor/document.js";
@@ -809,12 +802,6 @@ const groups = computed(() =>
 
 /** The document's layers in drawing order. */
 const layers = computed(() => edited.value?.layers ?? []);
-
-/** §5.1's two page sizes, which the sheet form edits. */
-const pageFields = PAGE_FIELDS;
-
-/** §5.2's eight stock properties, which the sheet form edits. */
-const stockFields = STOCK_FIELDS;
 
 /** The layer the properties panel shows, or null when it shows an object. */
 const layer = computed(() =>
@@ -1986,59 +1973,30 @@ function sheetChanged(note) {
 }
 
 /**
- * Write the page size one sheet field names (§5.1).
+ * Write one value of the sheet form into the page or the stock it belongs to.
  *
- * The schema requires both numbers and requires each to be greater than zero, so a
- * field that is cleared, holds text that is not a number, or states zero or less is
- * refused and keeps the stored value. The canvas draws the page the document now
- * states, so a size changed here is the plane beside the outline at once.
+ * The schema bounds every number this form states — §5.1 a page above zero, and
+ * §5.2 a label size and a pitch above zero, whole rows and columns of one or more,
+ * and margins of zero or more — so a value that breaks its bound is refused and the
+ * field keeps the stored one. The canvas draws the page or the label the document
+ * now states, so a change here is the plane beside the outline at once.
  */
-function setPageField(field, event) {
-  const found = edited.value?.page;
-  if (!found) {
+function setSheetField(holder, field, event) {
+  if (!holder) {
     return;
   }
-  const read = readPageField(field.name, event.target.value);
+  const read = readSheetField(field, event.target.value);
   if (read.note) {
-    event.target.value = String(found[field.name] ?? "");
+    event.target.value = String(holder[field.name] ?? "");
     sheetNote.value = read.note;
     return;
   }
-  if (found[field.name] === read.value) {
+  if (holder[field.name] === read.value) {
     return;
   }
-  found[field.name] = read.value;
-  sheetChanged(
-    `Set the ${field.label.replace(" (mm)", "").toLowerCase()} to ${read.value} mm. Save stores the change.`,
-  );
-}
-
-/**
- * Write one stock property the sheet form names (§5.2).
- *
- * The schema requires all eight properties when a document states a stock, and
- * bounds each one: a size and a pitch above zero, a whole number of rows and
- * columns above zero, and a margin of zero or more. A value that breaks its bound
- * is refused and the field keeps the stored one, so the document stays a stock the
- * server accepts.
- */
-function setStockField(field, event) {
-  const found = edited.value?.stock;
-  if (!found) {
-    return;
-  }
-  const read = readStockField(field.name, event.target.value);
-  if (read.note) {
-    event.target.value = String(found[field.name] ?? "");
-    sheetNote.value = read.note;
-    return;
-  }
-  if (found[field.name] === read.value) {
-    return;
-  }
-  found[field.name] = read.value;
-  const name = field.name.replace("_", " ");
-  sheetChanged(`Set the stock ${name} to ${read.value}. Save stores the change.`);
+  holder[field.name] = read.value;
+  const unit = field.unit ? ` ${field.unit}` : "";
+  sheetChanged(`Set the ${field.say} to ${read.value}${unit}. Save stores the change.`);
 }
 
 /**
@@ -2067,9 +2025,10 @@ function makeStock() {
  */
 function dropStock() {
   const stock = edited.value?.stock;
-  if (!removeStock(edited.value)) {
+  if (!stock) {
     return;
   }
+  delete edited.value.stock;
   sheetChanged(
     `Removed the stock of ${stock.width} × ${stock.height} mm labels, so the objects sit on the page itself. Save stores the change.`,
   );
