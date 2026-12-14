@@ -1,0 +1,183 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+import { routes } from "../src/router/index.js";
+import StocksView from "../src/views/StocksView.vue";
+
+function page(stocks, { index = 1, count = stocks.length, pages = 1 } = {}) {
+  return {
+    object: "list",
+    data: stocks,
+    pagination: {
+      page: index,
+      page_size: 20,
+      total_items: count,
+      total_pages: pages,
+      has_next: index < pages,
+      has_previous: index > 1,
+    },
+  };
+}
+
+// The published Avery 5160 stock (StockSpec §8), as the stocks resource carries it.
+function stock(overrides = {}) {
+  return {
+    id: "avery_5160",
+    object: "stock",
+    created_at: "2026-06-26T10:00:00Z",
+    document: {
+      stockspec: "1.0",
+      metadata: { id: "avery_5160", name: "Avery 5160" },
+      page: { width: 216, height: 279 },
+      label: { width: 66.7, height: 25.4, shape: "rounded-rectangle", corner_radius: 2 },
+      grid: { rows: 10, columns: 3 },
+      margins: { left: 4.8, top: 12.7, right: 4.9, bottom: 12.7 },
+      pitch: { horizontal: 69.9, vertical: 25.4 },
+    },
+    ...overrides,
+  };
+}
+
+function answer({ status = 200, body = null, type = "application/json" } = {}) {
+  const text = body === null ? "" : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: "",
+    headers: {
+      get: (name) => (text && name.toLowerCase() === "content-type" ? type : null),
+    },
+    text: async () => text,
+  };
+}
+
+function fetches(...responses) {
+  const fetch = vi.fn();
+  for (const response of responses) {
+    fetch.mockResolvedValueOnce(response);
+  }
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+async function mounted() {
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push("/stocks");
+  await router.isReady();
+  const wrapper = mount(StocksView, { global: { plugins: [router] } });
+  await flushPromises();
+  return wrapper;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("the stocks screen", () => {
+  it("lists the stocks a page holds with their label, grid and margins", async () => {
+    const fetch = fetches(answer({ body: page([stock()]) }));
+    const wrapper = await mounted();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toBe("/v1/stocks?page=1");
+
+    const row = wrapper.find("tbody tr");
+    const cells = row.findAll("td").map((cell) => cell.text());
+    expect(cells[0]).toBe("Avery 5160");
+    expect(cells[1]).toBe("avery_5160");
+    // StockSpec §5.3, §5.4 and §5.5 state the label, the grid and the margins.
+    expect(cells[2]).toBe("66.7 × 25.4 mm");
+    expect(cells[3]).toBe("10 × 3");
+    expect(cells[4]).toBe("left 4.8 mm, top 12.7 mm");
+
+    const link = row.find("a");
+    expect(link.text()).toBe("Open");
+    expect(link.attributes("href")).toBe("/editor?stock=avery_5160");
+    expect(wrapper.text()).toContain("1 stock.");
+  });
+
+  it("says so when the server stores no stock", async () => {
+    fetches(answer({ body: page([]) }));
+    const wrapper = await mounted();
+
+    expect(wrapper.text()).toContain("No stocks yet. The server stores no StockSpec document.");
+    expect(wrapper.find("table").exists()).toBe(false);
+  });
+
+  it("reads one page at a time and says which page it shows", async () => {
+    const fetch = fetches(
+      answer({ body: page([stock({ id: "a" })], { count: 45, pages: 3 }) }),
+      answer({ body: page([stock({ id: "b" })], { index: 2, count: 45, pages: 3 }) }),
+    );
+    const wrapper = await mounted();
+    const pager = () =>
+      wrapper.findAll(".stocks__pager button").map((button) => ({
+        text: button.text(),
+        disabled: button.attributes("disabled") !== undefined,
+      }));
+
+    expect(wrapper.text()).toContain("45 stocks");
+    expect(wrapper.text()).toContain("Page 1 of 3");
+    expect(pager()).toEqual([
+      { text: "Previous", disabled: true },
+      { text: "Next", disabled: false },
+    ]);
+
+    await wrapper.findAll(".stocks__pager button")[1].trigger("click");
+    await flushPromises();
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/stocks?page=2");
+    expect(wrapper.find("tbody tr").text()).toContain("b");
+    expect(wrapper.text()).toContain("Page 2 of 3");
+  });
+
+  it("shows the reason the list could not be read, and reads it again on Refresh", async () => {
+    const fetch = fetches(
+      answer({
+        status: 503,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/service-unavailable",
+          title: "Service Unavailable",
+          status: 503,
+          detail: "The stock catalog is not reachable.",
+        },
+      }),
+      answer({ body: page([stock()]) }),
+    );
+    const wrapper = await mounted();
+
+    expect(wrapper.find("[role='alert']").text()).toContain(
+      "The stock catalog is not reachable.",
+    );
+
+    await wrapper.findAll("button").find((button) => button.text() === "Refresh").trigger("click");
+    await flushPromises();
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("[role='alert']").exists()).toBe(false);
+    expect(wrapper.find("tbody tr").text()).toContain("Avery 5160");
+  });
+
+  it("shows a stock whose document states no geometry without guessing it", async () => {
+    fetches(
+      answer({
+        body: page([
+          stock({
+            document: {
+              stockspec: "1.0",
+              metadata: { id: "avery_5160", name: "Avery 5160" },
+            },
+          }),
+        ]),
+      }),
+    );
+    const wrapper = await mounted();
+
+    const cells = wrapper.find("tbody tr").findAll("td").map((cell) => cell.text());
+    expect(cells[2]).toBe("—");
+    expect(cells[3]).toBe("—");
+    expect(cells[4]).toBe("—");
+  });
+});

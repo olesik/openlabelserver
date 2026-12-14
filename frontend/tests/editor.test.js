@@ -2823,6 +2823,59 @@ describe("the label editor's stored stocks", () => {
     );
     expect(wrapper.find("select[name='stored_stock']").exists()).toBe(false);
   });
+
+  it("puts the grid of the stock a link named into the document it opens", async () => {
+    const fetch = fetches(
+      answer({ body: AVERY }),
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted("/editor?stock=avery_5160");
+    await flushPromises();
+
+    // The stocks screen links this stock, and no document is open yet, so the stock
+    // waits until one is.
+    expect(fetch.mock.calls[0][0]).toBe("/v1/stocks/avery_5160");
+    expect(wrapper.find(".editor__pending-stock").text()).toContain(
+      "The stock Avery 5160 is chosen.",
+    );
+
+    await open(wrapper);
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/templates/shipping-label");
+    expect(wrapper.find(".editor__pending-stock").exists()).toBe(false);
+    expect(wrapper.find("input[name='page_width']").element.value).toBe("216");
+    expect(wrapper.find("input[name='stock_columns']").element.value).toBe("3");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "Put the grid of Avery 5160 into the document: 10 × 3 labels of 66.7 × 25.4 mm on a 216 × 279 mm page.",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[2][1].body);
+    expect(sent.page).toEqual({ width: 216, height: 279 });
+    expect(sent.stock.rows).toBe(10);
+    expect(sent.stock.vertical_pitch).toBe(25.4);
+  });
+
+  it("shows the reason a stock a link named could not be read", async () => {
+    fetches(
+      answer({
+        status: 404,
+        body: {
+          title: "Not Found",
+          status: 404,
+          detail: "No stock is stored with the id gone.",
+        },
+      }),
+    );
+    const wrapper = await mounted("/editor?stock=gone");
+    await flushPromises();
+
+    expect(wrapper.find(".editor__problem").text()).toContain(
+      "No stock is stored with the id gone.",
+    );
+    expect(wrapper.find(".editor__pending-stock").exists()).toBe(false);
+  });
 });
 
 describe("the label editor's preview", () => {

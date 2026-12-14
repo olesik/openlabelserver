@@ -101,6 +101,24 @@ this application; `GET /v1/templates` is the only request this screen makes. It
 stores nothing, offers no create or delete, and does not offer the `filter` and
 `sort` parameters the operation publishes.
 
+## Stocks
+
+`src/views/StocksView.vue` lists the stocks the server stores. It reads one page of
+`GET /v1/stocks` at a time (API §8.4) and tables each stock's name, id, label size
+(StockSpec §5.3), grid as rows × columns (§5.4) and the margins its grid starts from
+(§5.5), with the same §6.2 pager the jobs and library screens use. A document that
+states none of that geometry shows a dash rather than a guess. An empty catalog says
+so, and a read the server rejected shows the problem document's `detail` and its
+`errors` until Refresh reads the page again.
+
+Each row links to the editor at `/editor?stock=<id>`. The editor reads that query
+with `GET /v1/stocks/{stock_id}`, keeps the stock until a template opens — because
+the grid replaces the page of a document — and then puts it in through the §9.2.1
+translation the sheet form applies. A stock no catalog holds shows its `404` detail
+above the form. This screen makes one request per page and stores nothing: creating,
+changing and deleting a stock have no screen, and the `filter` and `sort` parameters
+the operation publishes are not offered.
+
 ## Editor
 
 `src/views/EditorView.vue` edits a template the server stores. It asks for a
