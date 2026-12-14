@@ -745,6 +745,62 @@ export function addStock(document) {
   return document.stock;
 }
 
+// API §9.2.1: the StockSpec field each RenderSpec `stock` field reads. The page
+// mapping is the same one-to-one under `page`, and a field the table leaves out is
+// dropped, as the server drops it.
+const STOCK_SOURCES = {
+  width: ["label", "width"],
+  height: ["label", "height"],
+  rows: ["grid", "rows"],
+  columns: ["grid", "columns"],
+  margin_left: ["margins", "left"],
+  margin_top: ["margins", "top"],
+  horizontal_pitch: ["pitch", "horizontal"],
+  vertical_pitch: ["pitch", "vertical"],
+};
+
+/**
+ * Put the geometry of one stored stock into the document (API §9.2.1).
+ *
+ * The API publishes the translation a render job applies when it names a stock, and
+ * the server applies the same one (`backend/jobs.py`): every `page` and `stock`
+ * field the document states is replaced by the stock's, and a StockSpec field the
+ * table leaves out — `label.shape`, `corner_radius`, `printable_area`, the right
+ * and bottom margins, `metadata` and `page.format` — appears nowhere. So the
+ * document on screen draws what the server would render on that stock, and Save
+ * stores that.
+ *
+ * The document is changed in place, because the screen holds the one it saves.
+ * Answers the page and the stock it wrote, or the note that says which value the
+ * schema would reject and leaves the document as it was.
+ */
+export function applyStock(document, stock) {
+  const page = {};
+  for (const field of PAGE_FIELDS) {
+    const read = readSheetField(field, stock?.page?.[field.name]);
+    if (read.note) {
+      return {
+        note: `The stored stock's ${field.say} is not a value RenderSpec accepts, so the document keeps its page and stock.`,
+      };
+    }
+    page[field.name] = read.value;
+  }
+  const geometry = {};
+  for (const field of STOCK_FIELDS) {
+    const [section, name] = STOCK_SOURCES[field.name];
+    const read = readSheetField(field, stock?.[section]?.[name]);
+    if (read.note) {
+      return {
+        note: `The stored stock's ${field.say} is not a value RenderSpec accepts, so the document keeps its page and stock.`,
+      };
+    }
+    geometry[field.name] = read.value;
+  }
+  document.page = page;
+  document.stock = geometry;
+  return { page, stock: geometry };
+}
+
 /**
  * A one-line description of an object for the outline: what it says or draws.
  */

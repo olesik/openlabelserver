@@ -210,6 +210,21 @@ the objects sit on the page itself. A change to either is on the canvas at once,
 because the canvas draws the label the stock states or the page, and it clears every
 answer on screen and marks the document unsaved as any other edit does.
 
+The same form reads the stocks the server stores, through `GET /v1/stocks`
+(API §8.4). Read the stored stocks asks for every page of the §6.2 envelope — 100
+items a page, the bound §6.1 gives, until the answer's `total_pages` ends the walk —
+and the Stored stock field offers each one by its `metadata.name` and id. Choosing
+one puts the stock's page and grid into the document through the translation
+API §9.2.1 publishes, which is the one the server applies to a render job that names
+a stock: `page.width` and `page.height` come from the stock's `page`, and the eight
+`stock` fields from its `label`, `grid`, `margins` and `pitch`. The StockSpec fields
+RenderSpec has no property for — `label.shape`, `corner_radius`, `printable_area`,
+`margins.right` and `margins.bottom`, `metadata` and `page.format` — are left out,
+and the document's own page margin and inline stock go with them, as §9.2 rule 4
+discards them. The canvas draws one label of the new stock at once. A stored stock
+that does not state every number leaves the document as it was, and a refused read
+shows the problem document's `detail`.
+
 A click on a layer name in the outline selects the layer, and the properties panel
 edits it. RenderSpec §6 treats a layer as a whole: the array order is the drawing
 order over the page, `visible: false` draws none of its objects, and `opacity`
