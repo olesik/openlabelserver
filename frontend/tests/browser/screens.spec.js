@@ -11,13 +11,14 @@ import { expect, test } from "@playwright/test";
  * (`stub_backend.py`), and requires every screen to render its heading and the
  * application shell with no uncaught error in the page.
  *
- * The five paths are the ones `tests/routes.test.js` holds the router to, so a
- * sixth screen fails there until it joins this list.
+ * The six paths are the ones `tests/routes.test.js` holds the router to, so a
+ * seventh screen fails there until it joins this list.
  */
 const screens = [
   { path: "/editor", heading: "Label editor" },
   { path: "/preview", heading: "Preview" },
   { path: "/library", heading: "Library" },
+  { path: "/stocks", heading: "Stocks" },
   { path: "/printers", heading: "Printers" },
   { path: "/jobs", heading: "Jobs" },
 ];
@@ -56,6 +57,19 @@ test("the jobs screen reads the API through the server that serves the bundle", 
   const errors = await open(page, "/jobs");
 
   await expect(page.getByText("No render jobs yet.")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("the stocks screen reads the API through the server that serves the bundle", async ({
+  page,
+}) => {
+  // The stub stores no stock, and a screen that could not reach `/v1/stocks` shows
+  // its problem instead of the empty catalog.
+  const errors = await open(page, "/stocks");
+
+  await expect(
+    page.getByText("No stocks yet. The server stores no StockSpec document."),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 

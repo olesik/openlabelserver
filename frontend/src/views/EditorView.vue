@@ -37,6 +37,10 @@
       </template>
     </p>
     <p v-if="opening">Reading the template…</p>
+    <p v-if="pendingStock" class="editor__pending-stock" role="status">
+      The stock {{ pendingStock.document?.metadata?.name ?? pendingStock.id }} is chosen.
+      Open a template and its grid goes into the document.
+    </p>
 
     <template v-if="edited">
       <h2>{{ edited.name }}</h2>
@@ -791,6 +795,9 @@ const sheetNote = ref(null);
 // the read in progress, so the button says what it is doing.
 const storedStocks = ref([]);
 const readingStocks = ref(false);
+// The stock a link named, which waits here until a document is open to put its grid
+// in.
+const pendingStock = ref(null);
 const transformType = ref(TRANSFORM_TYPES[0]);
 const transformValues = ref({});
 const transformNote = ref(null);
@@ -969,6 +976,10 @@ async function open(id = templateId.value.trim()) {
       addType.value = addTypes.value[0];
     }
     resetAddFields();
+    // A stock a link named goes into the document the template just opened.
+    if (pendingStock.value) {
+      putStock(pendingStock.value);
+    }
   } catch (error) {
     problem.value = error;
     edited.value = null;
@@ -994,6 +1005,29 @@ watch(
   (id) => {
     if (typeof id === "string" && id.trim()) {
       open(id.trim());
+    }
+  },
+  { immediate: true },
+);
+
+/**
+ * Put the grid of the stock a link named into the document, if one did.
+ *
+ * The stocks screen links `/editor?stock=<id>` for each stock it lists, so a writer
+ * reaches the editor with that stock chosen rather than copying its id into the
+ * sheet form. The stock is read with `GET /v1/stocks/{stock_id}` (API §8.4), and it
+ * waits until a document is open, because the grid replaces the page of one.
+ */
+watch(
+  () => route.query.stock,
+  async (id) => {
+    if (typeof id !== "string" || !id.trim()) {
+      return;
+    }
+    try {
+      putStock(await request(`/stocks/${encodeURIComponent(id.trim())}`));
+    } catch (error) {
+      problem.value = error;
     }
   },
   { immediate: true },
@@ -2097,28 +2131,43 @@ async function readStocks() {
 }
 
 /**
- * Put the grid of the stored stock the writer chose into the document on screen
- * (API §9.2.1), and say what it wrote.
+ * Put the grid of one stored stock into the document on screen (API §9.2.1), or
+ * keep it until a document is open to put it in.
  *
- * The field goes back to its empty choice at once, so the next stock is chosen the
- * same way. A stock the translation cannot fill leaves the document as it was, with
- * the reason on screen.
+ * The stocks screen links `/editor?stock=<id>`, so a writer reaches the editor with
+ * that stock already chosen; nothing is stored, and the grid goes in as soon as a
+ * template opens. A stock the translation cannot fill leaves the document as it
+ * was, with the reason on screen.
  */
-function useStock(event) {
-  const chosen = storedStocks.value.find((stock) => stock.id === event.target.value);
-  event.target.value = "";
-  if (!chosen) {
+function putStock(stock) {
+  const name = stock.document?.metadata?.name ?? stock.id;
+  if (!edited.value) {
+    pendingStock.value = stock;
     return;
   }
-  const applied = applyStock(edited.value, chosen.document);
+  const applied = applyStock(edited.value, stock.document);
   if (applied.note) {
     sheetNote.value = applied.note;
     return;
   }
-  const name = chosen.document?.metadata?.name ?? chosen.id;
+  pendingStock.value = null;
   sheetChanged(
     `Put the grid of ${name} into the document: ${applied.stock.rows} × ${applied.stock.columns} labels of ${applied.stock.width} × ${applied.stock.height} mm on a ${applied.page.width} × ${applied.page.height} mm page. Save stores the change.`,
   );
+}
+
+/**
+ * Put the stored stock the writer chose into the document on screen.
+ *
+ * The field goes back to its empty choice at once, so the next stock is chosen the
+ * same way.
+ */
+function useStock(event) {
+  const chosen = storedStocks.value.find((stock) => stock.id === event.target.value);
+  event.target.value = "";
+  if (chosen) {
+    putStock(chosen);
+  }
 }
 
 /**
@@ -2811,6 +2860,11 @@ onBeforeUnmount(discardPreview);
   flex-basis: 100%;
   margin: 0;
   color: #a33;
+}
+
+.editor__pending-stock {
+  border-left: 3px solid #8a5a00;
+  padding-left: 0.75rem;
 }
 
 .editor__stored-stock {

@@ -5,6 +5,7 @@ import JobsView from "../views/JobsView.vue";
 import LibraryView from "../views/LibraryView.vue";
 import PreviewView from "../views/PreviewView.vue";
 import PrintersView from "../views/PrintersView.vue";
+import StocksView from "../views/StocksView.vue";
 
 export const routes = [
   { path: "/", redirect: "/editor" },
@@ -25,6 +26,12 @@ export const routes = [
     name: "library",
     component: LibraryView,
     meta: { title: "Library" },
+  },
+  {
+    path: "/stocks",
+    name: "stocks",
+    component: StocksView,
+    meta: { title: "Stocks" },
   },
   {
     path: "/printers",
