@@ -101,6 +101,32 @@
         <button v-else type="button" :disabled="busy" @click="makeStock">
           Add a stock of one label per sheet
         </button>
+        <!-- API §8.4 lists the stocks the server stores, and §9.2.1 turns one into
+             the page and stock a render job would use, so the writer can lay the
+             document out on a stock the catalog holds. -->
+        <div class="editor__stored-stock">
+          <p class="editor__sheet-hint">
+            The server stores label stocks (API §8.4). The one you choose replaces
+            the page and the stock of this document, through the translation a
+            render job applies when it names a stock (§9.2.1).
+          </p>
+          <button
+            type="button"
+            :disabled="busy || readingStocks"
+            @click="readStocks"
+          >
+            {{ readingStocks ? "Reading the stored stocks…" : "Read the stored stocks" }}
+          </button>
+          <label v-if="storedStocks.length" class="editor__field">
+            Stored stock
+            <select name="stored_stock" :disabled="busy" value="" @change="useStock">
+              <option value="">Choose a stored stock</option>
+              <option v-for="stock in storedStocks" :key="stock.id" :value="stock.id">
+                {{ stock.document?.metadata?.name ?? stock.id }} ({{ stock.id }})
+              </option>
+            </select>
+          </label>
+        </div>
         <p v-if="sheetNote" class="editor__sheet-note" role="alert">{{ sheetNote }}</p>
       </form>
 
@@ -691,6 +717,7 @@ import {
   addLayer,
   addStock,
   addTargetsOf,
+  applyStock,
   addTypesFor,
   describe,
   describeTransform,
@@ -760,6 +787,10 @@ const layerNote = ref(null);
 // The answer the page and stock form leaves after an edit, or the rule a value
 // broke, so a refused size says why the form kept the stored one.
 const sheetNote = ref(null);
+// The stocks the server stores (API §8.4), read when the writer asks for them, and
+// the read in progress, so the button says what it is doing.
+const storedStocks = ref([]);
+const readingStocks = ref(false);
 const transformType = ref(TRANSFORM_TYPES[0]);
 const transformValues = ref({});
 const transformNote = ref(null);
@@ -2035,6 +2066,62 @@ function dropStock() {
 }
 
 /**
+ * Read the stored stocks (API §8.4), every page of them, so the field offers the
+ * whole catalog rather than its first page.
+ *
+ * §6.1 bounds a page at 100 items, and the answer's own `total_pages` ends the walk,
+ * so the requests a read makes are the catalog's own pages and no more.
+ */
+async function readStocks() {
+  readingStocks.value = true;
+  sheetNote.value = null;
+  try {
+    const found = [];
+    let page = 1;
+    let pages = 1;
+    do {
+      const answer = await request("/stocks", { query: { page, page_size: 100 } });
+      found.push(...answer.data);
+      pages = answer.pagination?.total_pages ?? 1;
+      page += 1;
+    } while (page <= pages);
+    storedStocks.value = found;
+    sheetNote.value = found.length
+      ? `Read the ${found.length} stored ${found.length === 1 ? "stock" : "stocks"}. Choose one to put its grid in the document.`
+      : "The server stores no stock.";
+  } catch (error) {
+    sheetNote.value = error.message;
+  } finally {
+    readingStocks.value = false;
+  }
+}
+
+/**
+ * Put the grid of the stored stock the writer chose into the document on screen
+ * (API §9.2.1), and say what it wrote.
+ *
+ * The field goes back to its empty choice at once, so the next stock is chosen the
+ * same way. A stock the translation cannot fill leaves the document as it was, with
+ * the reason on screen.
+ */
+function useStock(event) {
+  const chosen = storedStocks.value.find((stock) => stock.id === event.target.value);
+  event.target.value = "";
+  if (!chosen) {
+    return;
+  }
+  const applied = applyStock(edited.value, chosen.document);
+  if (applied.note) {
+    sheetNote.value = applied.note;
+    return;
+  }
+  const name = chosen.document?.metadata?.name ?? chosen.id;
+  sheetChanged(
+    `Put the grid of ${name} into the document: ${applied.stock.rows} × ${applied.stock.columns} labels of ${applied.stock.width} × ${applied.stock.height} mm on a ${applied.page.width} × ${applied.page.height} mm page. Save stores the change.`,
+  );
+}
+
+/**
  * Write a property the panel changed, or remove it when the field was cleared,
  * so an optional property stays absent rather than becoming an empty string.
  *
@@ -2724,5 +2811,15 @@ onBeforeUnmount(discardPreview);
   flex-basis: 100%;
   margin: 0;
   color: #a33;
+}
+
+.editor__stored-stock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  flex-basis: 100%;
+  padding-top: 1rem;
+  border-top: 1px solid #d8d8d3;
 }
 </style>

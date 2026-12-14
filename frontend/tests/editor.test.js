@@ -77,6 +77,54 @@ const SHEET = {
   vertical_pitch: 24,
 };
 
+/** The §6.2 envelope one page of the stored stocks answers (API §8.4). */
+function stocksAnswer(data, overrides = {}) {
+  return {
+    object: "list",
+    data,
+    pagination: {
+      page: 1,
+      page_size: 100,
+      total_items: data.length,
+      total_pages: 1,
+      has_next: false,
+      has_previous: false,
+      ...overrides,
+    },
+  };
+}
+
+// The published Avery 5160 stock (StockSpec §8), as the stocks resource carries it.
+const AVERY = {
+  id: "avery_5160",
+  object: "stock",
+  created_at: "2026-06-26T10:00:00Z",
+  document: {
+    stockspec: "1.0",
+    metadata: { id: "avery_5160", name: "Avery 5160" },
+    page: { width: 216, height: 279 },
+    label: { width: 66.7, height: 25.4, shape: "rounded-rectangle", corner_radius: 2 },
+    grid: { rows: 10, columns: 3 },
+    margins: { left: 4.8, top: 12.7, right: 4.9, bottom: 12.7 },
+    pitch: { horizontal: 69.9, vertical: 25.4 },
+  },
+};
+
+const ROLL = {
+  id: "shipping_4x6",
+  object: "stock",
+  created_at: "2026-06-26T10:00:00Z",
+  document: {
+    stockspec: "1.0",
+    metadata: { id: "shipping_4x6", name: "Shipping 4x6" },
+    page: { width: 101.6, height: 152.4 },
+    label: { width: 101.6, height: 152.4 },
+    grid: { rows: 1, columns: 1 },
+    margins: { left: 0, top: 0 },
+    pitch: { horizontal: 101.6, vertical: 152.4 },
+  },
+};
+
 const LOGO = { id: "logo", type: "svg", source: "assets/logo.svg" };
 const MARK = { id: "mark", type: "png", source: "assets/mark.png" };
 
@@ -2623,6 +2671,157 @@ describe("the label editor's page and stock", () => {
     const sent = JSON.parse(fetch.mock.calls[1][1].body);
     expect(sent).not.toHaveProperty("stock");
     expect(sent.page).toEqual({ width: 100, height: 60 });
+  });
+});
+
+describe("the label editor's stored stocks", () => {
+  it("reads the stored stocks and puts the chosen grid into the document", async () => {
+    // The document states its own page margin and an inline stock, both of which
+    // §9.2 says the chosen stock replaces.
+    const document = withStock(SHEET);
+    document.page.margin = { left: 2, top: 2, right: 2, bottom: 2 };
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: stocksAnswer([AVERY]) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await press(wrapper, "Read the stored stocks");
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/stocks?page=1&page_size=100");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "Read the 1 stored stock.",
+    );
+
+    await wrapper.find("select[name='stored_stock']").setValue("avery_5160");
+    await flushPromises();
+
+    // §9.2.1 maps the stock's page and grid into the document's own fields.
+    expect(wrapper.find("input[name='page_width']").element.value).toBe("216");
+    expect(wrapper.find("input[name='page_height']").element.value).toBe("279");
+    expect(wrapper.find("input[name='stock_rows']").element.value).toBe("10");
+    expect(wrapper.find("input[name='stock_columns']").element.value).toBe("3");
+    expect(wrapper.find("input[name='stock_width']").element.value).toBe("66.7");
+    // The canvas draws one label of the stock that is now stated.
+    expect(wrapper.find(".editor__page").attributes("viewBox")).toBe("0 0 66.7 25.4");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "Put the grid of Avery 5160 into the document: 10 × 3 labels of 66.7 × 25.4 mm on a 216 × 279 mm page.",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+    // The field goes back to its empty choice, so the next stock is chosen the same
+    // way.
+    expect(wrapper.find("select[name='stored_stock']").element.value).toBe("");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[2][1].body);
+    expect(sent.page).toEqual({ width: 216, height: 279 });
+    expect(sent.stock).toEqual({
+      width: 66.7,
+      height: 25.4,
+      rows: 10,
+      columns: 3,
+      margin_left: 4.8,
+      margin_top: 12.7,
+      horizontal_pitch: 69.9,
+      vertical_pitch: 25.4,
+    });
+    // §9.2.1 drops the StockSpec fields RenderSpec has no field for, and §9.2 rule
+    // 4 discards the inline stock and the page the document stated.
+    expect(sent.page).not.toHaveProperty("margin");
+    expect(sent.layers).toHaveLength(2);
+  });
+
+  it("reads every page of the stored stocks", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({
+        body: stocksAnswer([AVERY], { total_items: 2, total_pages: 2, has_next: true }),
+      }),
+      answer({
+        body: stocksAnswer([ROLL], {
+          page: 2,
+          total_items: 2,
+          total_pages: 2,
+          has_previous: true,
+        }),
+      }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await press(wrapper, "Read the stored stocks");
+
+    expect(fetch.mock.calls[2][0]).toBe("/v1/stocks?page=2&page_size=100");
+    expect(
+      wrapper
+        .find("select[name='stored_stock']")
+        .findAll("option")
+        .map((option) => option.text()),
+    ).toEqual([
+      "Choose a stored stock",
+      "Avery 5160 (avery_5160)",
+      "Shipping 4x6 (shipping_4x6)",
+    ]);
+  });
+
+  it("says so when the server stores no stock", async () => {
+    fetches(answer({ body: template() }), answer({ body: stocksAnswer([]) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await press(wrapper, "Read the stored stocks");
+
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "The server stores no stock.",
+    );
+    expect(wrapper.find("select[name='stored_stock']").exists()).toBe(false);
+  });
+
+  it("keeps the document when a stored stock does not state its grid", async () => {
+    const broken = {
+      ...AVERY,
+      id: "no_grid",
+      document: { ...AVERY.document, metadata: { id: "no_grid", name: "No grid" }, grid: {} },
+    };
+    fetches(answer({ body: template() }), answer({ body: stocksAnswer([broken]) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await press(wrapper, "Read the stored stocks");
+    await wrapper.find("select[name='stored_stock']").setValue("no_grid");
+    await flushPromises();
+
+    expect(wrapper.find("input[name='page_width']").element.value).toBe("100");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "The stored stock's row count is not a value RenderSpec accepts",
+    );
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+  });
+
+  it("shows the reason a rejected read gives", async () => {
+    fetches(
+      answer({ body: template() }),
+      answer({
+        status: 500,
+        body: {
+          type: "about:blank",
+          title: "Internal Server Error",
+          status: 500,
+          detail: "The stock catalog is not readable.",
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await press(wrapper, "Read the stored stocks");
+
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "The stock catalog is not readable.",
+    );
+    expect(wrapper.find("select[name='stored_stock']").exists()).toBe(false);
   });
 });
 
