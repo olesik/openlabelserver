@@ -77,6 +77,14 @@ const AVERY_FIELDS = {
   stock_vertical_pitch: "25.4",
 };
 
+/** The Change button of the only row on screen. */
+function changeButton(wrapper) {
+  return wrapper
+    .find("tbody tr")
+    .findAll("button")
+    .find((button) => button.text() === "Change");
+}
+
 /** The Delete button of the only row on screen. */
 function deleteButton(wrapper) {
   return wrapper
@@ -214,7 +222,7 @@ describe("the stocks screen", () => {
     // The table is read again, so it shows what the server holds.
     expect(fetch.mock.calls[2][0]).toBe("/v1/stocks?page=1");
     expect(fetch.mock.calls[2][1].method).toBe("GET");
-    expect(wrapper.find(".stocks__deleted").text()).toContain(
+    expect(wrapper.find(".stocks__done").text()).toContain(
       "Deleted the stock Avery 5160 with the id avery_5160.",
     );
     expect(wrapper.find("tbody tr").exists()).toBe(false);
@@ -263,6 +271,93 @@ describe("the stocks screen", () => {
     // The row stays, because the server answered `404` rather than `204`.
     expect(wrapper.find("tbody tr").text()).toContain("Avery 5160");
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("changes the name and description a stock states, and reads the page again", async () => {
+    const fetch = fetches(
+      answer({ body: page([stock()]) }),
+      answer({
+        body: stock({
+          document: {
+            ...stock().document,
+            metadata: {
+              id: "avery_5160",
+              name: "Avery 5160 (30-up)",
+              description: "30-up letter sheet",
+            },
+          },
+        }),
+      }),
+      answer({ body: page([stock()]) }),
+    );
+    const wrapper = await mounted();
+
+    await changeButton(wrapper).trigger("click");
+    // The form holds what the stock states, so the writer keeps or writes a value.
+    expect(wrapper.find("input[name='change_name']").element.value).toBe("Avery 5160");
+    expect(wrapper.find("input[name='change_description']").element.value).toBe("");
+
+    await wrapper.find("input[name='change_name']").setValue("Avery 5160 (30-up)");
+    await wrapper.find("input[name='change_description']").setValue("30-up letter sheet");
+    await wrapper.find("form.stocks__change").trigger("submit");
+    await flushPromises();
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/stocks/avery_5160");
+    expect(fetch.mock.calls[1][1].method).toBe("PATCH");
+    // API §8.4's `StockPatch`: the metadata the form states, and nothing else.
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      name: "Avery 5160 (30-up)",
+      description: "30-up letter sheet",
+    });
+    // A new name moves the row in a catalog the server sorts by name, so the page
+    // is read again.
+    expect(fetch.mock.calls[2][0]).toBe("/v1/stocks?page=1");
+    expect(wrapper.find(".stocks__done").text()).toContain(
+      "Changed the stock Avery 5160 (30-up) with the id avery_5160.",
+    );
+    expect(wrapper.find("form.stocks__change").exists()).toBe(false);
+  });
+
+  it("refuses a change with no name, and sends nothing", async () => {
+    const fetch = fetches(answer({ body: page([stock()]) }));
+    const wrapper = await mounted();
+
+    await changeButton(wrapper).trigger("click");
+    await wrapper.find("input[name='change_name']").setValue("  ");
+    await wrapper.find("form.stocks__change").trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.find(".stocks__change-note").text()).toContain(
+      "StockSpec requires a name for every stock (§5.1).",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // The form stays, so the writer can write the name that is missing.
+    expect(wrapper.find("form.stocks__change").exists()).toBe(true);
+  });
+
+  it("shows the server's reason when it refuses the change", async () => {
+    fetches(
+      answer({ body: page([stock()]) }),
+      answer({
+        status: 404,
+        body: {
+          title: "Not Found",
+          status: 404,
+          detail: "No stock is stored with the id avery_5160.",
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await changeButton(wrapper).trigger("click");
+    await wrapper.find("form.stocks__change").trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.find("[role='alert']").text()).toContain(
+      "No stock is stored with the id avery_5160.",
+    );
+    expect(wrapper.find("input[name='change_name']").element.value).toBe("Avery 5160");
+    expect(wrapper.find(".stocks__done").exists()).toBe(false);
   });
 
   it("shows the reason the list could not be read, and reads it again on Refresh", async () => {

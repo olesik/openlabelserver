@@ -18,7 +18,7 @@
       <button type="button" :disabled="loading" @click="load()">Refresh</button>
     </form>
 
-    <p v-if="deleted" class="stocks__deleted" role="status">{{ deleted }}</p>
+    <p v-if="done" class="stocks__done" role="status">{{ done }}</p>
 
     <p v-if="problem" class="stocks__problem" role="alert">
       {{ problem.message }}
@@ -54,6 +54,7 @@
               <th scope="col">Grid (rows × columns)</th>
               <th scope="col">Margins</th>
               <th scope="col">Editor</th>
+              <th scope="col">Change</th>
               <th scope="col">Delete</th>
             </tr>
           </thead>
@@ -66,6 +67,9 @@
               <td>{{ marginsOf(stock) }}</td>
               <td>
                 <RouterLink :to="editorPath(stock)">Open</RouterLink>
+              </td>
+              <td>
+                <button type="button" @click="edit(stock)">Change</button>
               </td>
               <td>
                 <button
@@ -99,6 +103,31 @@
         </div>
       </template>
     </template>
+
+    <!-- API §8.4's `StockPatch` updates metadata only, so the change form states the
+         name and the description and leaves the geometry the stock already holds. -->
+    <form v-if="editing" class="stocks__create stocks__change" @submit.prevent="change">
+      <h2>Change the stock {{ editing.id }}</h2>
+      <p class="stocks__create-hint">
+        The name and the description are the metadata a stock states (§5.1). The
+        page, the label, the grid and the margins stay as they are.
+      </p>
+      <label class="stocks__field">
+        Name
+        <input v-model="changeValues.name" name="change_name" required />
+      </label>
+      <label class="stocks__field">
+        Description
+        <input v-model="changeValues.description" name="change_description" />
+      </label>
+      <button type="submit" :disabled="changing">
+        {{ changing ? "Saving…" : "Save" }}
+      </button>
+      <button type="button" :disabled="changing" @click="stopEditing">Cancel</button>
+      <p v-if="changeNote" class="stocks__create-note stocks__change-note" role="alert">
+        {{ changeNote }}
+      </p>
+    </form>
 
     <!-- API §8.4 stores a StockSpec document, and §9.3 makes its id the
          metadata.id the document states, so the catalog grows from this form. -->
@@ -152,7 +181,12 @@
 import { onMounted, ref } from "vue";
 
 import { request } from "../api/client.js";
-import { PAGE_FIELDS, STOCK_FIELDS, readStock } from "../editor/document.js";
+import {
+  PAGE_FIELDS,
+  STOCK_FIELDS,
+  readStock,
+  readStockChange,
+} from "../editor/document.js";
 
 const stocks = ref([]);
 // The §6.2 envelope's own page and totals, so the pager and the count on screen
@@ -165,9 +199,15 @@ const values = ref({ id: "", name: "" });
 const creating = ref(false);
 const createNote = ref(null);
 const stored = ref(null);
-// The stock a delete is removing, and what its last attempt said.
+// The stock a delete is removing, and the line the last delete or change left.
 const deleting = ref(null);
-const deleted = ref(null);
+const done = ref(null);
+// The stock the change form edits, the values it holds, and what its last attempt
+// said.
+const editing = ref(null);
+const changeValues = ref({ name: "", description: "" });
+const changing = ref(false);
+const changeNote = ref(null);
 // The name the writer looks for, sent as the §6.1 `filter` §8.4 matches against the
 // stock's `metadata.name`.
 const filter = ref("");
@@ -258,15 +298,70 @@ function find() {
 async function deleteStock(stock) {
   deleting.value = stock.id;
   problem.value = null;
-  deleted.value = null;
+  done.value = null;
   try {
     await request(`/stocks/${encodeURIComponent(stock.id)}`, { method: "DELETE" });
-    deleted.value = `Deleted the stock ${stock.document?.metadata?.name ?? stock.id} with the id ${stock.id}.`;
+    done.value = `Deleted the stock ${stock.document?.metadata?.name ?? stock.id} with the id ${stock.id}.`;
     await load();
   } catch (error) {
     problem.value = error;
   } finally {
     deleting.value = null;
+  }
+}
+
+/**
+ * Fill the change form with the stock a row names, so the writer keeps a value or
+ * writes a new one without copying the id the row already states.
+ */
+function edit(stock) {
+  editing.value = stock;
+  changeValues.value = {
+    name: stock.document?.metadata?.name ?? "",
+    description: stock.document?.metadata?.description ?? "",
+  };
+  changeNote.value = null;
+  problem.value = null;
+  done.value = null;
+}
+
+/** Close the change form, and drop what it held. */
+function stopEditing() {
+  editing.value = null;
+  changeNote.value = null;
+}
+
+/**
+ * Send the name and description the form states to `PATCH /v1/stocks/{stock_id}`
+ * (API §8.4), then read the page again, because a new name moves the row in a
+ * catalog the server sorts by name.
+ *
+ * The server answers the changed resource, the §5.2 `404` for a stock the catalog no
+ * longer holds, or the §5.3 errors of a document it rejects, so a refusal keeps its
+ * reason on screen and the form keeps the values still to send.
+ */
+async function change() {
+  const read = readStockChange(changeValues.value);
+  if (read.note) {
+    changeNote.value = read.note;
+    return;
+  }
+  changing.value = true;
+  changeNote.value = null;
+  problem.value = null;
+  done.value = null;
+  try {
+    const stock = await request(`/stocks/${encodeURIComponent(editing.value.id)}`, {
+      method: "PATCH",
+      body: read.patch,
+    });
+    done.value = `Changed the stock ${stock.document?.metadata?.name ?? stock.id} with the id ${stock.id}.`;
+    editing.value = null;
+    await load();
+  } catch (error) {
+    problem.value = error;
+  } finally {
+    changing.value = false;
   }
 }
 
@@ -337,7 +432,7 @@ onMounted(load);
   padding-left: 0.75rem;
 }
 
-.stocks__deleted {
+.stocks__done {
   border-left: 3px solid #2f7a3f;
   padding-left: 0.75rem;
 }
