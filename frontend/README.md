@@ -117,6 +117,12 @@ the grid replaces the page of a document — and then puts it in through the §9
 translation the sheet form applies. A stock no catalog holds shows its `404` detail
 above the form.
 
+A Name field above the table finds a stock through the `filter` parameter API §6.1
+publishes, which §8.4 matches as a case-insensitive part of the stock's
+`metadata.name`. Find reads page one of the matches, and the text travels with every
+page, so Previous, Next and Refresh keep the search. A text that matches nothing says
+so rather than reporting an empty catalog.
+
 A form under the table stores a stock, through `POST /v1/stocks` (API §8.4). It
 states the sections StockSpec §4 requires — `metadata.id` and `metadata.name`, the
 page, the label (§5.3), the grid (§5.4), the margins (§5.5) and the pitch (§5.6) —
@@ -128,8 +134,8 @@ After a store the screen reads the page again, so the table shows what the serve
 holds rather than an assumption that the store worked. The optional sections —
 `page.format`, `label.shape` and `corner_radius`, `printable_area`,
 `metadata.description`, and the right and bottom margins — are not asked for, and
-changing or deleting a stock has no screen. The `filter` and `sort` parameters the
-operation publishes are not offered either.
+changing or deleting a stock has no screen. The `sort` parameter the operation
+publishes is not offered either.
 
 ## Editor
 
