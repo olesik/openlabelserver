@@ -644,6 +644,164 @@ export function moveLayer(document, index, step) {
 }
 
 /**
+ * RenderSpec §5.1: the page the document renders on, which the sheet form sizes.
+ *
+ * Both numbers are required and MUST be greater than zero, so the form asks for
+ * each one and refuses a value the schema would reject.
+ */
+export const PAGE_FIELDS = [
+  { name: "width", label: "Page width (mm)" },
+  { name: "height", label: "Page height (mm)" },
+];
+
+/**
+ * RenderSpec §5.2: the properties of the inline `stock`, all eight of which the
+ * schema requires when a document states one.
+ *
+ * A stock changes the rendering mode from page-absolute to stock-grid: the canvas
+ * origin becomes the top-left of one label, and the renderer repeats the layers
+ * across `rows` × `columns` labels. `kind` names the bound the schema puts on each
+ * number, so the form reads a value with the rule that holds for it.
+ */
+export const STOCK_FIELDS = [
+  { name: "width", label: "Label width (mm)", kind: "size" },
+  { name: "height", label: "Label height (mm)", kind: "size" },
+  { name: "rows", label: "Rows", kind: "count" },
+  { name: "columns", label: "Columns", kind: "count" },
+  { name: "margin_left", label: "Left margin (mm)", kind: "margin" },
+  { name: "margin_top", label: "Top margin (mm)", kind: "margin" },
+  { name: "horizontal_pitch", label: "Horizontal pitch (mm)", kind: "pitch" },
+  { name: "vertical_pitch", label: "Vertical pitch (mm)", kind: "pitch" },
+];
+
+/** The number `raw` reads as, or null for text that is not one. */
+function readNumber(raw) {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw !== "string" || raw.trim() === "") {
+    return null;
+  }
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * The page size one field of the sheet form states, from the text the reader typed:
+ * `{ value }` for a number RenderSpec §5.1 accepts, or `{ note }` naming the rule
+ * the value breaks, so the screen keeps the stored size.
+ */
+export function readPageField(name, raw) {
+  if (!PAGE_FIELDS.some((field) => field.name === name)) {
+    return { note: `RenderSpec §5.1 publishes no page property ${name}.` };
+  }
+  const value = readNumber(raw);
+  if (value === null) {
+    return {
+      note: `A page's ${name} is a number of millimetres, so the editor keeps its value.`,
+    };
+  }
+  if (value <= 0) {
+    return {
+      note: "RenderSpec requires a page wider and taller than 0 mm, so the editor keeps its value.",
+    };
+  }
+  return { value };
+}
+
+/**
+ * One property of the stock the sheet form states, from the text the reader typed:
+ * `{ value }` for a number RenderSpec §5.2 accepts, or `{ note }` naming the rule
+ * the value breaks, so the screen keeps the stored value.
+ */
+export function readStockField(name, raw) {
+  const field = STOCK_FIELDS.find((candidate) => candidate.name === name);
+  if (!field) {
+    return { note: `RenderSpec §5.2 publishes no stock property ${name}.` };
+  }
+  const value = readNumber(raw);
+  if (value === null) {
+    const unit = field.kind === "count" ? "a whole number" : "a number of millimetres";
+    return {
+      note: `A stock's ${name} is ${unit}, so the editor keeps its value.`,
+    };
+  }
+  switch (field.kind) {
+    case "count":
+      if (!Number.isInteger(value) || value < 1) {
+        return {
+          note: "RenderSpec requires at least one row and one column, as whole numbers, so the editor keeps its value.",
+        };
+      }
+      break;
+    case "margin":
+      if (value < 0) {
+        return {
+          note: "RenderSpec requires a stock margin of 0 mm or more, so the editor keeps its value.",
+        };
+      }
+      break;
+    case "pitch":
+      if (value <= 0) {
+        return {
+          note: "RenderSpec requires a pitch above 0 mm, so the editor keeps its value.",
+        };
+      }
+      break;
+    default:
+      if (value <= 0) {
+        return {
+          note: "RenderSpec requires a label wider and taller than 0 mm, so the editor keeps its value.",
+        };
+      }
+  }
+  return { value };
+}
+
+/**
+ * Add a stock of one label per sheet (§5.2): a label the size of the page in the
+ * page's top-left corner, so every one of the eight properties holds a value the
+ * schema accepts and the renderer draws the page as it is.
+ *
+ * A document that already holds a stock is edited through its fields, and a page
+ * that states no positive size gives nothing to make the stock from, so both
+ * answer null. Answers the stock it added.
+ */
+export function addStock(document) {
+  if (!document || typeof document !== "object" || document.stock) {
+    return null;
+  }
+  const width = readNumber(document.page?.width);
+  const height = readNumber(document.page?.height);
+  if (width === null || height === null || width <= 0 || height <= 0) {
+    return null;
+  }
+  document.stock = {
+    width,
+    height,
+    rows: 1,
+    columns: 1,
+    margin_left: 0,
+    margin_top: 0,
+    horizontal_pitch: width,
+    vertical_pitch: height,
+  };
+  return document.stock;
+}
+
+/**
+ * Remove the stock, so the document renders in page-absolute mode: the objects sit
+ * on the page itself (§5.2). Answers true when the stock went.
+ */
+export function removeStock(document) {
+  if (!document?.stock) {
+    return false;
+  }
+  delete document.stock;
+  return true;
+}
+
+/**
  * A one-line description of an object for the outline: what it says or draws.
  */
 export function describe(object) {

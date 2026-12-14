@@ -50,6 +50,65 @@
         {{ groups.length }} {{ groups.length === 1 ? "layer" : "layers" }}.
       </p>
 
+      <!-- RenderSpec §5.1 holds the page, and §5.2 the stock that turns the page
+           into a grid of labels. The canvas beside the outline draws whichever one
+           the document states, so a change here is on the page at once. -->
+      <form class="editor__sheet" @submit.prevent>
+        <h3>Page and stock</h3>
+        <p class="editor__sheet-hint">
+          RenderSpec sizes the page in millimetres, and the objects of a
+          page-absolute document sit on the page itself. A stock sizes one label
+          and repeats the layers across a grid of them, so the objects sit on one
+          label and the canvas draws that label.
+        </p>
+        <label
+          v-for="field in pageFields"
+          :key="field.name"
+          class="editor__field"
+          :for="`page-${field.name}`"
+        >
+          {{ field.label }}
+          <input
+            :id="`page-${field.name}`"
+            :name="`page_${field.name}`"
+            type="number"
+            step="any"
+            :value="edited.page?.[field.name] ?? ''"
+            @input="setPageField(field, $event)"
+          />
+        </label>
+        <template v-if="edited.stock">
+          <label
+            v-for="field in stockFields"
+            :key="field.name"
+            class="editor__field"
+            :for="`stock-${field.name}`"
+          >
+            {{ field.label }}
+            <input
+              :id="`stock-${field.name}`"
+              :name="`stock_${field.name}`"
+              type="number"
+              step="any"
+              :value="edited.stock[field.name] ?? ''"
+              @input="setStockField(field, $event)"
+            />
+          </label>
+          <button type="button" :disabled="busy" @click="dropStock">
+            Remove the stock
+          </button>
+        </template>
+        <template v-else>
+          <p class="editor__sheet-hint">
+            This document is page-absolute: the objects sit on the page itself.
+          </p>
+          <button type="button" :disabled="busy" @click="makeStock">
+            Add a stock of one label per sheet
+          </button>
+        </template>
+        <p v-if="sheetNote" class="editor__sheet-note" role="alert">{{ sheetNote }}</p>
+      </form>
+
       <div class="editor__body">
         <div class="editor__outline">
           <h3>Layers and objects</h3>
@@ -631,8 +690,11 @@ import { request, requestFile } from "../api/client.js";
 import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.js";
 import {
   ADD_TYPES,
+  PAGE_FIELDS,
+  STOCK_FIELDS,
   TRANSFORM_TYPES,
   addLayer,
+  addStock,
   addTargetsOf,
   addTypesFor,
   describe,
@@ -647,8 +709,11 @@ import {
   ownerOf,
   pointsOf,
   readTransform,
+  readPageField,
+  readStockField,
   removeLayer,
   removeObject,
+  removeStock,
   requiredFieldsFor,
   transformFieldsFor,
 } from "../editor/document.js";
@@ -699,6 +764,9 @@ const addValues = ref({});
 const addNote = ref(null);
 const editNote = ref(null);
 const layerNote = ref(null);
+// The answer the page and stock form leaves after an edit, or the rule a value
+// broke, so a refused size says why the form kept the stored one.
+const sheetNote = ref(null);
 const transformType = ref(TRANSFORM_TYPES[0]);
 const transformValues = ref({});
 const transformNote = ref(null);
@@ -741,6 +809,12 @@ const groups = computed(() =>
 
 /** The document's layers in drawing order. */
 const layers = computed(() => edited.value?.layers ?? []);
+
+/** §5.1's two page sizes, which the sheet form edits. */
+const pageFields = PAGE_FIELDS;
+
+/** §5.2's eight stock properties, which the sheet form edits. */
+const stockFields = STOCK_FIELDS;
 
 /** The layer the properties panel shows, or null when it shows an object. */
 const layer = computed(() =>
@@ -856,6 +930,7 @@ async function open(id = templateId.value.trim()) {
   requiredNote.value = null;
   editNote.value = null;
   layerNote.value = null;
+  sheetNote.value = null;
   discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
@@ -960,6 +1035,7 @@ function forgetAnswers() {
   editNote.value = null;
   layerNote.value = null;
   transformNote.value = null;
+  sheetNote.value = null;
   discardPreview();
 }
 
@@ -1897,6 +1973,109 @@ function addObject() {
 }
 
 /**
+ * Mark the document unsaved after a change to its page or its stock, and say what
+ * changed.
+ *
+ * The canvas draws the page or the label the document now states, so the preview
+ * page, which rendered the earlier one, goes as it goes after any other edit.
+ */
+function sheetChanged(note) {
+  forgetAnswers();
+  dirty.value = true;
+  sheetNote.value = note;
+}
+
+/**
+ * Write the page size one sheet field names (§5.1).
+ *
+ * The schema requires both numbers and requires each to be greater than zero, so a
+ * field that is cleared, holds text that is not a number, or states zero or less is
+ * refused and keeps the stored value. The canvas draws the page the document now
+ * states, so a size changed here is the plane beside the outline at once.
+ */
+function setPageField(field, event) {
+  const found = edited.value?.page;
+  if (!found) {
+    return;
+  }
+  const read = readPageField(field.name, event.target.value);
+  if (read.note) {
+    event.target.value = String(found[field.name] ?? "");
+    sheetNote.value = read.note;
+    return;
+  }
+  if (found[field.name] === read.value) {
+    return;
+  }
+  found[field.name] = read.value;
+  sheetChanged(
+    `Set the ${field.label.replace(" (mm)", "").toLowerCase()} to ${read.value} mm. Save stores the change.`,
+  );
+}
+
+/**
+ * Write one stock property the sheet form names (§5.2).
+ *
+ * The schema requires all eight properties when a document states a stock, and
+ * bounds each one: a size and a pitch above zero, a whole number of rows and
+ * columns above zero, and a margin of zero or more. A value that breaks its bound
+ * is refused and the field keeps the stored one, so the document stays a stock the
+ * server accepts.
+ */
+function setStockField(field, event) {
+  const found = edited.value?.stock;
+  if (!found) {
+    return;
+  }
+  const read = readStockField(field.name, event.target.value);
+  if (read.note) {
+    event.target.value = String(found[field.name] ?? "");
+    sheetNote.value = read.note;
+    return;
+  }
+  if (found[field.name] === read.value) {
+    return;
+  }
+  found[field.name] = read.value;
+  const name = field.name.replace("_", " ");
+  sheetChanged(`Set the stock ${name} to ${read.value}. Save stores the change.`);
+}
+
+/**
+ * Give the document a stock of one label per sheet (§5.2).
+ *
+ * A stock must state all eight properties, so the form makes one from the page: a
+ * label the size of the page in its top-left corner, one row and one column, and
+ * the pitches the label's size. The renderer then draws the page as it was, and the
+ * writer changes the numbers for the sheet they have.
+ */
+function makeStock() {
+  const stock = addStock(edited.value);
+  if (!stock) {
+    sheetNote.value =
+      "RenderSpec requires a page wider and taller than 0 mm, so the editor cannot make a stock from it.";
+    return;
+  }
+  sheetChanged(
+    `Added a stock of one label per sheet, ${stock.width} × ${stock.height} mm. Change its rows, columns and pitches for a sheet of labels. Save stores the change.`,
+  );
+}
+
+/**
+ * Remove the stock, so the document renders page-absolute and the objects sit on
+ * the page itself (§5.2). The canvas then draws the page rather than one label.
+ */
+function dropStock() {
+  const stock = edited.value?.stock;
+  if (!removeStock(edited.value)) {
+    return;
+  }
+  sheetChanged(
+    `Removed the stock of ${stock.width} × ${stock.height} mm labels, so the objects sit on the page itself. Save stores the change.`,
+  );
+}
+
+/**
  * Write a property the panel changed, or remove it when the field was cleared,
  * so an optional property stays absent rather than becoming an empty string.
  *
@@ -2555,6 +2734,34 @@ onBeforeUnmount(discardPreview);
 }
 
 .editor__transform-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: #a33;
+}
+
+.editor__sheet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  margin: 1rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid #d8d8d3;
+}
+
+.editor__sheet h3 {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.editor__sheet-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: #5b5b54;
+}
+
+.editor__sheet-note {
   flex-basis: 100%;
   margin: 0;
   color: #a33;

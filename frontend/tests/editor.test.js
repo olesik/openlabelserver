@@ -61,6 +61,22 @@ function withAssets(...assets) {
   return { ...renderSpec(), assets };
 }
 
+/** The fixture document in stock-grid mode, with the stock it names (§5.2). */
+function withStock(stock) {
+  return { ...renderSpec(), stock };
+}
+
+const SHEET = {
+  width: 45,
+  height: 20,
+  rows: 3,
+  columns: 2,
+  margin_left: 5,
+  margin_top: 4,
+  horizontal_pitch: 48,
+  vertical_pitch: 24,
+};
+
 const LOGO = { id: "logo", type: "svg", source: "assets/logo.svg" };
 const MARK = { id: "mark", type: "png", source: "assets/mark.png" };
 
@@ -2440,6 +2456,173 @@ describe("the label editor's layers", () => {
     expect(wrapper.find(".editor__layer-note").text()).toContain(
       "RenderSpec requires at least one layer",
     );
+  });
+});
+
+describe("the label editor's page and stock", () => {
+  it("changes the page size, and the canvas draws the page it now states", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.find(".editor__page").attributes("viewBox")).toBe("0 0 100 60");
+
+    await wrapper.find("input[name='page_width']").setValue("120");
+    await flushPromises();
+
+    // §5.1 sizes the page, and the canvas draws that plane.
+    expect(wrapper.find(".editor__page").attributes("viewBox")).toBe("0 0 120 60");
+    expect(wrapper.text()).toContain("page 120 × 60 mm");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "Set the page width to 120 mm.",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await wrapper.find("input[name='page_height']").setValue("80");
+    await flushPromises();
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.page).toEqual({ width: 120, height: 80 });
+  });
+
+  it("keeps a page size the schema would reject", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+
+    // §5.1 requires both numbers and requires each to be greater than zero.
+    await wrapper.find("input[name='page_width']").setValue("0");
+    expect(wrapper.find("input[name='page_width']").element.value).toBe("100");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "RenderSpec requires a page wider and taller than 0 mm",
+    );
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+
+    await wrapper.find("input[name='page_height']").setValue("");
+    expect(wrapper.find("input[name='page_height']").element.value).toBe("60");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "A page's height is a number of millimetres",
+    );
+  });
+
+  it("adds a stock of one label per sheet and sends it", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.findAll("input[name^='stock_']")).toHaveLength(0);
+
+    await press(wrapper, "Add a stock of one label per sheet");
+
+    // §5.2 requires all eight properties, so the form states them from the page.
+    expect(wrapper.findAll("input[name^='stock_']")).toHaveLength(8);
+    expect(wrapper.find("input[name='stock_width']").element.value).toBe("100");
+    expect(wrapper.find("input[name='stock_height']").element.value).toBe("60");
+    expect(wrapper.find("input[name='stock_rows']").element.value).toBe("1");
+    expect(wrapper.find("input[name='stock_margin_top']").element.value).toBe("0");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "Added a stock of one label per sheet, 100 × 60 mm.",
+    );
+    // The canvas draws one label of the stock, not the whole page.
+    expect(wrapper.find(".editor__canvas-note").text()).toContain(
+      "The canvas shows one label of the stock.",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.stock).toEqual({
+      width: 100,
+      height: 60,
+      rows: 1,
+      columns: 1,
+      margin_left: 0,
+      margin_top: 0,
+      horizontal_pitch: 100,
+      vertical_pitch: 60,
+    });
+  });
+
+  it("changes the stock and keeps the values the schema would reject", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await press(wrapper, "Add a stock of one label per sheet");
+
+    await wrapper.find("input[name='stock_width']").setValue("30");
+    await wrapper.find("input[name='stock_columns']").setValue("3");
+    await wrapper.find("input[name='stock_horizontal_pitch']").setValue("33");
+    await flushPromises();
+
+    // The canvas draws the label the stock now sizes.
+    expect(wrapper.find(".editor__page").attributes("viewBox")).toBe("0 0 30 60");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "Set the stock horizontal pitch to 33.",
+    );
+
+    // §5.2 bounds every property: a whole row, a margin of zero or more, a size
+    // above zero.
+    await wrapper.find("input[name='stock_rows']").setValue("0");
+    expect(wrapper.find("input[name='stock_rows']").element.value).toBe("1");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "RenderSpec requires at least one row and one column, as whole numbers",
+    );
+
+    await wrapper.find("input[name='stock_margin_left']").setValue("-2");
+    expect(wrapper.find("input[name='stock_margin_left']").element.value).toBe("0");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "RenderSpec requires a stock margin of 0 mm or more",
+    );
+
+    await wrapper.find("input[name='stock_width']").setValue("");
+    expect(wrapper.find("input[name='stock_width']").element.value).toBe("30");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "A stock's width is a number of millimetres",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.stock.width).toBe(30);
+    expect(sent.stock.columns).toBe(3);
+    expect(sent.stock.rows).toBe(1);
+    expect(sent.stock.horizontal_pitch).toBe(33);
+    expect(sent.stock.margin_left).toBe(0);
+  });
+
+  it("removes the stock, so the objects sit on the page itself", async () => {
+    const fetch = fetches(
+      answer({ body: template({ document: withStock(SHEET) }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.find(".editor__page").attributes("viewBox")).toBe("0 0 45 20");
+
+    await press(wrapper, "Remove the stock");
+
+    expect(wrapper.findAll("input[name^='stock_']")).toHaveLength(0);
+    expect(wrapper.find(".editor__canvas-note").exists()).toBe(false);
+    expect(wrapper.find(".editor__page").attributes("viewBox")).toBe("0 0 100 60");
+    expect(wrapper.find(".editor__sheet-note").text()).toContain(
+      "Removed the stock of 45 × 20 mm labels",
+    );
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent).not.toHaveProperty("stock");
+    expect(sent.page).toEqual({ width: 100, height: 60 });
   });
 });
 
