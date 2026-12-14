@@ -77,6 +77,52 @@
         </div>
       </template>
     </template>
+
+    <!-- API §8.4 stores a StockSpec document, and §9.3 makes its id the
+         metadata.id the document states, so the catalog grows from this form. -->
+    <form class="stocks__create" @submit.prevent="create">
+      <h2>Store a stock</h2>
+      <p class="stocks__create-hint">
+        The form states the sections StockSpec requires (§4). Its id is the
+        stock's own metadata.id, so a stock the catalog already holds is refused
+        (§9.3), and the server's reason stays on screen.
+      </p>
+      <label class="stocks__field">
+        ID
+        <input v-model="values.id" name="stock_id" required />
+      </label>
+      <label class="stocks__field">
+        Name
+        <input v-model="values.name" name="stock_name" required />
+      </label>
+      <label
+        v-for="field in PAGE_FIELDS"
+        :key="`page-${field.name}`"
+        class="stocks__field"
+      >
+        {{ field.label }}
+        <input
+          v-model="values[`page_${field.name}`]"
+          :name="`page_${field.name}`"
+          type="number"
+          step="any"
+        />
+      </label>
+      <label v-for="field in STOCK_FIELDS" :key="field.name" class="stocks__field">
+        {{ field.label }}
+        <input
+          v-model="values[field.name]"
+          :name="`stock_${field.name}`"
+          type="number"
+          step="any"
+        />
+      </label>
+      <button type="submit" :disabled="creating">
+        {{ creating ? "Storing…" : "Store" }}
+      </button>
+      <p v-if="createNote" class="stocks__create-note" role="alert">{{ createNote }}</p>
+      <p v-if="stored" class="stocks__stored" role="status">{{ stored }}</p>
+    </form>
   </section>
 </template>
 
@@ -84,6 +130,7 @@
 import { onMounted, ref } from "vue";
 
 import { request } from "../api/client.js";
+import { PAGE_FIELDS, STOCK_FIELDS, readStock } from "../editor/document.js";
 
 const stocks = ref([]);
 // The §6.2 envelope's own page and totals, so the pager and the count on screen
@@ -91,6 +138,11 @@ const stocks = ref([]);
 const pagination = ref({ page: 1, total_items: 0, total_pages: 0 });
 const loading = ref(false);
 const problem = ref(null);
+// The values the create form holds, and what its last attempt said.
+const values = ref({ id: "", name: "" });
+const creating = ref(false);
+const createNote = ref(null);
+const stored = ref(null);
 
 /** Read one page of the stored stocks (API §8.4). */
 async function load(page = pagination.value.page) {
@@ -105,6 +157,37 @@ async function load(page = pagination.value.page) {
     stocks.value = [];
   } finally {
     loading.value = false;
+  }
+}
+
+/**
+ * Store the stock the form states (API §8.4), then read the page again so the
+ * catalog on screen is the server's rather than an assumption the store worked.
+ *
+ * A value the schema would reject is refused before anything is sent, and the
+ * server's own answer — a `409` for an id the catalog holds, or the §5.3 errors of
+ * a rejected document — stays on screen.
+ */
+async function create() {
+  const read = readStock(values.value);
+  if (read.note) {
+    createNote.value = read.note;
+    stored.value = null;
+    return;
+  }
+  creating.value = true;
+  createNote.value = null;
+  stored.value = null;
+  problem.value = null;
+  try {
+    const stock = await request("/stocks", { method: "POST", body: read.document });
+    stored.value = `Stored the stock ${stock.document?.metadata?.name ?? stock.id} with the id ${stock.id}.`;
+    values.value = { id: "", name: "" };
+    await load();
+  } catch (error) {
+    problem.value = error;
+  } finally {
+    creating.value = false;
   }
 }
 
@@ -187,5 +270,46 @@ onMounted(load);
   gap: 1rem;
   align-items: center;
   margin-bottom: 1rem;
+}
+
+.stocks__create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid #c9c9c4;
+}
+
+.stocks__create h2 {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.stocks__create-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: #5b5b54;
+}
+
+.stocks__create-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: #a33;
+}
+
+.stocks__stored {
+  flex-basis: 100%;
+  margin: 0;
+  border-left: 3px solid #2f7a3f;
+  padding-left: 0.75rem;
+}
+
+.stocks__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 </style>

@@ -61,6 +61,31 @@ function fetches(...responses) {
   return fetch;
 }
 
+// The values a complete stock needs (StockSpec §4), keyed by the form's own names.
+const AVERY_FIELDS = {
+  stock_id: "avery_5160",
+  stock_name: "Avery 5160",
+  page_width: "216",
+  page_height: "279",
+  stock_width: "66.7",
+  stock_height: "25.4",
+  stock_rows: "10",
+  stock_columns: "3",
+  stock_margin_left: "4.8",
+  stock_margin_top: "12.7",
+  stock_horizontal_pitch: "69.9",
+  stock_vertical_pitch: "25.4",
+};
+
+/** Fill the create form and store the stock, as the reader does. */
+async function store(wrapper, fields) {
+  for (const [name, value] of Object.entries(fields)) {
+    await wrapper.find(`input[name='${name}']`).setValue(value);
+  }
+  await wrapper.find(".stocks__create").trigger("submit");
+  await flushPromises();
+}
+
 async function mounted() {
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push("/stocks");
@@ -158,6 +183,79 @@ describe("the stocks screen", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(wrapper.find("[role='alert']").exists()).toBe(false);
     expect(wrapper.find("tbody tr").text()).toContain("Avery 5160");
+  });
+
+  it("stores the stock the form states, and reads the catalog again", async () => {
+    const fetch = fetches(
+      answer({ body: page([]) }),
+      answer({ status: 201, body: stock() }),
+      answer({ body: page([stock()]) }),
+    );
+    const wrapper = await mounted();
+
+    await store(wrapper, AVERY_FIELDS);
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/stocks");
+    expect(fetch.mock.calls[1][1].method).toBe("POST");
+    // StockSpec §4: the sections every document requires, and §9.3's id.
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      stockspec: "1.0",
+      metadata: { id: "avery_5160", name: "Avery 5160" },
+      page: { width: 216, height: 279 },
+      label: { width: 66.7, height: 25.4 },
+      grid: { rows: 10, columns: 3 },
+      margins: { left: 4.8, top: 12.7 },
+      pitch: { horizontal: 69.9, vertical: 25.4 },
+    });
+
+    expect(fetch.mock.calls[2][0]).toBe("/v1/stocks?page=1");
+    expect(wrapper.find(".stocks__stored").text()).toContain(
+      "Stored the stock Avery 5160 with the id avery_5160.",
+    );
+    expect(wrapper.find("tbody tr").text()).toContain("Avery 5160");
+    // The form is empty again, ready for the next stock.
+    expect(wrapper.find("input[name='stock_id']").element.value).toBe("");
+  });
+
+  it("refuses an id and a value StockSpec would reject, and sends nothing", async () => {
+    const fetch = fetches(answer({ body: page([]) }));
+    const wrapper = await mounted();
+
+    // StockSpec §5.1: the id is a slug.
+    await store(wrapper, { ...AVERY_FIELDS, stock_id: "avery 5160" });
+    expect(wrapper.find(".stocks__create-note").text()).toContain(
+      "StockSpec requires an id of letters, numbers, underscores and hyphens",
+    );
+
+    // §5.4 and §6.1: the grid holds at least one whole row.
+    await store(wrapper, { ...AVERY_FIELDS, stock_rows: "0" });
+    expect(wrapper.find(".stocks__create-note").text()).toContain(
+      "The row count must be a whole number of one or more.",
+    );
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the reason the server refused the stock", async () => {
+    fetches(
+      answer({ body: page([]) }),
+      answer({
+        status: 409,
+        body: {
+          title: "Conflict",
+          status: 409,
+          detail: "A stock with the id avery_5160 is already stored.",
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await store(wrapper, AVERY_FIELDS);
+
+    expect(wrapper.find("[role='alert']").text()).toContain(
+      "A stock with the id avery_5160 is already stored.",
+    );
+    expect(wrapper.find(".stocks__stored").exists()).toBe(false);
   });
 
   it("shows a stock whose document states no geometry without guessing it", async () => {
