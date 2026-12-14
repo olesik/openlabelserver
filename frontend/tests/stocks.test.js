@@ -157,6 +157,39 @@ describe("the stocks screen", () => {
     expect(wrapper.text()).toContain("Page 2 of 3");
   });
 
+  it("finds a stock by name through the filter the API publishes", async () => {
+    const fetch = fetches(
+      answer({ body: page([stock()]) }),
+      answer({ body: page([stock()]) }),
+      answer({ body: page([]) }),
+      answer({ body: page([]) }),
+    );
+    const wrapper = await mounted();
+
+    await wrapper.find("input[name='stock_filter']").setValue(" avery ");
+    await wrapper.find(".stocks__controls").trigger("submit");
+    await flushPromises();
+
+    // API §6.1 publishes `filter`, and §8.4 matches it against metadata.name; a
+    // search starts at page one.
+    expect(fetch.mock.calls[1][0]).toBe("/v1/stocks?page=1&filter=avery");
+    expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+
+    await wrapper.find("input[name='stock_filter']").setValue("nothing");
+    await wrapper.find(".stocks__controls").trigger("submit");
+    await flushPromises();
+
+    expect(fetch.mock.calls[2][0]).toBe("/v1/stocks?page=1&filter=nothing");
+    expect(wrapper.text()).toContain("No stock matches the name nothing.");
+    expect(wrapper.text()).not.toContain("No stocks yet.");
+
+    // Refresh reads again with the same text, so the search is not lost.
+    await wrapper.findAll("button").find((button) => button.text() === "Refresh").trigger("click");
+    await flushPromises();
+
+    expect(fetch.mock.calls[3][0]).toBe("/v1/stocks?page=1&filter=nothing");
+  });
+
   it("shows the reason the list could not be read, and reads it again on Refresh", async () => {
     const fetch = fetches(
       answer({

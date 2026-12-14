@@ -7,9 +7,16 @@
       it repeats and the margins the grid starts from, in millimetres.
     </p>
 
-    <div class="stocks__controls">
+    <!-- API §6.1 publishes `filter`, and §8.4 matches it against the stock's
+         `metadata.name`, so a name finds a stock wherever the catalog holds it. -->
+    <form class="stocks__controls" @submit.prevent="find">
+      <label>
+        Name
+        <input v-model="filter" name="stock_filter" />
+      </label>
+      <button type="submit" :disabled="loading">Find</button>
       <button type="button" :disabled="loading" @click="load()">Refresh</button>
-    </div>
+    </form>
 
     <p v-if="problem" class="stocks__problem" role="alert">
       {{ problem.message }}
@@ -26,7 +33,10 @@
     <p v-if="loading">Reading stocks…</p>
     <template v-else>
       <p v-if="stocks.length === 0">
-        <template v-if="pagination.total_items > 0">This page holds no stock.</template>
+        <template v-if="filter.trim()">
+          No stock matches the name {{ filter.trim() }}.
+        </template>
+        <template v-else-if="pagination.total_items > 0">This page holds no stock.</template>
         <template v-else>No stocks yet. The server stores no StockSpec document.</template>
       </p>
       <template v-else>
@@ -143,13 +153,22 @@ const values = ref({ id: "", name: "" });
 const creating = ref(false);
 const createNote = ref(null);
 const stored = ref(null);
+// The name the writer looks for, sent as the §6.1 `filter` §8.4 matches against the
+// stock's `metadata.name`.
+const filter = ref("");
 
-/** Read one page of the stored stocks (API §8.4). */
+/**
+ * Read one page of the stored stocks (API §8.4), of those whose name matches the
+ * text on screen when there is one. The filter travels with every page, so a pager
+ * step and a Refresh keep the search the writer asked for.
+ */
 async function load(page = pagination.value.page) {
   loading.value = true;
   problem.value = null;
   try {
-    const answer = await request("/stocks", { query: { page } });
+    const answer = await request("/stocks", {
+      query: { page, filter: filter.value.trim() || undefined },
+    });
     stocks.value = answer.data;
     pagination.value = answer.pagination;
   } catch (error) {
@@ -189,6 +208,14 @@ async function create() {
   } finally {
     creating.value = false;
   }
+}
+
+/**
+ * Read page one of the stocks the name matches. A filter narrows the catalog, so
+ * the answer's first page is where its matches start.
+ */
+function find() {
+  load(1);
 }
 
 /**
@@ -245,6 +272,12 @@ onMounted(load);
   gap: 1rem;
   align-items: flex-end;
   margin: 1.5rem 0 1rem;
+}
+
+.stocks__controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
 .stocks__problem {
