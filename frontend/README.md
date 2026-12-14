@@ -134,8 +134,14 @@ After a store the screen reads the page again, so the table shows what the serve
 holds rather than an assumption that the store worked. The optional sections —
 `page.format`, `label.shape` and `corner_radius`, `printable_area`,
 `metadata.description`, and the right and bottom margins — are not asked for, and
-changing or deleting a stock has no screen. The `sort` parameter the operation
-publishes is not offered either.
+changing a stock has no screen. The `sort` parameter the operation publishes is not
+offered either.
+
+Each row has a Delete button, which sends `DELETE /v1/stocks/{stock_id}` (API §8.4)
+and then reads the page again, so the table shows what the server holds rather than
+an assumption that the delete worked. The operation answers `204`, or the §5.2 `404`
+for a stock the catalog no longer holds — one another writer removed since the page
+was read — so a refusal keeps the server's own reason on screen and the row stays.
 
 ## Editor
 

@@ -18,6 +18,8 @@
       <button type="button" :disabled="loading" @click="load()">Refresh</button>
     </form>
 
+    <p v-if="deleted" class="stocks__deleted" role="status">{{ deleted }}</p>
+
     <p v-if="problem" class="stocks__problem" role="alert">
       {{ problem.message }}
       <template v-if="problem.errors?.length">
@@ -52,6 +54,7 @@
               <th scope="col">Grid (rows × columns)</th>
               <th scope="col">Margins</th>
               <th scope="col">Editor</th>
+              <th scope="col">Delete</th>
             </tr>
           </thead>
           <tbody>
@@ -63,6 +66,15 @@
               <td>{{ marginsOf(stock) }}</td>
               <td>
                 <RouterLink :to="editorPath(stock)">Open</RouterLink>
+              </td>
+              <td>
+                <button
+                  type="button"
+                  :disabled="deleting === stock.id"
+                  @click="deleteStock(stock)"
+                >
+                  {{ deleting === stock.id ? "Deleting…" : "Delete" }}
+                </button>
               </td>
             </tr>
           </tbody>
@@ -153,6 +165,9 @@ const values = ref({ id: "", name: "" });
 const creating = ref(false);
 const createNote = ref(null);
 const stored = ref(null);
+// The stock a delete is removing, and what its last attempt said.
+const deleting = ref(null);
+const deleted = ref(null);
 // The name the writer looks for, sent as the §6.1 `filter` §8.4 matches against the
 // stock's `metadata.name`.
 const filter = ref("");
@@ -219,6 +234,29 @@ function find() {
 }
 
 /**
+ * Delete the stock a row names (API §8.4), then read the page again so the table is
+ * the server's answer rather than an assumption that the delete worked.
+ *
+ * The operation answers `204`, or the §5.2 `404` for a stock the catalog no longer
+ * holds — one another writer removed since this page was read — so a refusal shows
+ * the server's own reason instead of a generic failure.
+ */
+async function deleteStock(stock) {
+  deleting.value = stock.id;
+  problem.value = null;
+  deleted.value = null;
+  try {
+    await request(`/stocks/${encodeURIComponent(stock.id)}`, { method: "DELETE" });
+    deleted.value = `Deleted the stock ${stock.document?.metadata?.name ?? stock.id} with the id ${stock.id}.`;
+    await load();
+  } catch (error) {
+    problem.value = error;
+  } finally {
+    deleting.value = null;
+  }
+}
+
+/**
  * Two numbers of a StockSpec section as one cell, or the dash a document that
  * states neither gets: this screen reports what the document holds rather than
  * guessing at what it meant.
@@ -282,6 +320,11 @@ onMounted(load);
 
 .stocks__problem {
   border-left: 3px solid #a33;
+  padding-left: 0.75rem;
+}
+
+.stocks__deleted {
+  border-left: 3px solid #2f7a3f;
   padding-left: 0.75rem;
 }
 
