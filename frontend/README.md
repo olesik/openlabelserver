@@ -115,9 +115,21 @@ Each row links to the editor at `/editor?stock=<id>`. The editor reads that quer
 with `GET /v1/stocks/{stock_id}`, keeps the stock until a template opens — because
 the grid replaces the page of a document — and then puts it in through the §9.2.1
 translation the sheet form applies. A stock no catalog holds shows its `404` detail
-above the form. This screen makes one request per page and stores nothing: creating,
-changing and deleting a stock have no screen, and the `filter` and `sort` parameters
-the operation publishes are not offered.
+above the form.
+
+A form under the table stores a stock, through `POST /v1/stocks` (API §8.4). It
+states the sections StockSpec §4 requires — `metadata.id` and `metadata.name`, the
+page, the label (§5.3), the grid (§5.4), the margins (§5.5) and the pitch (§5.6) —
+and `readStock()` in `src/editor/document.js` reads each number with the bounds §6.1
+states, refuses an id that is not a slug (§5.1) or an empty name, and answers the
+document to post. The resource id is that document's `metadata.id` (§9.3), so a
+stock the catalog already holds is a `409`, and the server's reason stays on screen.
+After a store the screen reads the page again, so the table shows what the server
+holds rather than an assumption that the store worked. The optional sections —
+`page.format`, `label.shape` and `corner_radius`, `printable_area`,
+`metadata.description`, and the right and bottom margins — are not asked for, and
+changing or deleting a stock has no screen. The `filter` and `sort` parameters the
+operation publishes are not offered either.
 
 ## Editor
 

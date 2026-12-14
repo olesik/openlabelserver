@@ -698,22 +698,16 @@ function readNumber(raw) {
 export function readSheetField(field, raw) {
   const value = readNumber(raw);
   if (value === null) {
-    return { note: `The ${field.say} is a number, so the editor keeps its value.` };
+    return { note: `The ${field.say} must be a number.` };
   }
   if (field.whole && (!Number.isInteger(value) || value < 1)) {
-    return {
-      note: `RenderSpec requires the ${field.say} as a whole number of one or more, so the editor keeps its value.`,
-    };
+    return { note: `The ${field.say} must be a whole number of one or more.` };
   }
   if (field.minimum !== undefined && value < field.minimum) {
-    return {
-      note: `RenderSpec requires the ${field.say} of ${field.minimum} or more, so the editor keeps its value.`,
-    };
+    return { note: `The ${field.say} must be ${field.minimum} or more.` };
   }
   if (field.positive && value <= 0) {
-    return {
-      note: `RenderSpec requires the ${field.say} above 0, so the editor keeps its value.`,
-    };
+    return { note: `The ${field.say} must be above 0.` };
   }
   return { value };
 }
@@ -799,6 +793,54 @@ export function applyStock(document, stock) {
   document.page = page;
   document.stock = geometry;
   return { page, stock: geometry };
+}
+
+/**
+ * The StockSpec document the create form states, from the values it holds
+ * (StockSpec §4 and §5).
+ *
+ * The form asks for every section StockSpec requires — `metadata.id` and
+ * `metadata.name`, the page, the label, the grid, the margins and the pitch — and
+ * reads each number with the bounds §6.1 states, so a stock the schema would
+ * reject is not sent. The optional sections (`page.format`, `label.shape` and
+ * `corner_radius`, `printable_area`, `metadata.description`, and the right and
+ * bottom margins) are left to the documents a file or another server holds.
+ *
+ * Answers the document to store, or the note naming the value the schema would
+ * reject.
+ */
+export function readStock(values) {
+  const id = String(values?.id ?? "").trim();
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+    return {
+      note: "StockSpec requires an id of letters, numbers, underscores and hyphens (§5.1).",
+    };
+  }
+  const name = String(values?.name ?? "").trim();
+  if (!name) {
+    return { note: "StockSpec requires a name for every stock (§5.1)." };
+  }
+  const page = {};
+  for (const field of PAGE_FIELDS) {
+    const read = readSheetField(field, values?.[`page_${field.name}`]);
+    if (read.note) {
+      return read;
+    }
+    page[field.name] = read.value;
+  }
+  const document = { stockspec: "1.0", metadata: { id, name }, page };
+  for (const section of ["label", "grid", "margins", "pitch"]) {
+    document[section] = {};
+  }
+  for (const field of STOCK_FIELDS) {
+    const read = readSheetField(field, values?.[field.name]);
+    if (read.note) {
+      return read;
+    }
+    const [section, property] = STOCK_SOURCES[field.name];
+    document[section][property] = read.value;
+  }
+  return { document };
 }
 
 /**
