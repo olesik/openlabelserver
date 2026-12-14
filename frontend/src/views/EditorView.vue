@@ -2140,7 +2140,6 @@ async function readStocks() {
  * was, with the reason on screen.
  */
 function putStock(stock) {
-  const name = stock.document?.metadata?.name ?? stock.id;
   if (!edited.value) {
     pendingStock.value = stock;
     return;
@@ -2151,6 +2150,7 @@ function putStock(stock) {
     return;
   }
   pendingStock.value = null;
+  const name = stock.document?.metadata?.name ?? stock.id;
   sheetChanged(
     `Put the grid of ${name} into the document: ${applied.stock.rows} × ${applied.stock.columns} labels of ${applied.stock.width} × ${applied.stock.height} mm on a ${applied.page.width} × ${applied.page.height} mm page. Save stores the change.`,
   );

@@ -31,7 +31,7 @@
       </p>
       <template v-else>
         <p>
-          {{ total }} {{ total === 1 ? "stock" : "stocks" }}.
+          {{ pagination.total_items }} {{ pagination.total_items === 1 ? "stock" : "stocks" }}.
         </p>
         <table class="stocks__table">
           <thead>
@@ -39,7 +39,7 @@
               <th scope="col">Name</th>
               <th scope="col">ID</th>
               <th scope="col">Label</th>
-              <th scope="col">Grid</th>
+              <th scope="col">Grid (rows × columns)</th>
               <th scope="col">Margins</th>
               <th scope="col">Editor</th>
             </tr>
@@ -86,34 +86,20 @@ import { onMounted, ref } from "vue";
 import { request } from "../api/client.js";
 
 const stocks = ref([]);
-const total = ref(0);
-const pagination = ref({
-  page: 1,
-  page_size: 20,
-  total_items: 0,
-  total_pages: 0,
-  has_next: false,
-  has_previous: false,
-});
+// The §6.2 envelope's own page and totals, so the pager and the count on screen
+// describe the answer the server gave rather than the rows in hand.
+const pagination = ref({ page: 1, total_items: 0, total_pages: 0 });
 const loading = ref(false);
 const problem = ref(null);
-
-/**
- * Keep what one page of the §6.2 envelope says, so the pager and the count on
- * screen describe the answer the server gave rather than the rows in hand.
- */
-function apply(answer) {
-  stocks.value = answer.data;
-  total.value = answer.pagination.total_items;
-  pagination.value = answer.pagination;
-}
 
 /** Read one page of the stored stocks (API §8.4). */
 async function load(page = pagination.value.page) {
   loading.value = true;
   problem.value = null;
   try {
-    apply(await request("/stocks", { query: { page } }));
+    const answer = await request("/stocks", { query: { page } });
+    stocks.value = answer.data;
+    pagination.value = answer.pagination;
   } catch (error) {
     problem.value = error;
     stocks.value = [];
@@ -123,35 +109,40 @@ async function load(page = pagination.value.page) {
 }
 
 /**
- * The size of one label the stock cuts (StockSpec §5.3), in the millimetres the
- * specification states. A stock that states no size is reported rather than
- * guessed at.
+ * Two numbers of a StockSpec section as one cell, or the dash a document that
+ * states neither gets: this screen reports what the document holds rather than
+ * guessing at what it meant.
  */
-function labelOf(stock) {
-  const label = stock.document?.label;
-  if (typeof label?.width !== "number" || typeof label?.height !== "number") {
+function pair(first, second, format) {
+  if (typeof first !== "number" || typeof second !== "number") {
     return "—";
   }
-  return `${label.width} × ${label.height} mm`;
+  return format(first, second);
 }
 
-/** The grid the stock repeats (§5.4), as rows × columns of labels. */
-function gridOf(stock) {
-  const grid = stock.document?.grid;
-  if (typeof grid?.rows !== "number" || typeof grid?.columns !== "number") {
-    return "—";
-  }
-  return `${grid.rows} × ${grid.columns}`;
-}
+/** The label the stock cuts (§5.3), in millimetres. */
+const labelOf = (stock) =>
+  pair(
+    stock.document?.label?.width,
+    stock.document?.label?.height,
+    (width, height) => `${width} × ${height} mm`,
+  );
 
-/** The margins the grid starts from (§5.5), in millimetres. */
-function marginsOf(stock) {
-  const margins = stock.document?.margins;
-  if (typeof margins?.left !== "number" || typeof margins?.top !== "number") {
-    return "—";
-  }
-  return `left ${margins.left} mm, top ${margins.top} mm`;
-}
+/** The grid the stock repeats (§5.4). */
+const gridOf = (stock) =>
+  pair(
+    stock.document?.grid?.rows,
+    stock.document?.grid?.columns,
+    (rows, columns) => `${rows} × ${columns}`,
+  );
+
+/** The margins the grid starts from (§5.5): its origin, in millimetres. */
+const marginsOf = (stock) =>
+  pair(
+    stock.document?.margins?.left,
+    stock.document?.margins?.top,
+    (left, top) => `left ${left} mm, top ${top} mm`,
+  );
 
 /**
  * The editor, asked for the stock this row holds. The editor reads that query and
