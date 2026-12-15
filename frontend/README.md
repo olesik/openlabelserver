@@ -181,6 +181,19 @@ marked `(required)`, offers no `Default` choice, and keeps its stored value when
 the field is cleared, with the screen saying why. So a change cannot make a
 document the server must reject.
 
+Opening another template, from the form or from the one a query link names,
+while the document on screen holds unsaved changes asks first. The screen shows
+"Open the template <id>? The unsaved changes to the template on screen will be
+lost. There is no undo." with Open it and discard the changes and Keep editing.
+Leaving the screen through a link or the browser history asks the same way, with
+Leave and discard the changes and Keep editing, and the route guard holds the
+navigation until the writer answers. Keep editing closes the question and leaves
+the document, the edit and the answers on screen as they were. A document that is
+saved, created or unchanged opens the next template or leaves at once. A tab
+close or reload gets the browser's own question through `beforeunload`, and the
+listener goes when the screen unmounts. The screen sends no request while the
+question waits.
+
 Validate sends the document to `POST /v1/templates/{template_id}/validate`, the
 stateless operation API §8.3 publishes, and shows the §5.3 `errors` a rejection
 names. Save replaces the stored document with `PUT /v1/templates/{template_id}`
@@ -423,6 +436,8 @@ validate and save requests, the answers a change clears, the save's own answer,
 the reasons shown on a rejection, the preview (the submitted `document`, the page
 and its file, a fresh job per press, the page dropped on a change, a failed job's
 reason and the stop on unmount), the template the form creates with its reasons,
+the unsaved-changes question before another template and before a route change,
+with Keep editing and with discard, and the browser's `beforeunload` question,
 the handles a selected object draws, the turn a drag on the round handle makes and
 the scale its square handle makes, a group's child turned and scaled about its own
 anchor when the group sits away from the page origin, the object Add joins (its required properties,

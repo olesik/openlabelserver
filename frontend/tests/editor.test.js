@@ -1,9 +1,8 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryHistory, createRouter } from "vue-router";
+import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 
 import { routes } from "../src/router/index.js";
-import EditorView from "../src/views/EditorView.vue";
 
 function renderSpec() {
   return {
@@ -185,11 +184,21 @@ function fetches(...responses) {
  * The editor mounted at a router path, because a link from the Library reaches
  * it as `/editor?template=<id>` and the screen reads that query.
  */
-async function mounted(path = "/editor") {
+/**
+ * The editor mounted through the router, so its route guards are the router's
+ * own. The router goes back to the caller, so a test can ask it to leave.
+ */
+async function mountedRoute(path = "/editor") {
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push(path);
   await router.isReady();
-  return mount(EditorView, { global: { plugins: [router] } });
+  const wrapper = mount(RouterView, { global: { plugins: [router] } });
+  await flushPromises();
+  return { wrapper, router };
+}
+
+async function mounted(path = "/editor") {
+  return (await mountedRoute(path)).wrapper;
 }
 
 async function open(wrapper, id = "shipping-label") {
@@ -328,6 +337,133 @@ afterEach(() => {
 });
 
 describe("the label editor", () => {
+  it("asks the browser before the page closes with unsaved changes", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: template({ updated_at: "2026-06-27T09:00:00Z" }) }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Changed");
+
+    const dirtyUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirtyUnload);
+    expect(dirtyUnload.defaultPrevented).toBe(true);
+
+    // A saved document holds its change, so the browser is not asked.
+    await press(wrapper, "Save");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const savedUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(savedUnload);
+    expect(savedUnload.defaultPrevented).toBe(false);
+
+    // Leaving the screen drops the listener.
+    wrapper.unmount();
+    const goneUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(goneUnload);
+    expect(goneUnload.defaultPrevented).toBe(false);
+  });
+
+  it("asks before opening another template discards unsaved changes", async () => {
+    const second = template({
+      id: "second",
+      document: { ...renderSpec(), id: "second", name: "Second label" },
+    });
+    const fetch = fetches(answer({ body: template() }), answer({ body: second }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Changed");
+
+    await open(wrapper, "second");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.find(".editor__unsaved").text()).toContain(
+      "Open the template second? The unsaved changes to the template on screen will be lost. There is no undo.",
+    );
+
+    // Keep editing closes the question, and the edit and the template stay.
+    await button(wrapper, "Keep editing").trigger("click");
+    expect(wrapper.find(".editor__unsaved").exists()).toBe(false);
+    expect(wrapper.find("#object-content").element.value).toBe("Changed");
+    expect(wrapper.find("h2").text()).toBe("Shipping label");
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    // Answering the question opens the other template and drops the edit.
+    await open(wrapper, "second");
+    await button(wrapper, "Open it and discard the changes").trigger("click");
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toBe("/v1/templates/second");
+    expect(wrapper.find("h2").text()).toBe("Second label");
+    expect(wrapper.find(".editor__unsaved").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+  });
+
+  it("opens another template at once when no change is unsaved", async () => {
+    const second = template({
+      id: "second",
+      document: { ...renderSpec(), id: "second", name: "Second label" },
+    });
+    const fetch = fetches(answer({ body: template() }), answer({ body: second }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await open(wrapper, "second");
+
+    expect(wrapper.find(".editor__unsaved").exists()).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("h2").text()).toBe("Second label");
+  });
+
+  it("asks before leaving the editor with unsaved changes", async () => {
+    fetches(answer({ body: template() }));
+    const { wrapper, router } = await mountedRoute();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Changed");
+
+    await router.push("/library");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/editor");
+    expect(wrapper.find(".editor__unsaved").text()).toContain(
+      "Leave this screen? The unsaved changes on screen will be lost. There is no undo.",
+    );
+
+    // Keep editing closes the question and stays on the screen.
+    await button(wrapper, "Keep editing").trigger("click");
+    expect(wrapper.find(".editor__unsaved").exists()).toBe(false);
+    expect(router.currentRoute.value.path).toBe("/editor");
+
+    // Answering the question leaves the screen.
+    await router.push("/library");
+    await flushPromises();
+    await button(wrapper, "Leave and discard the changes").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/library");
+  });
+
+  it("leaves the editor without a question when the document is saved", async () => {
+    fetches(
+      answer({ body: template() }),
+      answer({ body: template({ updated_at: "2026-06-27T09:00:00Z" }) }),
+    );
+    const { wrapper, router } = await mountedRoute();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Changed");
+    await press(wrapper, "Save");
+
+    await router.push("/library");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/library");
+    expect(wrapper.find(".editor__unsaved").exists()).toBe(false);
+  });
+
   it("opens a stored template and lists the layers and objects it holds", async () => {
     const fetch = fetches(answer({ body: template() }));
     const wrapper = await mounted();
