@@ -53,9 +53,7 @@
               <th scope="col">Label</th>
               <th scope="col">Grid (rows × columns)</th>
               <th scope="col">Margins</th>
-              <th scope="col">Editor</th>
-              <th scope="col">Change</th>
-              <th scope="col">Delete</th>
+              <th scope="col">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -65,13 +63,9 @@
               <td>{{ labelOf(stock) }}</td>
               <td>{{ gridOf(stock) }}</td>
               <td>{{ marginsOf(stock) }}</td>
-              <td>
+              <td class="stocks__actions">
                 <RouterLink :to="editorPath(stock)">Open</RouterLink>
-              </td>
-              <td>
                 <button type="button" @click="edit(stock)">Change</button>
-              </td>
-              <td>
                 <button
                   type="button"
                   :disabled="deleting === stock.id"
@@ -109,8 +103,8 @@
     <form v-if="editing" class="stocks__create stocks__change" @submit.prevent="change">
       <h2>Change the stock {{ editing.id }}</h2>
       <p class="stocks__create-hint">
-        The name and the description are the metadata a stock states (§5.1). The
-        page, the label, the grid and the margins stay as they are.
+        A patch changes the metadata only (§5.1), so the page, the label, the grid
+        and the margins stay as they are.
       </p>
       <label class="stocks__field">
         Name
@@ -123,7 +117,7 @@
       <button type="submit" :disabled="changing">
         {{ changing ? "Saving…" : "Save" }}
       </button>
-      <button type="button" :disabled="changing" @click="stopEditing">Cancel</button>
+      <button type="button" :disabled="changing" @click="editing = null">Cancel</button>
       <p v-if="changeNote" class="stocks__create-note stocks__change-note" role="alert">
         {{ changeNote }}
       </p>
@@ -269,7 +263,7 @@ async function create() {
   problem.value = null;
   try {
     const stock = await request("/stocks", { method: "POST", body: read.document });
-    stored.value = `Stored the stock ${stock.document?.metadata?.name ?? stock.id} with the id ${stock.id}.`;
+    stored.value = `Stored the stock ${nameOf(stock)} with the id ${stock.id}.`;
     values.value = { id: "", name: "" };
     await load();
   } catch (error) {
@@ -301,7 +295,7 @@ async function deleteStock(stock) {
   done.value = null;
   try {
     await request(`/stocks/${encodeURIComponent(stock.id)}`, { method: "DELETE" });
-    done.value = `Deleted the stock ${stock.document?.metadata?.name ?? stock.id} with the id ${stock.id}.`;
+    done.value = `Deleted the stock ${nameOf(stock)} with the id ${stock.id}.`;
     await load();
   } catch (error) {
     problem.value = error;
@@ -325,12 +319,6 @@ function edit(stock) {
   done.value = null;
 }
 
-/** Close the change form, and drop what it held. */
-function stopEditing() {
-  editing.value = null;
-  changeNote.value = null;
-}
-
 /**
  * Send the name and description the form states to `PATCH /v1/stocks/{stock_id}`
  * (API §8.4), then read the page again, because a new name moves the row in a
@@ -341,9 +329,15 @@ function stopEditing() {
  * reason on screen and the form keeps the values still to send.
  */
 async function change() {
-  const read = readStockChange(changeValues.value);
+  const stock = editing.value;
+  const read = readStockChange(changeValues.value, stock.document?.metadata);
   if (read.note) {
     changeNote.value = read.note;
+    return;
+  }
+  if (Object.keys(read.patch).length === 0) {
+    done.value = `The stock ${stock.id} already states these values.`;
+    editing.value = null;
     return;
   }
   changing.value = true;
@@ -351,11 +345,11 @@ async function change() {
   problem.value = null;
   done.value = null;
   try {
-    const stock = await request(`/stocks/${encodeURIComponent(editing.value.id)}`, {
+    const changed = await request(`/stocks/${encodeURIComponent(stock.id)}`, {
       method: "PATCH",
       body: read.patch,
     });
-    done.value = `Changed the stock ${stock.document?.metadata?.name ?? stock.id} with the id ${stock.id}.`;
+    done.value = `Changed the stock ${nameOf(changed)} with the id ${changed.id}.`;
     editing.value = null;
     await load();
   } catch (error) {
@@ -376,6 +370,9 @@ function pair(first, second, format) {
   }
   return format(first, second);
 }
+
+/** The name the stock states, or its id when it states none. */
+const nameOf = (stock) => stock.document?.metadata?.name ?? stock.id;
 
 /** The label the stock cuts (§5.3), in millimetres. */
 const labelOf = (stock) =>
@@ -448,6 +445,12 @@ onMounted(load);
   padding: 0.35rem 1rem 0.35rem 0;
   border-bottom: 1px solid #d8d8d3;
   vertical-align: top;
+}
+
+.stocks__actions {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
 }
 
 .stocks__pager {

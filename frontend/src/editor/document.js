@@ -799,15 +799,28 @@ export function applyStock(document, stock) {
  * The metadata a change states for a stock, as API §8.4's `StockPatch` publishes it:
  * `name` and `description`, and no geometry, because a patch updates metadata only.
  *
+ * The patch carries only the fields the writer changed: the operation leaves a field
+ * its body omits alone, so an unchanged name is not sent and a stock that states no
+ * description is not given an empty one. A cleared description is sent, because the
+ * writer asked for it.
+ *
  * Answers the body to send, or the note naming the value the schema would reject —
  * §5.1 makes `name` a value every stock states, and an empty one is not a name.
  */
-export function readStockChange(values) {
+export function readStockChange(values, metadata = {}) {
   const name = String(values?.name ?? "").trim();
   if (!name) {
     return { note: "StockSpec requires a name for every stock (§5.1)." };
   }
-  return { patch: { name, description: String(values?.description ?? "") } };
+  const patch = {};
+  if (name !== metadata.name) {
+    patch.name = name;
+  }
+  const description = String(values?.description ?? "");
+  if (description !== (metadata.description ?? "")) {
+    patch.description = description;
+  }
+  return { patch };
 }
 
 /**

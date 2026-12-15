@@ -350,14 +350,54 @@ describe("the stocks screen", () => {
     const wrapper = await mounted();
 
     await changeButton(wrapper).trigger("click");
+    await wrapper.find("input[name='change_name']").setValue("Avery 5160 v2");
     await wrapper.find("form.stocks__change").trigger("submit");
     await flushPromises();
 
     expect(wrapper.find("[role='alert']").text()).toContain(
       "No stock is stored with the id avery_5160.",
     );
-    expect(wrapper.find("input[name='change_name']").element.value).toBe("Avery 5160");
+    // The form keeps what the writer typed, to send it again.
+    expect(wrapper.find("input[name='change_name']").element.value).toBe("Avery 5160 v2");
     expect(wrapper.find(".stocks__done").exists()).toBe(false);
+  });
+
+  it("sends only the field the writer changed, and nothing when neither changed", async () => {
+    const described = stock({
+      document: {
+        ...stock().document,
+        metadata: {
+          id: "avery_5160",
+          name: "Avery 5160",
+          description: "30-up letter sheet",
+        },
+      },
+    });
+    const fetch = fetches(
+      answer({ body: page([described]) }),
+      answer({ body: described }),
+      answer({ body: page([described]) }),
+    );
+    const wrapper = await mounted();
+
+    // Save with the values the stock already states: nothing to send.
+    await changeButton(wrapper).trigger("click");
+    await wrapper.find("form.stocks__change").trigger("submit");
+    await flushPromises();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.find(".stocks__done").text()).toContain(
+      "The stock avery_5160 already states these values.",
+    );
+    expect(wrapper.find("form.stocks__change").exists()).toBe(false);
+
+    // A new name alone: the unchanged description stays out of the patch.
+    await changeButton(wrapper).trigger("click");
+    await wrapper.find("input[name='change_name']").setValue("Avery 5160 v2");
+    await wrapper.find("form.stocks__change").trigger("submit");
+    await flushPromises();
+
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ name: "Avery 5160 v2" });
   });
 
   it("shows the reason the list could not be read, and reads it again on Refresh", async () => {
