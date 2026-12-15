@@ -25,6 +25,33 @@
       </button>
     </form>
 
+    <!-- Opening another template or leaving the screen would discard the edits on
+         screen, so the screen asks first. The browser asks in its own way when the
+         tab closes or reloads. -->
+    <div
+      v-if="unsaved"
+      class="editor__unsaved"
+      role="alertdialog"
+      aria-labelledby="editor-unsaved-question"
+    >
+      <p v-if="unsaved.kind === 'open'" id="editor-unsaved-question">
+        Open the template {{ unsaved.id }}? The unsaved changes to the template on
+        screen will be lost. There is no undo.
+      </p>
+      <p v-else id="editor-unsaved-question">
+        Leave this screen? The unsaved changes on screen will be lost. There is no
+        undo.
+      </p>
+      <button type="button" @click="discardChanges">
+        {{
+          unsaved.kind === "open"
+            ? "Open it and discard the changes"
+            : "Leave and discard the changes"
+        }}
+      </button>
+      <button type="button" @click="keepEditing">Keep editing</button>
+    </div>
+
     <p v-if="problem" class="editor__problem" role="alert">
       {{ problem.message }}
       <template v-if="problem.errors?.length">
@@ -708,7 +735,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 
 import { request, requestFile } from "../api/client.js";
 import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.js";
@@ -757,6 +784,7 @@ const MIN_SIZE = 0.1;
 const MIN_SCALE = 0.01;
 
 const route = useRoute();
+const router = useRouter();
 const templateId = ref("");
 const edited = ref(null);
 const selected = ref(null);
@@ -787,6 +815,13 @@ const addY = ref("0");
 const addValues = ref({});
 const addNote = ref(null);
 const editNote = ref(null);
+// The question the screen asks before unsaved changes are lost: opening another
+// template or leaving the screen. Its value names what the answer will do: open
+// the template `id`, or leave for the place `to`.
+const unsaved = ref(null);
+// Set while the answer to the leave question is on its way, so the route guard
+// lets that one navigation pass.
+let leaveAllowed = false;
 // The text the panel's `points` field shows. It follows the selected object and
 // holds what the writer types until the text is a valid list, so a refused text
 // stays in the field instead of snapping back to the stored list.
@@ -946,10 +981,17 @@ watch(addType, resetAddFields, { immediate: true });
  * `id` is the template to read: the one the form names, or the one a link from
  * another screen named in its query.
  */
-async function open(id = templateId.value.trim()) {
+async function open(id = templateId.value.trim(), discard = false) {
   if (!id) {
     return;
   }
+  // The document on screen holds edits the server does not, so the writer answers
+  // before another template replaces them.
+  if (dirty.value && !discard) {
+    unsaved.value = { kind: "open", id };
+    return;
+  }
+  unsaved.value = null;
   templateId.value = id;
   opening.value = true;
   problem.value = null;
@@ -996,6 +1038,56 @@ async function open(id = templateId.value.trim()) {
 function openTemplate() {
   return open(templateId.value.trim());
 }
+
+/**
+ * Do what the unsaved-changes question asked: open the template it named, or leave
+ * for the place it named, without asking again.
+ */
+function discardChanges() {
+  const question = unsaved.value;
+  unsaved.value = null;
+  if (!question) {
+    return;
+  }
+  if (question.kind === "open") {
+    open(question.id, true);
+    return;
+  }
+  leaveAllowed = true;
+  router.push(question.to).finally(() => {
+    leaveAllowed = false;
+  });
+}
+
+/** Close the unsaved-changes question and keep the document on screen as it is. */
+function keepEditing() {
+  unsaved.value = null;
+}
+
+// A route change leaves the screen, so it asks the writer first when the document
+// on screen holds unsaved changes.
+onBeforeRouteLeave((to) => {
+  if (!dirty.value) {
+    return true;
+  }
+  if (leaveAllowed) {
+    leaveAllowed = false;
+    return true;
+  }
+  unsaved.value = { kind: "leave", to: to.fullPath };
+  return false;
+});
+
+/** The browser's own question before a tab closes or reloads with unsaved changes. */
+function warnBeforeUnload(event) {
+  if (!dirty.value) {
+    return;
+  }
+  event.preventDefault();
+  event.returnValue = "";
+}
+
+window.addEventListener("beforeunload", warnBeforeUnload);
 
 /**
  * Open the template a link named, if one did.
@@ -2484,7 +2576,10 @@ async function preview() {
   }
 }
 
-onBeforeUnmount(discardPreview);
+onBeforeUnmount(() => {
+  window.removeEventListener("beforeunload", warnBeforeUnload);
+  discardPreview();
+});
 </script>
 
 <style scoped>
@@ -2506,6 +2601,12 @@ onBeforeUnmount(discardPreview);
 .editor__problem {
   border-left: 3px solid #a33;
   padding-left: 0.75rem;
+}
+
+.editor__unsaved {
+  border: 1px solid #a33;
+  padding: 0.75rem;
+  margin: 1rem 0;
 }
 
 .editor__summary {
