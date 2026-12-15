@@ -77,6 +77,14 @@ const AVERY_FIELDS = {
   stock_vertical_pitch: "25.4",
 };
 
+/** The Delete button of the only row on screen. */
+function deleteButton(wrapper) {
+  return wrapper
+    .find("tbody tr")
+    .findAll("button")
+    .find((button) => button.text() === "Delete");
+}
+
 /** Fill the create form and store the stock, as the reader does. */
 async function store(wrapper, fields) {
   for (const [name, value] of Object.entries(fields)) {
@@ -188,6 +196,73 @@ describe("the stocks screen", () => {
     await flushPromises();
 
     expect(fetch.mock.calls[3][0]).toBe("/v1/stocks?page=1&filter=nothing");
+  });
+
+  it("deletes the stock a row names, and reads the page again", async () => {
+    const fetch = fetches(
+      answer({ body: page([stock()]) }),
+      answer({ status: 204 }),
+      answer({ body: page([]) }),
+    );
+    const wrapper = await mounted();
+
+    await deleteButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/stocks/avery_5160");
+    expect(fetch.mock.calls[1][1].method).toBe("DELETE");
+    // The table is read again, so it shows what the server holds.
+    expect(fetch.mock.calls[2][0]).toBe("/v1/stocks?page=1");
+    expect(fetch.mock.calls[2][1].method).toBe("GET");
+    expect(wrapper.find(".stocks__deleted").text()).toContain(
+      "Deleted the stock Avery 5160 with the id avery_5160.",
+    );
+    expect(wrapper.find("tbody tr").exists()).toBe(false);
+    expect(wrapper.text()).toContain("No stocks yet.");
+  });
+
+  it("steps back a page when a delete empties it", async () => {
+    const fetch = fetches(
+      answer({ body: page([stock({ id: "b" })], { index: 2, count: 21, pages: 3 }) }),
+      answer({ status: 204 }),
+      answer({ body: page([], { index: 2, count: 20, pages: 1 }) }),
+      answer({ body: page([stock()], { count: 20, pages: 1 }) }),
+    );
+    const wrapper = await mounted();
+
+    await deleteButton(wrapper).trigger("click");
+    await flushPromises();
+
+    // The page the delete emptied no longer exists, so the screen reads the page
+    // before it rather than leaving the writer on an empty page with no pager.
+    expect(fetch.mock.calls[2][0]).toBe("/v1/stocks?page=2");
+    expect(fetch.mock.calls[3][0]).toBe("/v1/stocks?page=1");
+    expect(wrapper.find("tbody tr").text()).toContain("Avery 5160");
+  });
+
+  it("shows the server's reason when it refuses the delete", async () => {
+    const fetch = fetches(
+      answer({ body: page([stock()]) }),
+      answer({
+        status: 404,
+        body: {
+          title: "Not Found",
+          status: 404,
+          detail: "No stock is stored with the id avery_5160.",
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await deleteButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[role='alert']").text()).toContain(
+      "No stock is stored with the id avery_5160.",
+    );
+    // The row stays, because the server answered `404` rather than `204`.
+    expect(wrapper.find("tbody tr").text()).toContain("Avery 5160");
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("shows the reason the list could not be read, and reads it again on Refresh", async () => {

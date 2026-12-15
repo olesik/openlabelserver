@@ -18,6 +18,8 @@
       <button type="button" :disabled="loading" @click="load()">Refresh</button>
     </form>
 
+    <p v-if="deleted" class="stocks__deleted" role="status">{{ deleted }}</p>
+
     <p v-if="problem" class="stocks__problem" role="alert">
       {{ problem.message }}
       <template v-if="problem.errors?.length">
@@ -52,6 +54,7 @@
               <th scope="col">Grid (rows × columns)</th>
               <th scope="col">Margins</th>
               <th scope="col">Editor</th>
+              <th scope="col">Delete</th>
             </tr>
           </thead>
           <tbody>
@@ -63,6 +66,15 @@
               <td>{{ marginsOf(stock) }}</td>
               <td>
                 <RouterLink :to="editorPath(stock)">Open</RouterLink>
+              </td>
+              <td>
+                <button
+                  type="button"
+                  :disabled="deleting === stock.id"
+                  @click="deleteStock(stock)"
+                >
+                  {{ deleting === stock.id ? "Deleting…" : "Delete" }}
+                </button>
               </td>
             </tr>
           </tbody>
@@ -153,24 +165,41 @@ const values = ref({ id: "", name: "" });
 const creating = ref(false);
 const createNote = ref(null);
 const stored = ref(null);
+// The stock a delete is removing, and what its last attempt said.
+const deleting = ref(null);
+const deleted = ref(null);
 // The name the writer looks for, sent as the §6.1 `filter` §8.4 matches against the
 // stock's `metadata.name`.
 const filter = ref("");
 
 /**
- * Read one page of the stored stocks (API §8.4), of those whose name matches the
- * text on screen when there is one. The filter travels with every page, so a pager
- * step and a Refresh keep the search the writer asked for.
+ * One page of the stored stocks (API §8.4), of those whose name matches the text on
+ * screen when there is one.
+ */
+function read(page) {
+  return request("/stocks", { query: { page, filter: filter.value.trim() || undefined } });
+}
+
+/**
+ * Read one page and keep it, so the table, the pager and the count are the answer
+ * the server gave. The filter travels with every page, so a pager step and a
+ * Refresh keep the search the writer asked for.
+ *
+ * A page that comes back empty while an earlier page holds stocks is a page the
+ * catalog has outgrown — a delete that removed its last row, most often — so the
+ * screen steps back one page rather than showing a page that no longer exists.
  */
 async function load(page = pagination.value.page) {
   loading.value = true;
   problem.value = null;
   try {
-    const answer = await request("/stocks", {
-      query: { page, filter: filter.value.trim() || undefined },
-    });
-    stocks.value = answer.data;
-    pagination.value = answer.pagination;
+    const answer = await read(page);
+    const held =
+      answer.data.length === 0 && answer.pagination.has_previous
+        ? await read(answer.pagination.page - 1)
+        : answer;
+    stocks.value = held.data;
+    pagination.value = held.pagination;
   } catch (error) {
     problem.value = error;
     stocks.value = [];
@@ -216,6 +245,29 @@ async function create() {
  */
 function find() {
   load(1);
+}
+
+/**
+ * Delete the stock a row names (API §8.4), then read the page again so the table is
+ * the server's answer rather than an assumption that the delete worked.
+ *
+ * The operation answers `204`, or the §5.2 `404` for a stock the catalog no longer
+ * holds — one another writer removed since this page was read — so a refusal shows
+ * the server's own reason instead of a generic failure.
+ */
+async function deleteStock(stock) {
+  deleting.value = stock.id;
+  problem.value = null;
+  deleted.value = null;
+  try {
+    await request(`/stocks/${encodeURIComponent(stock.id)}`, { method: "DELETE" });
+    deleted.value = `Deleted the stock ${stock.document?.metadata?.name ?? stock.id} with the id ${stock.id}.`;
+    await load();
+  } catch (error) {
+    problem.value = error;
+  } finally {
+    deleting.value = null;
+  }
 }
 
 /**
@@ -282,6 +334,11 @@ onMounted(load);
 
 .stocks__problem {
   border-left: 3px solid #a33;
+  padding-left: 0.75rem;
+}
+
+.stocks__deleted {
+  border-left: 3px solid #2f7a3f;
   padding-left: 0.75rem;
 }
 
