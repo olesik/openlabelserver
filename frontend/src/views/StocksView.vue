@@ -66,13 +66,26 @@
               <td class="stocks__actions">
                 <RouterLink :to="editorPath(stock)">Open</RouterLink>
                 <button type="button" @click="edit(stock)">Change</button>
-                <button
-                  type="button"
-                  :disabled="deleting === stock.id"
-                  @click="deleteStock(stock)"
-                >
-                  {{ deleting === stock.id ? "Deleting…" : "Delete" }}
-                </button>
+                <template v-if="confirming === stock.id">
+                  <span class="stocks__confirm" role="status">
+                    Delete the stock {{ nameOf(stock) }}? There is no undo.
+                  </span>
+                  <button
+                    type="button"
+                    :disabled="deleting === stock.id"
+                    @click="deleteStock(stock)"
+                  >
+                    {{ deleting === stock.id ? "Deleting…" : "Delete it" }}
+                  </button>
+                  <button
+                    type="button"
+                    :disabled="deleting === stock.id"
+                    @click="confirming = null"
+                  >
+                    Cancel
+                  </button>
+                </template>
+                <button v-else type="button" @click="askDelete(stock)">Delete</button>
               </td>
             </tr>
           </tbody>
@@ -201,6 +214,8 @@ const stored = ref(null);
 // The stock a delete is removing, and the line the last delete or change left.
 const deleting = ref(null);
 const done = ref(null);
+// The stock whose delete waits for the writer to confirm it.
+const confirming = ref(null);
 // The stock the change form edits, the values it holds, and what its last attempt
 // said.
 const editing = ref(null);
@@ -294,6 +309,17 @@ function find() {
  * holds — one another writer removed since this page was read — so a refusal shows
  * the server's own reason instead of a generic failure.
  */
+/**
+ * Ask before the delete, because the catalog has no undo and one mistyped click must
+ * not remove a stock. The row turns the question into its Delete it and Cancel
+ * buttons, and only Delete it sends the request.
+ */
+function askDelete(stock) {
+  confirming.value = stock.id;
+  done.value = null;
+  problem.value = null;
+}
+
 async function deleteStock(stock) {
   deleting.value = stock.id;
   problem.value = null;
@@ -306,6 +332,7 @@ async function deleteStock(stock) {
     problem.value = error;
   } finally {
     deleting.value = null;
+    confirming.value = null;
   }
 }
 
@@ -314,6 +341,7 @@ async function deleteStock(stock) {
  * writes a new one without copying the id the row already states.
  */
 function edit(stock) {
+  confirming.value = null;
   editing.value = stock;
   changeValues.value = {
     name: stock.document?.metadata?.name ?? "",
@@ -437,6 +465,10 @@ onMounted(load);
 .stocks__done {
   border-left: 3px solid #2f7a3f;
   padding-left: 0.75rem;
+}
+
+.stocks__confirm {
+  color: #7a2f2f;
 }
 
 .stocks__table {

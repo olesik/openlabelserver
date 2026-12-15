@@ -85,12 +85,20 @@ function changeButton(wrapper) {
     .find((button) => button.text() === "Change");
 }
 
-/** The Delete button of the only row on screen. */
+/** One button of the only row on screen, found by the words on it. */
+function rowButton(wrapper, text) {
+  return wrapper.find("tbody tr").findAll("button").find((button) => button.text() === text);
+}
+
+/** The row's Delete button, which asks the question rather than sending anything. */
 function deleteButton(wrapper) {
-  return wrapper
-    .find("tbody tr")
-    .findAll("button")
-    .find((button) => button.text() === "Delete");
+  return rowButton(wrapper, "Delete");
+}
+
+/** Press Delete, then the Delete it that confirms it. */
+async function deleteRow(wrapper) {
+  await deleteButton(wrapper).trigger("click");
+  await rowButton(wrapper, "Delete it").trigger("click");
 }
 
 /** Fill the create form and store the stock, as the reader does. */
@@ -206,6 +214,31 @@ describe("the stocks screen", () => {
     expect(fetch.mock.calls[3][0]).toBe("/v1/stocks?page=1&filter=nothing");
   });
 
+  it("asks before it deletes, and sends nothing until the writer confirms", async () => {
+    const fetch = fetches(answer({ body: page([stock()]) }));
+    const wrapper = await mounted();
+
+    await deleteButton(wrapper).trigger("click");
+
+    // The question names the stock, says there is no undo, and sends nothing.
+    expect(wrapper.find(".stocks__confirm").text()).toContain(
+      "Delete the stock Avery 5160? There is no undo.",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(rowButton(wrapper, "Delete")).toBeUndefined();
+
+    // Cancel closes the question and keeps the stock.
+    await rowButton(wrapper, "Cancel").trigger("click");
+    expect(wrapper.find(".stocks__confirm").exists()).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.find("tbody tr").text()).toContain("Avery 5160");
+
+    // Delete asks again, and still sends nothing on its own.
+    await deleteButton(wrapper).trigger("click");
+    expect(wrapper.find(".stocks__confirm").exists()).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("deletes the stock a row names, and reads the page again", async () => {
     const fetch = fetches(
       answer({ body: page([stock()]) }),
@@ -214,7 +247,7 @@ describe("the stocks screen", () => {
     );
     const wrapper = await mounted();
 
-    await deleteButton(wrapper).trigger("click");
+    await deleteRow(wrapper);
     await flushPromises();
 
     expect(fetch.mock.calls[1][0]).toBe("/v1/stocks/avery_5160");
@@ -238,7 +271,7 @@ describe("the stocks screen", () => {
     );
     const wrapper = await mounted();
 
-    await deleteButton(wrapper).trigger("click");
+    await deleteRow(wrapper);
     await flushPromises();
 
     // The page the delete emptied no longer exists, so the screen reads the page
@@ -262,7 +295,7 @@ describe("the stocks screen", () => {
     );
     const wrapper = await mounted();
 
-    await deleteButton(wrapper).trigger("click");
+    await deleteRow(wrapper);
     await flushPromises();
 
     expect(wrapper.find("[role='alert']").text()).toContain(
