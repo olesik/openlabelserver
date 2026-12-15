@@ -1078,7 +1078,7 @@ describe("the label editor", () => {
       "Points must be x,y number pairs separated by spaces",
     );
 
-    // §8.2.6 names three points for a polygon, so two are not enough.
+    // The schema names three points for a polygon (§8.2.7), so two are not enough.
     await addObject(wrapper, "polygon", "sign", { points: "0,0 5,5" });
     expect(wrapper.find(".editor__add-note").text()).toContain(
       "RenderSpec requires 3 points for a polygon object.",
@@ -1100,21 +1100,32 @@ describe("the label editor", () => {
     await addObject(wrapper, "polygon", "sign", { points: "0,0 5,0 0,5" });
     expect(wrapper.find("#object-points").element.value).toBe("0,0 5,0 0,5");
 
-    // §8.2.6 names three points for a polygon, so two are refused and the stored
-    // list stays.
+    // The schema names three points for a polygon (§8.2.7), so two are refused.
+    // The field keeps the text the writer typed, so the list can be typed in, and
+    // the stored list stays in the document.
     await wrapper.find("#object-points").setValue("0,0 5,5");
     expect(wrapper.find(".editor__edit-note").text()).toContain(
-      "RenderSpec requires 3 points for a polygon object.",
+      "RenderSpec requires 3 points for a polygon object. The object keeps its stored points.",
     );
-    expect(wrapper.find("#object-points").element.value).toBe("0,0 5,0 0,5");
+    expect(wrapper.find("#object-points").element.value).toBe("0,0 5,5");
 
     // Text that is not a number pair is refused the same way.
     await wrapper.find("#object-points").setValue("0,0 ten");
     expect(wrapper.find(".editor__edit-note").text()).toContain(
       "Points must be x,y number pairs separated by spaces",
     );
+    expect(wrapper.find("#object-points").element.value).toBe("0,0 ten");
+
+    // An emptied field is refused as a required property, and shows the stored
+    // points as the text the panel gives them, not as a joined array.
+    await wrapper.find("#object-points").setValue("");
+    expect(wrapper.find(".editor__required").text()).toContain(
+      "RenderSpec requires points for a polygon object",
+    );
+    expect(wrapper.find("#object-points").element.value).toBe("0,0 5,0 0,5");
 
     await wrapper.find("#object-points").setValue("0,0 10,0 10,10 0,10");
+    expect(wrapper.find(".editor__edit-note").exists()).toBe(false);
     await press(wrapper, "Validate");
     const sent = JSON.parse(fetch.mock.calls[1][1].body);
     expect(sent.layers[1].objects[2].points).toEqual([

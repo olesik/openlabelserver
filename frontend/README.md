@@ -404,11 +404,14 @@ field and a document that registers none offers no `image` at all. A `polyline`
 and a `polygon` are offered: their
 `points` list is written into the form as `x,y` pairs separated by spaces, such
 as `0,0 10,0 10,5`, and the form refuses text that is not a number pair or a
-`polygon` with fewer than the three points RenderSpec §8.2.6 names. The panel
+`polygon` with fewer than the three points RenderSpec §8.2.7 names. The panel
 edits the `points` list of a `polyline` or a `polygon` the same way: it shows the
 stored pairs as that text, writes the list back when the text is valid, and refuses
-text that is not a number pair or gives fewer points than §8.2.5 and §8.2.6 name,
-keeping the stored list and saying why. The document's `assets` registry and
+text that is not a number pair or gives fewer points than the schema's minimum
+— two for a `polyline` (§8.2.6) and three for a `polygon` (§8.2.7) — keeping the
+stored list in the document and saying why in the panel's note. The field keeps
+the text the writer typed until it is valid, so the list can be typed one
+character at a time. The document's `assets` registry and
 `fonts` list are not edited on this screen. A `transforms` list has its own editor,
 which the panel shows under those fields. Apart from Add, Delete, the two order buttons and Move to, the screen
 does not author a layout from nothing: it opens a stored template, changes the

@@ -82,9 +82,9 @@ const TYPE_FIELDS = {
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
-  // §8.2.5 and §8.2.6 hold the shape's `points` as a list of two-number pairs, and
-  // name two for a `polyline` and three for a `polygon`, so the Add form reads that
-  // list from the `x,y` pairs the reader types, each separated by a space.
+  // §8.2.6 and §8.2.7 hold the shape's `points` as a list of two-number pairs, and
+  // the schema requires at least two for a `polyline` and three for a `polygon`, so
+  // the Add form and the panel read that list from `x,y` pairs separated by spaces.
   polyline: [
     {
       name: "points",
@@ -163,10 +163,6 @@ const TYPE_FIELDS = {
   group: [],
 };
 
-function everyFieldFor(type) {
-  return [...COMMON_FIELDS, ...(TYPE_FIELDS[type] ?? [])];
-}
-
 /**
  * The properties the panel offers for one object type: the §8.1 common ones, then
  * the §8.2 ones that type publishes. A type the specification does not publish
@@ -175,11 +171,11 @@ function everyFieldFor(type) {
  * A `transforms` list is not one of them: §9.1 holds it as an array of operations,
  * which the panel edits as a list of its own beside these fields.
  *
- * A `points` list (§8.2.5, §8.2.6) has its field here: the panel shows it as the
+ * A `points` list (§8.2.6, §8.2.7) has its field here: the panel shows it as the
  * `x,y` pairs it stores and writes the list back.
  */
 export function fieldsFor(type) {
-  return everyFieldFor(type);
+  return [...COMMON_FIELDS, ...(TYPE_FIELDS[type] ?? [])];
 }
 
 /**
@@ -187,7 +183,7 @@ export function fieldsFor(type) {
  * must fill before an object of that type joins the document.
  */
 export function requiredFieldsFor(type) {
-  return everyFieldFor(type).filter((field) => field.required);
+  return fieldsFor(type).filter((field) => field.required);
 }
 
 /**
@@ -204,7 +200,7 @@ export function pointsOf(text) {
     return null;
   }
   const points = [];
-  for (const pair of text.trim().split(/[\s;]+/)) {
+  for (const pair of text.trim().split(/\s+/)) {
     const values = pair.split(",");
     if (values.length !== 2) {
       return null;
@@ -228,13 +224,15 @@ export function pointsText(points) {
     return "";
   }
   return points
-    .map((point) => (Array.isArray(point) ? point.map((value) => String(value)).join(",") : ""))
+    .filter((point) => Array.isArray(point))
+    .map((point) => point.join(","))
     .join(" ");
 }
 
 /**
- * Read the text a `points` field holds, with the least number of points the type
- * names: two for a `polyline` (§8.2.5) and three for a `polygon` (§8.2.6).
+ * Read the text a `points` field holds, with the least number of points the
+ * schema names for the type: two for a `polyline` (§8.2.6) and three for a
+ * `polygon` (§8.2.7).
  *
  * Answers the list to write into the document, or the note that says why the text
  * is refused, so a change cannot make a document the server must reject.
