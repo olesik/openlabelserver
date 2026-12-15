@@ -912,6 +912,42 @@ export function readStock(values) {
 }
 
 /**
+ * The blank RenderSpec document a new template starts from (§4, §5.1, §6): a
+ * 100 × 60 mm page and one empty layer, so the schema accepts it before the writer
+ * adds anything.
+ *
+ * §4 requires `renderspec`, `id`, `name`, `page` and `layers`, and the id is the
+ * slug it names. The page is one the editor fixes, because RenderSpec names no
+ * default page size; the writer changes it, or adds a stock, on the screen. The
+ * layer holds no object, and the schema requires no least number of objects in a
+ * layer.
+ *
+ * Answers the document to store, or the note naming the value the schema would
+ * reject, so the screen sends no document the server must reject.
+ */
+export function readBlankTemplate(values) {
+  const id = String(values?.id ?? "").trim();
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+    return {
+      note: "RenderSpec requires an id of letters, numbers, underscores and hyphens (§4).",
+    };
+  }
+  const name = String(values?.name ?? "").trim();
+  if (!name) {
+    return { note: "RenderSpec requires a name for the document (§4)." };
+  }
+  return {
+    document: {
+      renderspec: "1.0",
+      id,
+      name,
+      page: { width: 100, height: 60 },
+      layers: [{ id: "layer_1", name: "Layer 1", objects: [] }],
+    },
+  };
+}
+
+/**
  * A one-line description of an object for the outline: what it says or draws.
  */
 export function describe(object) {
