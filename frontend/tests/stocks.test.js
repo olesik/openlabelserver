@@ -460,6 +460,26 @@ describe("the stocks screen", () => {
     expect(wrapper.find("input[name='stock_id']").element.value).toBe("");
   });
 
+  it("stores a stock with the description the form states", async () => {
+    const fetch = fetches(
+      answer({ body: page([]) }),
+      answer({ status: 201, body: stock() }),
+      answer({ body: page([stock()]) }),
+    );
+    const wrapper = await mounted();
+
+    await store(wrapper, { ...AVERY_FIELDS, stock_description: "30-up letter sheet" });
+
+    // StockSpec §5.1: the optional description travels in the metadata.
+    expect(JSON.parse(fetch.mock.calls[1][1].body).metadata).toEqual({
+      id: "avery_5160",
+      name: "Avery 5160",
+      description: "30-up letter sheet",
+    });
+    // The form is empty again, so the next stock does not inherit the description.
+    expect(wrapper.find("input[name='stock_description']").element.value).toBe("");
+  });
+
   it("refuses an id and a value StockSpec would reject, and sends nothing", async () => {
     const fetch = fetches(answer({ body: page([]) }));
     const wrapper = await mounted();

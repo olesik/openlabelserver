@@ -126,15 +126,17 @@ so rather than reporting an empty catalog.
 A form under the table stores a stock, through `POST /v1/stocks` (API §8.4). It
 states the sections StockSpec §4 requires — `metadata.id` and `metadata.name`, the
 page, the label (§5.3), the grid (§5.4), the margins (§5.5) and the pitch (§5.6) —
-and `readStock()` in `src/editor/document.js` reads each number with the bounds §6.1
+and the optional `metadata.description` (§5.1), which the document states only when
+the field holds text, so a stock stored without one carries no empty description.
+`readStock()` in `src/editor/document.js` reads each number with the bounds §6.1
 states, refuses an id that is not a slug (§5.1) or an empty name, and answers the
 document to post. The resource id is that document's `metadata.id` (§9.3), so a
 stock the catalog already holds is a `409`, and the server's reason stays on screen.
 After a store the screen reads the page again, so the table shows what the server
-holds rather than an assumption that the store worked. The optional sections —
-`page.format`, `label.shape` and `corner_radius`, `printable_area`,
-`metadata.description`, and the right and bottom margins — are not asked for. The
-`sort` parameter the operation publishes is not offered either.
+holds rather than an assumption that the store worked. The other optional sections —
+`page.format`, `label.shape` and `corner_radius`, `printable_area`, and the right and
+bottom margins — are not asked for. The `sort` parameter the operation publishes is
+not offered either.
 
 Each row ends in an Actions cell that holds the link to the editor and the buttons
 that change and delete that stock. Delete sends `DELETE /v1/stocks/{stock_id}` (API §8.4)

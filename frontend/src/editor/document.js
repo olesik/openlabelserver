@@ -830,9 +830,11 @@ export function readStockChange(values, metadata = {}) {
  * The form asks for every section StockSpec requires — `metadata.id` and
  * `metadata.name`, the page, the label, the grid, the margins and the pitch — and
  * reads each number with the bounds §6.1 states, so a stock the schema would
- * reject is not sent. The optional sections (`page.format`, `label.shape` and
- * `corner_radius`, `printable_area`, `metadata.description`, and the right and
- * bottom margins) are left to the documents a file or another server holds.
+ * reject is not sent. It also asks for the optional `metadata.description` (§5.1)
+ * and states it only when the writer gave one, so a stock without one carries no
+ * empty description. The other optional sections (`page.format`, `label.shape` and
+ * `corner_radius`, `printable_area`, and the right and bottom margins) are left to
+ * the documents a file or another server holds.
  *
  * Answers the document to store, or the note naming the value the schema would
  * reject.
@@ -856,7 +858,12 @@ export function readStock(values) {
     }
     page[field.name] = read.value;
   }
-  const document = { stockspec: "1.0", metadata: { id, name }, page };
+  const metadata = { id, name };
+  const description = String(values?.description ?? "");
+  if (description) {
+    metadata.description = description;
+  }
+  const document = { stockspec: "1.0", metadata, page };
   for (const section of ["label", "grid", "margins", "pitch"]) {
     document[section] = {};
   }

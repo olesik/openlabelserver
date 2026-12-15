@@ -128,9 +128,10 @@
     <form class="stocks__create" @submit.prevent="create">
       <h2>Store a stock</h2>
       <p class="stocks__create-hint">
-        The form states the sections StockSpec requires (§4). Its id is the
-        stock's own metadata.id, so a stock the catalog already holds is refused
-        (§9.3), and the server's reason stays on screen.
+        The form states the sections StockSpec requires (§4) and the optional
+        description (§5.1). Its id is the stock's own metadata.id, so a stock the
+        catalog already holds is refused (§9.3), and the server's reason stays on
+        screen.
       </p>
       <label class="stocks__field">
         ID
@@ -139,6 +140,10 @@
       <label class="stocks__field">
         Name
         <input v-model="values.name" name="stock_name" required />
+      </label>
+      <label class="stocks__field">
+        Description
+        <input v-model="values.description" name="stock_description" />
       </label>
       <label
         v-for="field in PAGE_FIELDS"
@@ -189,7 +194,7 @@ const pagination = ref({ page: 1, total_items: 0, total_pages: 0 });
 const loading = ref(false);
 const problem = ref(null);
 // The values the create form holds, and what its last attempt said.
-const values = ref({ id: "", name: "" });
+const values = ref({ id: "", name: "", description: "" });
 const creating = ref(false);
 const createNote = ref(null);
 const stored = ref(null);
@@ -264,7 +269,7 @@ async function create() {
   try {
     const stock = await request("/stocks", { method: "POST", body: read.document });
     stored.value = `Stored the stock ${nameOf(stock)} with the id ${stock.id}.`;
-    values.value = { id: "", name: "" };
+    values.value = { id: "", name: "", description: "" };
     await load();
   } catch (error) {
     problem.value = error;
