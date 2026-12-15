@@ -139,8 +139,13 @@ bottom margins — are not asked for. The `sort` parameter the operation publish
 not offered either.
 
 Each row ends in an Actions cell that holds the link to the editor and the buttons
-that change and delete that stock. Delete sends `DELETE /v1/stocks/{stock_id}` (API §8.4)
-and then reads the page again, so the table shows what the server holds rather than
+that change and delete that stock. Delete first asks, naming the stock and saying there
+is no undo, and only the Delete it button that replaces it sends
+`DELETE /v1/stocks/{stock_id}` (API §8.4), so one mistyped click cannot remove a stock;
+Cancel keeps it. The question takes the row's Actions cell until the writer answers,
+and asking closes a change form that is open, so the screen holds one task at a time.
+After the delete the screen
+reads the page again, so the table shows what the server holds rather than
 an assumption that the delete worked. The operation answers `204`, or the §5.2 `404`
 for a stock the catalog no longer holds — one another writer removed since the page
 was read — so a refusal keeps the server's own reason on screen and the row stays. A
