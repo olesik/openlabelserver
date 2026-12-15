@@ -17,10 +17,12 @@ const COMMON_FIELDS = [
   { name: "visible", label: "Visible", kind: "boolean" },
 ];
 
-// RenderSpec §8.2: the type-specific properties this screen edits. A property
-// that holds a list (`points`, `assets`, `fonts`) is not edited here, and a `group`
-// is edited through its children. The `transforms` list §9.1 publishes has its own
-// editor, which the panel shows under these fields.
+// RenderSpec §8.2: the type-specific properties this screen edits. The `points`
+// list of a `polyline` or a `polygon` is read from `x,y` pairs separated by spaces,
+// in the Add form and in the panel alike. A `group` is edited through its children.
+// The `transforms` list §9.1 publishes has its own editor, which the panel shows
+// under these fields. The document's `assets` registry and `fonts` list are not
+// edited on this screen.
 //
 // A field of kind `asset` holds the id of an asset the document registers (§8.3),
 // which the Add form offers as a choice of the ids its registry names.
@@ -80,9 +82,9 @@ const TYPE_FIELDS = {
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
     { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
   ],
-  // §8.2.5 and §8.2.6 hold the shape's `points` as a list of two-number pairs, and
-  // name two for a `polyline` and three for a `polygon`, so the Add form reads that
-  // list from the `x,y` pairs the reader types, each separated by a space.
+  // §8.2.6 and §8.2.7 hold the shape's `points` as a list of two-number pairs, and
+  // the schema requires at least two for a `polyline` and three for a `polygon`, so
+  // the Add form and the panel read that list from `x,y` pairs separated by spaces.
   polyline: [
     {
       name: "points",
@@ -161,10 +163,6 @@ const TYPE_FIELDS = {
   group: [],
 };
 
-function everyFieldFor(type) {
-  return [...COMMON_FIELDS, ...(TYPE_FIELDS[type] ?? [])];
-}
-
 /**
  * The properties the panel offers for one object type: the §8.1 common ones, then
  * the §8.2 ones that type publishes. A type the specification does not publish
@@ -173,12 +171,11 @@ function everyFieldFor(type) {
  * A `transforms` list is not one of them: §9.1 holds it as an array of operations,
  * which the panel edits as a list of its own beside these fields.
  *
- * A property that holds a list (`points`) has no field here: the panel writes one
- * value into one property, so that list is filled by the Add form, where a new
- * object is made (§8.2.5, §8.2.6).
+ * A `points` list (§8.2.6, §8.2.7) has its field here: the panel shows it as the
+ * `x,y` pairs it stores and writes the list back.
  */
 export function fieldsFor(type) {
-  return everyFieldFor(type).filter((field) => field.kind !== "points");
+  return [...COMMON_FIELDS, ...(TYPE_FIELDS[type] ?? [])];
 }
 
 /**
@@ -186,7 +183,7 @@ export function fieldsFor(type) {
  * must fill before an object of that type joins the document.
  */
 export function requiredFieldsFor(type) {
-  return everyFieldFor(type).filter((field) => field.required);
+  return fieldsFor(type).filter((field) => field.required);
 }
 
 /**
@@ -203,7 +200,7 @@ export function pointsOf(text) {
     return null;
   }
   const points = [];
-  for (const pair of text.trim().split(/[\s;]+/)) {
+  for (const pair of text.trim().split(/\s+/)) {
     const values = pair.split(",");
     if (values.length !== 2) {
       return null;
@@ -215,6 +212,42 @@ export function pointsOf(text) {
     points.push(point);
   }
   return points;
+}
+
+/**
+ * A `points` list as the panel shows it: each pair written `x,y`, separated by
+ * spaces, the same text the Add form reads. A value that is not a list of pairs
+ * answers an empty string.
+ */
+export function pointsText(points) {
+  if (!Array.isArray(points)) {
+    return "";
+  }
+  return points
+    .filter((point) => Array.isArray(point))
+    .map((point) => point.join(","))
+    .join(" ");
+}
+
+/**
+ * Read the text a `points` field holds, with the least number of points the
+ * schema names for the type: two for a `polyline` (§8.2.6) and three for a
+ * `polygon` (§8.2.7).
+ *
+ * Answers the list to write into the document, or the note that says why the text
+ * is refused, so a change cannot make a document the server must reject.
+ */
+export function readPoints(field, text, type) {
+  const points = pointsOf(text);
+  if (!points) {
+    return {
+      note: "Points must be x,y number pairs separated by spaces, such as 0,0 10,0 10,5.",
+    };
+  }
+  if (field.minItems && points.length < field.minItems) {
+    return { note: `RenderSpec requires ${field.minItems} points for a ${type} object.` };
+  }
+  return { points };
 }
 
 /**

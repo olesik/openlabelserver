@@ -263,7 +263,6 @@
                 :name="`add_${field.name}`"
                 :type="field.kind === 'number' ? 'number' : 'text'"
                 :step="field.kind === 'number' ? 'any' : undefined"
-                :placeholder="field.kind === 'points' ? '0,0 10,0 10,5' : undefined"
                 v-model="addValues[field.name]"
               />
             </label>
@@ -544,7 +543,7 @@
                   :id="fieldId(field)"
                   :name="field.name"
                   type="text"
-                  :value="selected.object[field.name] ?? ''"
+                  :value="field.kind === 'points' ? pointsDraft : selected.object[field.name] ?? ''"
                   @input="change(field, $event)"
                 />
               </label>
@@ -733,7 +732,8 @@ import {
   moveTargetsOf,
   objectsOf,
   ownerOf,
-  pointsOf,
+  pointsText,
+  readPoints,
   readSheetField,
   readTransform,
   removeLayer,
@@ -787,6 +787,10 @@ const addY = ref("0");
 const addValues = ref({});
 const addNote = ref(null);
 const editNote = ref(null);
+// The text the panel's `points` field shows. It follows the selected object and
+// holds what the writer types until the text is a valid list, so a refused text
+// stays in the field instead of snapping back to the stored list.
+const pointsDraft = ref("");
 const layerNote = ref(null);
 // The answer the page and stock form leaves after an edit, or the rule a value
 // broke, so a refused size says why the form kept the stored one.
@@ -1033,8 +1037,13 @@ watch(
   { immediate: true },
 );
 
+watch(selected, (entry) => {
+  pointsDraft.value = pointsText(entry?.object?.points);
+});
+
 function select(entry) {
   selected.value = entry;
+  pointsDraft.value = pointsText(entry?.object?.points);
   selectedLayer.value = null;
   requiredNote.value = null;
   editNote.value = null;
@@ -1962,16 +1971,12 @@ function addObject() {
     // A list-valued property is read from the `x,y` pairs the form names, and a
     // shape whose schema names a least number of points is refused below it.
     if (field.kind === "points") {
-      const points = pointsOf(raw);
-      if (!points) {
-        addNote.value = `Add needs ${field.name} as x,y pairs separated by spaces, such as 0,0 10,0 10,5.`;
+      const read = readPoints(field, raw, addType.value);
+      if (read.note) {
+        addNote.value = read.note;
         return;
       }
-      if (field.minItems && points.length < field.minItems) {
-        addNote.value = `RenderSpec requires ${field.minItems} points for a ${addType.value} object.`;
-        return;
-      }
-      values[field.name] = points;
+      values[field.name] = read.points;
       continue;
     }
     if (field.kind === "number") {
@@ -2205,13 +2210,30 @@ function change(field, event) {
   const raw = event.target.value;
   if (raw === "") {
     if (field.required) {
-      event.target.value = object[field.name] ?? "";
+      if (field.kind === "points") {
+        pointsDraft.value = pointsText(object[field.name]);
+      } else {
+        event.target.value = object[field.name] ?? "";
+      }
       requiredNote.value = `RenderSpec requires ${field.name} for a ${object.type} object, so the editor keeps its value.`;
       return;
     }
     delete object[field.name];
   } else if (field.kind === "number") {
     object[field.name] = Number(raw);
+  } else if (field.kind === "points") {
+    // The schema names the least number of points each shape needs (§8.2.6,
+    // §8.2.7), so text that gives fewer, or no number pair at all, leaves the
+    // stored list as it was. The field keeps the text the writer typed, so the
+    // list can be typed one character at a time until the text is valid.
+    pointsDraft.value = raw;
+    const read = readPoints(field, raw, object.type);
+    if (read.note) {
+      editNote.value = `${read.note} The object keeps its stored points.`;
+      return;
+    }
+    object[field.name] = read.points;
+    pointsDraft.value = pointsText(read.points);
   } else {
     object[field.name] = raw;
   }
