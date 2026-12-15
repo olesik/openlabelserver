@@ -181,6 +181,20 @@ marked `(required)`, offers no `Default` choice, and keeps its stored value when
 the field is cleared, with the screen saying why. So a change cannot make a
 document the server must reject.
 
+Start a blank template asks for a New template ID and a Name and stores, through
+`POST /v1/templates` (API §8.3), the blank RenderSpec document `readBlankTemplate()`
+in `src/editor/document.js` makes: `renderspec` `1.0`, the id and name the form
+names, a 100 × 60 mm page and one layer named Layer 1 with no object. RenderSpec
+§4 requires `renderspec`, `id`, `name`, `page` and `layers`, and the schema requires
+at least one layer, so the stored document is valid before the writer adds
+anything; the page and stock form and Add then work on it as on an opened template.
+The form refuses an id that is not letters, numbers, underscores and hyphens (§4)
+or an empty name, with the reason under the form and nothing sent. On `201` the
+screen holds the stored template and edits it as Open edits one. A refused store
+keeps the server's reason above the form, the typed id and name, and the template
+on screen as it was. Starting a blank template while the document on screen has
+unsaved changes asks the same unsaved-changes question another template gets.
+
 Opening another template, from the form or from the one a query link names,
 while the document on screen holds unsaved changes asks first. The screen shows
 "Open the template <id>? The unsaved changes to the template on screen will be
@@ -426,17 +440,20 @@ stored list in the document and saying why in the panel's note. The field keeps
 the text the writer typed until it is valid, so the list can be typed one
 character at a time. The document's `assets` registry and
 `fonts` list are not edited on this screen. A `transforms` list has its own editor,
-which the panel shows under those fields. Apart from Add, Delete, the two order buttons and Move to, the screen
-does not author a layout from nothing: it opens a stored template, changes the
-objects that template holds, renders it beside the form and stores a copy of it
-under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
+which the panel shows under those fields. Apart from the blank template, Add, Delete, the two order buttons and Move to, the screen
+does not author a layout from nothing: it opens a stored template or starts a
+blank one with a page and one empty layer, changes the objects the document holds,
+renders it beside the form and stores a copy of it under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
 `fetch` and pins the read, the fields offered per object type, the property
 removed when cleared, the required properties that keep their value, the
 validate and save requests, the answers a change clears, the save's own answer,
 the reasons shown on a rejection, the preview (the submitted `document`, the page
 and its file, a fresh job per press, the page dropped on a change, a failed job's
 reason and the stop on unmount), the template the form creates with its reasons,
-the unsaved-changes question before another template and before a route change,
+the blank template the form starts with its document and the template it then
+edits, the id and the name it refuses, the question before a blank template
+replaces unsaved changes, and the reason a refused store shows, the
+unsaved-changes question before another template and before a route change,
 with Keep editing and with discard, and the browser's `beforeunload` question,
 the handles a selected object draws, the turn a drag on the round handle makes and
 the scale its square handle makes, a group's child turned and scaled about its own

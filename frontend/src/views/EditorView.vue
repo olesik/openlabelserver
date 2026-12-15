@@ -4,8 +4,9 @@
     <p>
       This screen edits a template the server stores. It reads the RenderSpec
       document — its page, its stock, its layers and its objects — and changes the
-      properties RenderSpec publishes. Open a stored template, or create a new one
-      from the document on screen; the layout stays whatever the document says.
+      properties RenderSpec publishes. Open a stored template, start a blank one, or
+      create a new one from the document on screen; the layout stays whatever the
+      document says.
       Preview renders the document on screen as a render job and shows the page
       beside the form, without storing anything.
     </p>
@@ -25,6 +26,34 @@
       </button>
     </form>
 
+    <!-- A blank template starts from the document readBlankTemplate() makes: a
+         100 × 60 mm page and one empty layer, stored through POST /v1/templates
+         (API §8.3), so the screen then edits a stored template as it does any other. -->
+    <form class="editor__blank" @submit.prevent="startBlank">
+      <p class="editor__blank-title"><strong>Start a blank template</strong></p>
+      <p class="editor__blank-hint">
+        A blank template is stored with a page of 100 × 60 mm and one empty layer.
+        Change the page or add a stock, and add objects, once it opens.
+      </p>
+      <label class="editor__field">
+        New template ID
+        <input
+          v-model="blankId"
+          name="blank_id"
+          required
+          pattern="[a-zA-Z0-9_-]+"
+        />
+      </label>
+      <label class="editor__field">
+        Name
+        <input v-model="blankName" name="blank_name" required />
+      </label>
+      <button type="submit" :disabled="blanking">
+        {{ blanking ? "Starting…" : "Start a blank template" }}
+      </button>
+      <p v-if="blankNote" class="editor__blank-note" role="alert">{{ blankNote }}</p>
+    </form>
+
     <!-- Opening another template or leaving the screen would discard the edits on
          screen, so the screen asks first. The browser asks in its own way when the
          tab closes or reloads. -->
@@ -38,17 +67,15 @@
         Open the template {{ unsaved.id }}? The unsaved changes to the template on
         screen will be lost. There is no undo.
       </p>
+      <p v-else-if="unsaved.kind === 'blank'" id="editor-unsaved-question">
+        Start a blank template? The unsaved changes to the template on screen will
+        be lost. There is no undo.
+      </p>
       <p v-else id="editor-unsaved-question">
         Leave this screen? The unsaved changes on screen will be lost. There is no
         undo.
       </p>
-      <button type="button" @click="discardChanges">
-        {{
-          unsaved.kind === "open"
-            ? "Open it and discard the changes"
-            : "Leave and discard the changes"
-        }}
-      </button>
+      <button type="button" @click="discardChanges">{{ unsavedAction }}</button>
       <button type="button" @click="keepEditing">Keep editing</button>
     </div>
 
@@ -760,6 +787,7 @@ import {
   objectsOf,
   ownerOf,
   pointsText,
+  readBlankTemplate,
   readPoints,
   readSheetField,
   readTransform,
@@ -815,9 +843,16 @@ const addY = ref("0");
 const addValues = ref({});
 const addNote = ref(null);
 const editNote = ref(null);
+// The blank template form: the id and name the writer typed, the note a refused
+// value gets, and whether the store is on its way.
+const blankId = ref("");
+const blankName = ref("");
+const blankNote = ref(null);
+const blanking = ref(false);
 // The question the screen asks before unsaved changes are lost: opening another
-// template or leaving the screen. Its value names what the answer will do: open
-// the template `id`, or leave for the place `to`.
+// template, starting a blank one or leaving the screen. Its value names what the
+// answer will do: open the template `id`, start the blank `document`, or leave for
+// the place `to`.
 const unsaved = ref(null);
 // Set while the answer to the leave question is on its way, so the route guard
 // lets that one navigation pass.
@@ -1039,9 +1074,20 @@ function openTemplate() {
   return open(templateId.value.trim());
 }
 
+/** The button that answers the unsaved-changes question for what the answer does. */
+const unsavedAction = computed(() => {
+  if (unsaved.value?.kind === "open") {
+    return "Open it and discard the changes";
+  }
+  if (unsaved.value?.kind === "blank") {
+    return "Start blank and discard the changes";
+  }
+  return "Leave and discard the changes";
+});
+
 /**
- * Do what the unsaved-changes question asked: open the template it named, or leave
- * for the place it named, without asking again.
+ * Do what the unsaved-changes question asked: open the template it named, start
+ * the blank document, or leave for the place it named, without asking again.
  */
 function discardChanges() {
   const question = unsaved.value;
@@ -1053,10 +1099,76 @@ function discardChanges() {
     open(question.id, true);
     return;
   }
+  if (question.kind === "blank") {
+    writeBlank(question.document);
+    return;
+  }
   leaveAllowed = true;
   router.push(question.to).finally(() => {
     leaveAllowed = false;
   });
+}
+
+/**
+ * Start a blank template from the id and name the form holds, or say why the form
+ * cannot. A blank template replaces the document on screen, so unsaved changes
+ * get the same question another template gets.
+ */
+function startBlank() {
+  const read = readBlankTemplate({ id: blankId.value, name: blankName.value });
+  if (read.note) {
+    blankNote.value = read.note;
+    return;
+  }
+  blankNote.value = null;
+  if (dirty.value) {
+    unsaved.value = { kind: "blank", document: read.document };
+    return;
+  }
+  writeBlank(read.document);
+}
+
+/**
+ * Store a blank document as a template (API §8.3) and edit it, as Open edits a
+ * template the server already stores. A refused store keeps the form as the writer
+ * typed it and the document on screen as it was.
+ */
+async function writeBlank(document) {
+  unsaved.value = null;
+  blanking.value = true;
+  problem.value = null;
+  checked.value = null;
+  saved.value = null;
+  created.value = null;
+  requiredNote.value = null;
+  editNote.value = null;
+  layerNote.value = null;
+  sheetNote.value = null;
+  discardPreview();
+  try {
+    const template = await request("/templates", { method: "POST", body: document });
+    edited.value = template.document ?? template;
+    templateId.value = edited.value.id ?? document.id;
+    selected.value = null;
+    selectedLayer.value = null;
+    dirty.value = false;
+    newId.value = "";
+    newName.value = `${edited.value.name ?? document.name} copy`;
+    const layers = edited.value.layers ?? [];
+    addTarget.value = layers.length ? `layers[${layers.length - 1}]` : "";
+    addId.value = "";
+    if (!addTypes.value.includes(addType.value)) {
+      addType.value = addTypes.value[0];
+    }
+    resetAddFields();
+    blankId.value = "";
+    blankName.value = "";
+    created.value = template;
+  } catch (error) {
+    problem.value = error;
+  } finally {
+    blanking.value = false;
+  }
 }
 
 /** Close the unsaved-changes question and keep the document on screen as it is. */
@@ -2601,6 +2713,29 @@ onBeforeUnmount(() => {
 .editor__problem {
   border-left: 3px solid #a33;
   padding-left: 0.75rem;
+}
+
+.editor__blank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  margin: 1.5rem 0;
+}
+
+.editor__blank-title,
+.editor__blank-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.editor__blank-hint {
+  color: #45453f;
+}
+
+.editor__blank-note {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 .editor__unsaved {

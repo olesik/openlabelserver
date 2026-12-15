@@ -207,6 +207,13 @@ async function open(wrapper, id = "shipping-label") {
   await flushPromises();
 }
 
+async function startBlank(wrapper, id, name) {
+  await wrapper.find("input[name='blank_id']").setValue(id);
+  await wrapper.find("input[name='blank_name']").setValue(name);
+  await wrapper.find(".editor__blank").trigger("submit");
+  await flushPromises();
+}
+
 function button(wrapper, label) {
   return wrapper.findAll("button").find((found) => found.text() === label);
 }
@@ -462,6 +469,122 @@ describe("the label editor", () => {
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/library");
     expect(wrapper.find(".editor__unsaved").exists()).toBe(false);
+  });
+
+  it("starts a blank template from the document the form names", async () => {
+    const blank = template({
+      id: "new_card",
+      document: {
+        renderspec: "1.0",
+        id: "new_card",
+        name: "New card",
+        page: { width: 100, height: 60 },
+        layers: [{ id: "layer_1", name: "Layer 1", objects: [] }],
+      },
+    });
+    const fetch = fetches(answer({ status: 201, body: blank }));
+    const wrapper = await mounted();
+
+    await startBlank(wrapper, "new_card", "New card");
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [target, init] = fetch.mock.calls[0];
+    expect(target).toBe("/v1/templates");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual(blank.document);
+
+    expect(wrapper.find("h2").text()).toBe("New card");
+    expect(wrapper.text()).toContain("page 100 × 60 mm");
+    expect(wrapper.text()).toContain("1 layer");
+    expect(wrapper.text()).toContain("This document holds no visible object.");
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+    expect(wrapper.find("input[name='template_id']").element.value).toBe("new_card");
+    expect(wrapper.find("input[name='blank_id']").element.value).toBe("");
+    expect(wrapper.find("input[name='blank_name']").element.value).toBe("");
+  });
+
+  it("refuses a blank template with an id that is not a slug, or with no name", async () => {
+    const fetch = fetches();
+    const wrapper = await mounted();
+
+    await startBlank(wrapper, "new card", "New card");
+    expect(wrapper.find(".editor__blank-note").text()).toBe(
+      "RenderSpec requires an id of letters, numbers, underscores and hyphens (§4).",
+    );
+
+    await startBlank(wrapper, "new_card", "");
+    expect(wrapper.find(".editor__blank-note").text()).toBe(
+      "RenderSpec requires a name for the document (§4).",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(wrapper.find("h2").exists()).toBe(false);
+  });
+
+  it("asks before a blank template replaces unsaved changes", async () => {
+    const blank = template({
+      id: "new_card",
+      document: {
+        renderspec: "1.0",
+        id: "new_card",
+        name: "New card",
+        page: { width: 100, height: 60 },
+        layers: [{ id: "layer_1", name: "Layer 1", objects: [] }],
+      },
+    });
+    const fetch = fetches(answer({ body: template() }), answer({ status: 201, body: blank }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Changed");
+
+    await startBlank(wrapper, "new_card", "New card");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.find(".editor__unsaved").text()).toContain(
+      "Start a blank template? The unsaved changes to the template on screen will be lost. There is no undo.",
+    );
+
+    // Keep editing closes the question and keeps the edit on screen.
+    await button(wrapper, "Keep editing").trigger("click");
+    expect(wrapper.find(".editor__unsaved").exists()).toBe(false);
+    expect(wrapper.find("h2").text()).toBe("Shipping label");
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    // Answering the question stores the blank template and drops the edit.
+    await startBlank(wrapper, "new_card", "New card");
+    await button(wrapper, "Start blank and discard the changes").trigger("click");
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toBe("/v1/templates");
+    expect(wrapper.find("h2").text()).toBe("New card");
+  });
+
+  it("shows the reason a blank template was refused and keeps the screen", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({
+        status: 409,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/conflict",
+          title: "Conflict",
+          status: 409,
+          detail: "A template with the id new_card already exists.",
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await startBlank(wrapper, "new_card", "New card");
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.find(".editor__problem").text()).toContain(
+      "A template with the id new_card already exists.",
+    );
+    expect(wrapper.find("h2").text()).toBe("Shipping label");
+    expect(wrapper.find("input[name='blank_id']").element.value).toBe("new_card");
+    expect(wrapper.find("input[name='blank_name']").element.value).toBe("New card");
   });
 
   it("opens a stored template and lists the layers and objects it holds", async () => {
