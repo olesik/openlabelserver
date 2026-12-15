@@ -133,17 +133,28 @@ stock the catalog already holds is a `409`, and the server's reason stays on scr
 After a store the screen reads the page again, so the table shows what the server
 holds rather than an assumption that the store worked. The optional sections —
 `page.format`, `label.shape` and `corner_radius`, `printable_area`,
-`metadata.description`, and the right and bottom margins — are not asked for, and
-changing a stock has no screen. The `sort` parameter the operation publishes is not
-offered either.
+`metadata.description`, and the right and bottom margins — are not asked for. The
+`sort` parameter the operation publishes is not offered either.
 
-Each row has a Delete button, which sends `DELETE /v1/stocks/{stock_id}` (API §8.4)
+Each row ends in an Actions cell that holds the link to the editor and the buttons
+that change and delete that stock. Delete sends `DELETE /v1/stocks/{stock_id}` (API §8.4)
 and then reads the page again, so the table shows what the server holds rather than
 an assumption that the delete worked. The operation answers `204`, or the §5.2 `404`
 for a stock the catalog no longer holds — one another writer removed since the page
 was read — so a refusal keeps the server's own reason on screen and the row stays. A
 delete that empties the last page steps back one page, because that page no longer
 exists and its pager would be gone.
+
+Change fills a form with that stock's name and description. Save sends
+`PATCH /v1/stocks/{stock_id}` (API §8.4), whose `StockPatch` publishes metadata only —
+here `name` and `description`, and only the fields the writer changed, because the
+operation leaves a field its body omits alone. `readStockChange()` in
+`src/editor/document.js` refuses an empty name (§5.1) before anything is sent, and a
+form with neither value changed sends nothing and says so. After a change the screen
+reads the page again, because a new name moves the row in a catalog the server sorts by
+name. The operation answers the changed resource, the §5.2 `404`, or the §5.3 errors of
+a document it rejects, so a refusal keeps the server's reason on screen and the form
+keeps the values still to send.
 
 ## Editor
 
