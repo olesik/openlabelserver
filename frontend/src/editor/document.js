@@ -17,10 +17,12 @@ const COMMON_FIELDS = [
   { name: "visible", label: "Visible", kind: "boolean" },
 ];
 
-// RenderSpec §8.2: the type-specific properties this screen edits. A property
-// that holds a list (`points`, `assets`, `fonts`) is not edited here, and a `group`
-// is edited through its children. The `transforms` list §9.1 publishes has its own
-// editor, which the panel shows under these fields.
+// RenderSpec §8.2: the type-specific properties this screen edits. The `points`
+// list of a `polyline` or a `polygon` is read from `x,y` pairs separated by spaces,
+// in the Add form and in the panel alike. A `group` is edited through its children.
+// The `transforms` list §9.1 publishes has its own editor, which the panel shows
+// under these fields. The document's `assets` registry and `fonts` list are not
+// edited on this screen.
 //
 // A field of kind `asset` holds the id of an asset the document registers (§8.3),
 // which the Add form offers as a choice of the ids its registry names.
@@ -173,12 +175,11 @@ function everyFieldFor(type) {
  * A `transforms` list is not one of them: §9.1 holds it as an array of operations,
  * which the panel edits as a list of its own beside these fields.
  *
- * A property that holds a list (`points`) has no field here: the panel writes one
- * value into one property, so that list is filled by the Add form, where a new
- * object is made (§8.2.5, §8.2.6).
+ * A `points` list (§8.2.5, §8.2.6) has its field here: the panel shows it as the
+ * `x,y` pairs it stores and writes the list back.
  */
 export function fieldsFor(type) {
-  return everyFieldFor(type).filter((field) => field.kind !== "points");
+  return everyFieldFor(type);
 }
 
 /**
@@ -215,6 +216,40 @@ export function pointsOf(text) {
     points.push(point);
   }
   return points;
+}
+
+/**
+ * A `points` list as the panel shows it: each pair written `x,y`, separated by
+ * spaces, the same text the Add form reads. A value that is not a list of pairs
+ * answers an empty string.
+ */
+export function pointsText(points) {
+  if (!Array.isArray(points)) {
+    return "";
+  }
+  return points
+    .map((point) => (Array.isArray(point) ? point.map((value) => String(value)).join(",") : ""))
+    .join(" ");
+}
+
+/**
+ * Read the text a `points` field holds, with the least number of points the type
+ * names: two for a `polyline` (§8.2.5) and three for a `polygon` (§8.2.6).
+ *
+ * Answers the list to write into the document, or the note that says why the text
+ * is refused, so a change cannot make a document the server must reject.
+ */
+export function readPoints(field, text, type) {
+  const points = pointsOf(text);
+  if (!points) {
+    return {
+      note: "Points must be x,y number pairs separated by spaces, such as 0,0 10,0 10,5.",
+    };
+  }
+  if (field.minItems && points.length < field.minItems) {
+    return { note: `RenderSpec requires ${field.minItems} points for a ${type} object.` };
+  }
+  return { points };
 }
 
 /**

@@ -1039,9 +1039,8 @@ describe("the label editor", () => {
     expect(figure(wrapper, "layers[1].objects[3]").find("polygon").attributes("points")).toBe(
       "0,0 5,0 0,5",
     );
-    // The panel writes one value into one property, so it offers no field for a
-    // list the Add form filled.
-    expect(wrapper.find("#object-points").exists()).toBe(false);
+    // The panel shows the list the Add form filled as the x,y pairs it stores.
+    expect(wrapper.find("#object-points").element.value).toBe("0,0 5,0 0,5");
 
     await press(wrapper, "Validate");
     const sent = JSON.parse(fetch.mock.calls[1][1].body);
@@ -1076,7 +1075,7 @@ describe("the label editor", () => {
     await open(wrapper);
     await addObject(wrapper, "polyline", "zig", { points: "0,0 10" });
     expect(wrapper.find(".editor__add-note").text()).toContain(
-      "Add needs points as x,y pairs separated by spaces",
+      "Points must be x,y number pairs separated by spaces",
     );
 
     // §8.2.6 names three points for a polygon, so two are not enough.
@@ -1088,6 +1087,42 @@ describe("the label editor", () => {
     expect(wrapper.findAll(".editor__object")).toHaveLength(4);
     expect(wrapper.text()).not.toContain("Unsaved changes.");
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("edits the points of a polygon, and refuses text the schema would reject", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addObject(wrapper, "polygon", "sign", { points: "0,0 5,0 0,5" });
+    expect(wrapper.find("#object-points").element.value).toBe("0,0 5,0 0,5");
+
+    // §8.2.6 names three points for a polygon, so two are refused and the stored
+    // list stays.
+    await wrapper.find("#object-points").setValue("0,0 5,5");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec requires 3 points for a polygon object.",
+    );
+    expect(wrapper.find("#object-points").element.value).toBe("0,0 5,0 0,5");
+
+    // Text that is not a number pair is refused the same way.
+    await wrapper.find("#object-points").setValue("0,0 ten");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Points must be x,y number pairs separated by spaces",
+    );
+
+    await wrapper.find("#object-points").setValue("0,0 10,0 10,10 0,10");
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[2].points).toEqual([
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ]);
   });
 
   it("asks for the properties a type requires and refuses an empty one", async () => {

@@ -404,9 +404,13 @@ field and a document that registers none offers no `image` at all. A `polyline`
 and a `polygon` are offered: their
 `points` list is written into the form as `x,y` pairs separated by spaces, such
 as `0,0 10,0 10,5`, and the form refuses text that is not a number pair or a
-`polygon` with fewer than the three points RenderSpec §8.2.6 names. The panel does not edit a property that holds a list (`points`, `assets`, `fonts`): it
-writes one value into one property, so a list is filled by the Add form. A
-`transforms` list has its own editor, which the panel shows under those fields. Apart from Add, Delete, the two order buttons and Move to, the screen
+`polygon` with fewer than the three points RenderSpec §8.2.6 names. The panel
+edits the `points` list of a `polyline` or a `polygon` the same way: it shows the
+stored pairs as that text, writes the list back when the text is valid, and refuses
+text that is not a number pair or gives fewer points than §8.2.5 and §8.2.6 name,
+keeping the stored list and saying why. The document's `assets` registry and
+`fonts` list are not edited on this screen. A `transforms` list has its own editor,
+which the panel shows under those fields. Apart from Add, Delete, the two order buttons and Move to, the screen
 does not author a layout from nothing: it opens a stored template, changes the
 objects that template holds, renders it beside the form and stores a copy of it
 under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
@@ -421,7 +425,8 @@ the scale its square handle makes, a group's child turned and scaled about its o
 anchor when the group sits away from the page origin, the object Add joins (its required properties,
 the layer or group it names, the types the
 document does not offer, the values it refuses, the `points` list it reads for a
-`polyline` and a `polygon`, and the asset ids an `image` offers), a `group` and the
+`polyline` and a `polygon`, the `points` list the panel shows, edits and refuses,
+and the asset ids an `image` offers), a `group` and the
 children a later Add puts inside it, at any depth, and an id a group's child already
 holds, and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons

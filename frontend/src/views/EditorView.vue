@@ -544,7 +544,8 @@
                   :id="fieldId(field)"
                   :name="field.name"
                   type="text"
-                  :value="selected.object[field.name] ?? ''"
+                  :placeholder="field.kind === 'points' ? '0,0 10,0 10,5' : undefined"
+                  :value="fieldText(field, selected.object)"
                   @input="change(field, $event)"
                 />
               </label>
@@ -733,7 +734,8 @@ import {
   moveTargetsOf,
   objectsOf,
   ownerOf,
-  pointsOf,
+  pointsText,
+  readPoints,
   readSheetField,
   readTransform,
   removeLayer,
@@ -884,6 +886,17 @@ const addTypes = computed(() => addTypesFor(edited.value));
 
 function fieldId(field) {
   return `object-${field.name}`;
+}
+
+/**
+ * What a field's input shows: a `points` list as the `x,y` pairs the document
+ * stores, and any other property as its stored value.
+ */
+function fieldText(field, object) {
+  if (field.kind === "points") {
+    return pointsText(object[field.name]);
+  }
+  return object[field.name] ?? "";
 }
 
 /** The §9.1 operations an object's `transforms` list may hold. */
@@ -1962,16 +1975,12 @@ function addObject() {
     // A list-valued property is read from the `x,y` pairs the form names, and a
     // shape whose schema names a least number of points is refused below it.
     if (field.kind === "points") {
-      const points = pointsOf(raw);
-      if (!points) {
-        addNote.value = `Add needs ${field.name} as x,y pairs separated by spaces, such as 0,0 10,0 10,5.`;
+      const read = readPoints(field, raw, addType.value);
+      if (read.note) {
+        addNote.value = read.note;
         return;
       }
-      if (field.minItems && points.length < field.minItems) {
-        addNote.value = `RenderSpec requires ${field.minItems} points for a ${addType.value} object.`;
-        return;
-      }
-      values[field.name] = points;
+      values[field.name] = read.points;
       continue;
     }
     if (field.kind === "number") {
@@ -2212,6 +2221,17 @@ function change(field, event) {
     delete object[field.name];
   } else if (field.kind === "number") {
     object[field.name] = Number(raw);
+  } else if (field.kind === "points") {
+    // §8.2.5 and §8.2.6 name the least number of points each shape needs, so text
+    // that gives fewer, or no number pair at all, is refused and the stored list
+    // stays where it was.
+    const read = readPoints(field, raw, object.type);
+    if (read.note) {
+      event.target.value = fieldText(field, object);
+      editNote.value = read.note;
+      return;
+    }
+    object[field.name] = read.points;
   } else {
     object[field.name] = raw;
   }
