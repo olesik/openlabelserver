@@ -236,6 +236,18 @@ describe("the stocks screen", () => {
     // Delete asks again, and still sends nothing on its own.
     await deleteButton(wrapper).trigger("click");
     expect(wrapper.find(".stocks__confirm").exists()).toBe(true);
+    // The question takes the cell's place, so the row offers no second task.
+    expect(rowButton(wrapper, "Change")).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    // A pending question closes the change form, so the screen never holds two
+    // unconfirmed tasks at once.
+    await rowButton(wrapper, "Cancel").trigger("click");
+    await changeButton(wrapper).trigger("click");
+    expect(wrapper.find("form.stocks__change").exists()).toBe(true);
+    await deleteButton(wrapper).trigger("click");
+    expect(wrapper.find("form.stocks__change").exists()).toBe(false);
+    expect(wrapper.find(".stocks__confirm").exists()).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

@@ -64,8 +64,8 @@
               <td>{{ gridOf(stock) }}</td>
               <td>{{ marginsOf(stock) }}</td>
               <td class="stocks__actions">
-                <RouterLink :to="editorPath(stock)">Open</RouterLink>
-                <button type="button" @click="edit(stock)">Change</button>
+                <!-- One task at a time: the question takes the cell's place until the
+                     writer confirms the delete or cancels it. -->
                 <template v-if="confirming === stock.id">
                   <span class="stocks__confirm" role="status">
                     Delete the stock {{ nameOf(stock) }}? There is no undo.
@@ -85,7 +85,11 @@
                     Cancel
                   </button>
                 </template>
-                <button v-else type="button" @click="askDelete(stock)">Delete</button>
+                <template v-else>
+                  <RouterLink :to="editorPath(stock)">Open</RouterLink>
+                  <button type="button" @click="edit(stock)">Change</button>
+                  <button type="button" @click="askDelete(stock)">Delete</button>
+                </template>
               </td>
             </tr>
           </tbody>
@@ -316,6 +320,7 @@ function find() {
  */
 function askDelete(stock) {
   confirming.value = stock.id;
+  editing.value = null;
   done.value = null;
   problem.value = null;
 }
@@ -468,6 +473,7 @@ onMounted(load);
 }
 
 .stocks__confirm {
+  flex-basis: 100%;
   color: #7a2f2f;
 }
 
@@ -486,6 +492,7 @@ onMounted(load);
 
 .stocks__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
   align-items: center;
 }
