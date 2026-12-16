@@ -619,6 +619,76 @@ export function removeObject(document, path) {
   return true;
 }
 
+// The distance a copy of an object sits right and down from the object, in mm, so
+// the two can be told apart on the canvas.
+const DUPLICATE_OFFSET = 2;
+
+/**
+ * The id a copy of `id` takes, unique among `taken`: `<id>_copy`, then
+ * `<id>_copy_2`, `<id>_copy_3` and so on. A copy of a copy takes the next unused
+ * number of the base id, so `title_copy` copies to `title_copy_2`. The new id is
+ * added to `taken`, so a copied group gives each child its own unused id.
+ */
+function copyIdOf(id, taken) {
+  const base = id.replace(/_copy(?:_\d+)?$/, "");
+  let count = 1;
+  let candidate = `${base}_copy`;
+  while (taken.has(candidate)) {
+    count += 1;
+    candidate = `${base}_copy_${count}`;
+  }
+  taken.add(candidate);
+  return candidate;
+}
+
+/**
+ * Copy the object at `path` and put the copy right after it in the same layer or
+ * group (§8.1, §8.2.12).
+ *
+ * RenderSpec §11 rule 6 keeps an object's id unique in its layer, a group's children
+ * counted, so the copy takes the next unused `<id>_copy` id and every child of a
+ * copied group takes its own unused id too. The copy sits `DUPLICATE_OFFSET` mm right
+ * and down from the object, rounded to two places, so it draws over the object but
+ * can be seen and selected apart from it. An `x` or `y` the object leaves out counts
+ * as 0, so the offset still applies. Answers the copy and its path in the document,
+ * or null when the document holds no object at `path`.
+ */
+export function duplicateObject(document, path) {
+  const slot = ownerOf(document, path);
+  const entry = objectsOf(document).find((candidate) => candidate.path === path);
+  if (!slot || !entry) {
+    return null;
+  }
+  const taken = new Set(
+    objectsOf(document)
+      .filter((other) => other.layerId === entry.layerId)
+      .map((other) => other.object.id)
+      .filter((id) => typeof id === "string"),
+  );
+  // The copy is a JSON clone, so every nested group and child goes with it.
+  const copy = JSON.parse(JSON.stringify(entry.object));
+  const rename = (object) => {
+    object.id = copyIdOf(typeof object.id === "string" ? object.id : "object", taken);
+    if (Array.isArray(object.objects)) {
+      object.objects.forEach((child) => rename(child));
+    }
+  };
+  rename(copy);
+  const x =
+    typeof entry.object.x === "number" && Number.isFinite(entry.object.x)
+      ? entry.object.x
+      : 0;
+  const y =
+    typeof entry.object.y === "number" && Number.isFinite(entry.object.y)
+      ? entry.object.y
+      : 0;
+  copy.x = Math.round((x + DUPLICATE_OFFSET) * 100) / 100;
+  copy.y = Math.round((y + DUPLICATE_OFFSET) * 100) / 100;
+  slot.objects.splice(slot.index + 1, 0, copy);
+  const container = path.replace(/\.objects\[\d+\]$/, "");
+  return { copy, path: `${container}.objects[${slot.index + 1}]` };
+}
+
 /** Whether `object` is `container` itself or holds it, through one of its groups. */
 function containsObject(container, object) {
   if (container === object) {
