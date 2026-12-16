@@ -9,6 +9,11 @@ const backend = process.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 export default defineConfig({
   plugins: [vue()],
+  // The Assets screen lives at `/assets`, so the built files go under `/static`;
+  // otherwise the bundle's own `assets/` directory answers that path with a 404.
+  build: {
+    assetsDir: "static",
+  },
   server: {
     proxy: {
       "/v1": { target: backend, changeOrigin: true },

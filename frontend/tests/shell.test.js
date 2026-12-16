@@ -17,6 +17,7 @@ describe("the application shell", () => {
       "Editor",
       "Preview",
       "Library",
+      "Assets",
       "Stocks",
       "Printers",
       "Jobs",
