@@ -88,8 +88,10 @@ function problem(body, response) {
  * Send one request to the API and answer the decoded body, or throw `ApiProblem`.
  *
  * `body` is a JSON value, so the caller never encodes it; a `204` answers `null`,
- * because there is nothing to decode. `query` drops `undefined` and `null` values,
- * so an omitted filter is not written as the string `undefined`. Use `url()` for a
+ * because there is nothing to decode. A `FormData` body is sent as it is, so an
+ * upload (API §8.6) is multipart and the browser sets the boundary in its
+ * `content-type` header. `query` drops `undefined` and `null` values, so an
+ * omitted filter is not written as the string `undefined`. Use `url()` for a
  * target the browser loads itself, such as a download link, which is not decoded.
  */
 export async function request(path, options = {}) {
@@ -99,8 +101,12 @@ export async function request(path, options = {}) {
     headers: { accept: `application/json, ${PROBLEM_MEDIA_TYPE}`, ...headers },
   };
   if (body !== undefined) {
-    init.headers["content-type"] = init.headers["content-type"] ?? "application/json";
-    init.body = JSON.stringify(body);
+    if (typeof FormData !== "undefined" && body instanceof FormData) {
+      init.body = body;
+    } else {
+      init.headers["content-type"] = init.headers["content-type"] ?? "application/json";
+      init.body = JSON.stringify(body);
+    }
   }
   const response = await fetch(url(path, query), init);
   const content = await decoded(response);

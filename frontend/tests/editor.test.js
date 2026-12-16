@@ -60,6 +60,21 @@ function withAssets(...assets) {
   return { ...renderSpec(), assets };
 }
 
+/** The fixture document with an image that names one asset of its registry. */
+function withImage(assetId, id = "logo-img") {
+  const document = withAssets(LOGO);
+  document.layers[1].objects.push({
+    id,
+    type: "image",
+    x: 10,
+    y: 10,
+    asset_id: assetId,
+    width: 20,
+    height: 10,
+  });
+  return document;
+}
+
 /** The fixture document in stock-grid mode, with the stock it names (§5.2). */
 function withStock(stock) {
   return { ...renderSpec(), stock };
@@ -284,6 +299,34 @@ function objectButton(wrapper, id) {
 
 async function selectObject(wrapper, id) {
   await objectButton(wrapper, id).trigger("click");
+  await flushPromises();
+}
+
+/** The row of one asset in the Assets section, found by its registry id. */
+function assetRow(wrapper, id) {
+  return wrapper
+    .findAll(".editor__asset")
+    .find((row) => row.find("strong").text() === id);
+}
+
+/** Add one asset entry to the document's registry through the form (§7.2). */
+async function addAssetEntry(wrapper, id, type, source) {
+  await wrapper.find("input[name='asset_registry_id']").setValue(id);
+  await wrapper.find("select[name='asset_registry_type']").setValue(type);
+  await wrapper.find("input[name='asset_source']").setValue(source);
+  await wrapper.find(".editor__asset-add").trigger("submit");
+  await flushPromises();
+}
+
+/** Fill the upload form with a registry id and a file, then submit it. */
+async function uploadAsset(wrapper, id, file) {
+  await wrapper.find("input[name='asset_upload_id']").setValue(id);
+  if (file) {
+    const input = wrapper.find("input[name='asset_file']");
+    Object.defineProperty(input.element, "files", { value: [file], configurable: true });
+    await input.trigger("change");
+  }
+  await wrapper.find(".editor__asset-upload").trigger("submit");
   await flushPromises();
 }
 
@@ -1278,6 +1321,224 @@ describe("the label editor", () => {
     });
     // The registry the document carries stays as it was.
     expect(sent.assets).toEqual([LOGO, MARK]);
+  });
+
+  it("adds an asset to the registry and then offers an image", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(addTypes(wrapper)).not.toContain("image");
+    expect(wrapper.text()).toContain("This document registers no asset");
+
+    await addAssetEntry(wrapper, "logo", "svg", "assets/logo.svg");
+
+    const row = assetRow(wrapper, "logo");
+    expect(row.text()).toContain("svg");
+    expect(row.text()).toContain("assets/logo.svg");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+    // An image can now name the asset the registry holds.
+    expect(addTypes(wrapper)).toContain("image");
+    await wrapper.find("select[name='add_type']").setValue("image");
+    expect(wrapper.find("#add-asset_id").element.value).toBe("logo");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.assets).toEqual([LOGO]);
+  });
+
+  it("removes an asset from the registry, and drops the empty list", async () => {
+    const fetch = fetches(
+      answer({ body: template({ document: withAssets(LOGO, MARK) }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await assetRow(wrapper, "mark").find("button").trigger("click");
+    await flushPromises();
+
+    expect(assetRow(wrapper, "mark")).toBeUndefined();
+    expect(assetRow(wrapper, "logo")).toBeDefined();
+    expect(wrapper.find(".editor__asset-note").text()).toContain(
+      "Removed the asset mark",
+    );
+
+    await assetRow(wrapper, "logo").find("button").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.findAll(".editor__asset")).toHaveLength(0);
+    expect(addTypes(wrapper)).not.toContain("image");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect("assets" in sent).toBe(false);
+  });
+
+  it("refuses an asset with no id, no source, or an id the registry holds", async () => {
+    const fetch = fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addAssetEntry(wrapper, "", "svg", "assets/logo.svg");
+    expect(wrapper.find(".editor__asset-note").text()).toContain(
+      "RenderSpec requires an id for every asset",
+    );
+
+    await addAssetEntry(wrapper, "logo", "svg", "");
+    expect(wrapper.find(".editor__asset-note").text()).toContain(
+      "RenderSpec requires a source for every asset",
+    );
+
+    await addAssetEntry(wrapper, "logo", "svg", "assets/logo.svg");
+    await addAssetEntry(wrapper, "logo", "png", "assets/other.png");
+    expect(wrapper.find(".editor__asset-note").text()).toContain(
+      "The document already holds an asset with the id logo.",
+    );
+    expect(wrapper.findAll(".editor__asset")).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an asset an image object names", async () => {
+    const fetch = fetches(answer({ body: template({ document: withImage("logo") }) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await assetRow(wrapper, "logo").find("button").trigger("click");
+    await flushPromises();
+
+    // §11 rule 2 keeps every image's asset in the registry.
+    expect(assetRow(wrapper, "logo")).toBeDefined();
+    expect(wrapper.find(".editor__asset-note").text()).toContain("logo-img");
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("uploads a file through the asset API and registers the stored asset", async () => {
+    const stored = {
+      id: "ast_mark0001",
+      object: "asset",
+      name: "mark.png",
+      content_type: "image/png",
+      size_bytes: 4,
+      sha256: "a".repeat(64),
+      url: "http://testserver/v1/assets/ast_mark0001/content",
+      created_at: "2026-06-26T10:00:00Z",
+    };
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ status: 201, body: stored }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+    const file = new File(["png"], "mark.png", { type: "image/png" });
+
+    await open(wrapper);
+    await uploadAsset(wrapper, "mark", file);
+
+    const [target, init] = fetch.mock.calls[1];
+    expect(target).toBe("/v1/assets");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeInstanceOf(FormData);
+    expect(init.body.get("file")).toBe(file);
+    expect(init.headers["content-type"]).toBeUndefined();
+
+    const row = assetRow(wrapper, "mark");
+    expect(row.text()).toContain("png");
+    expect(row.text()).toContain(stored.url);
+    expect(wrapper.find(".editor__asset-note").text()).toContain(
+      "Uploaded mark.png as ast_mark0001",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+    expect(wrapper.find("input[name='asset_upload_id']").element.value).toBe("");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[2][1].body);
+    expect(sent.assets).toEqual([{ id: "mark", type: "png", source: stored.url }]);
+  });
+
+  it("refuses an upload with no file or with an id the registry holds", async () => {
+    const fetch = fetches(answer({ body: template({ document: withAssets(LOGO) }) }));
+    const wrapper = await mounted();
+    const file = new File(["png"], "mark.png", { type: "image/png" });
+
+    await open(wrapper);
+    await uploadAsset(wrapper, "mark", null);
+    expect(wrapper.find(".editor__asset-note").text()).toContain(
+      "Choose a file to upload.",
+    );
+
+    await uploadAsset(wrapper, "logo", file);
+    expect(wrapper.find(".editor__asset-note").text()).toContain(
+      "The document already holds an asset with the id logo.",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.findAll(".editor__asset")).toHaveLength(1);
+  });
+
+  it("keeps the registry unchanged when the upload is not an image type", async () => {
+    const stored = {
+      id: "ast_font0001",
+      object: "asset",
+      name: "Inter.ttf",
+      content_type: "font/ttf",
+      size_bytes: 4,
+      sha256: "b".repeat(64),
+      url: "http://testserver/v1/assets/ast_font0001/content",
+    };
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ status: 201, body: stored }),
+    );
+    const wrapper = await mounted();
+    const file = new File(["ttf"], "Inter.ttf", { type: "font/ttf" });
+
+    await open(wrapper);
+    await uploadAsset(wrapper, "inter", file);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.findAll(".editor__asset")).toHaveLength(0);
+    expect(wrapper.find(".editor__asset-note").text()).toContain("font/ttf");
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+  });
+
+  it("shows the reason the server refused an upload", async () => {
+    const detail = 'The content type "image/webp" is not one API §8.6 allows.';
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({
+        status: 422,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/validation-error",
+          title: "Validation Error",
+          status: 422,
+          detail,
+          errors: [
+            {
+              field: "content_type",
+              message: "must be one of: image/png, image/jpeg, image/svg+xml",
+            },
+          ],
+        },
+      }),
+    );
+    const wrapper = await mounted();
+    const file = new File(["webp"], "mark.webp", { type: "image/webp" });
+
+    await open(wrapper);
+    await uploadAsset(wrapper, "mark", file);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain(detail);
+    expect(wrapper.text()).toContain("content_type");
+    expect(wrapper.text()).toContain("must be one of");
+    expect(wrapper.findAll(".editor__asset")).toHaveLength(0);
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+    expect(wrapper.find(".editor__asset-upload button").text()).toBe("Upload and add");
   });
 
   it("adds a polyline and a polygon from the points the form names", async () => {

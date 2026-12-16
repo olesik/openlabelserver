@@ -65,6 +65,17 @@ describe("the API client", () => {
     expect(init.headers["idempotency-key"]).toBe("one");
   });
 
+  it("sends a FormData body as multipart without a JSON content type", async () => {
+    const fetch = fakeFetch(answer({ status: 201, body: { id: "ast_1" } }));
+    const form = new FormData();
+    form.append("file", new Blob(["png"], { type: "image/png" }), "logo.png");
+    await request("/assets", { method: "POST", body: form });
+    const init = fetch.mock.calls[0][1];
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(form);
+    expect(init.headers["content-type"]).toBeUndefined();
+  });
+
   it("writes the query it is given and drops the values it is not", async () => {
     const fetch = fakeFetch(answer({ body: { object: "list", data: [] } }));
     await request("templates", { query: { page: 2, page_size: 20, filter: undefined } });
