@@ -256,6 +256,29 @@ saving the document and creating a copy clear the history, because the screen th
 holds a stored document. The history stays in the screen and is gone when the
 screen is left; the API has no history operation.
 
+While the document on screen holds unsaved changes, the screen keeps one draft
+of it per template in browser storage (`localStorage`), under the key
+`openlabelserver.editor.draft.<template_id>`; `src/editor/draft.js` reads,
+writes and removes the entry. Each change to the unsaved document writes the
+draft with the time it was saved, so a reload, a crash or a closed tab does not
+lose the edits, even though the undo history stays in memory. When a template
+opens and the browser holds a draft of it that differs from the stored document,
+the screen shows the stored template and asks "A draft of the template <id> with
+unsaved changes is saved in this browser from <time>. Restore it or discard it."
+with Restore the draft and Discard the draft. Restore puts the draft on screen
+and marks it unsaved against the stored template, with a fresh undo history
+that starts at the draft; the draft stays in the browser until it is saved,
+discarded or changed. Discard removes the draft and keeps the stored template.
+Editing the stored template while the question shows replaces the draft with
+the new edits and closes the question. The draft goes when Save stores the
+document, when a copy is created, when undo returns the document to the stored
+one, and when the writer confirms discarding the edits to open another
+template, start blank or leave the screen. A tab close or reload cannot run the
+screen's own cleanup, so the draft stays for the next open. When the browser
+refuses storage or the draft does not fit, the screen says so above the form
+and editing continues. A draft that matches the stored document is removed on
+open and is not offered.
+
 Validate sends the document to `POST /v1/templates/{template_id}/validate`, the
 stateless operation API §8.3 publishes, and shows the §5.3 `errors` a rejection
 names. Save replaces the stored document with `PUT /v1/templates/{template_id}`
@@ -615,9 +638,12 @@ step, and the history cleared when another template opens or the document is
 saved, the template the form creates with its reasons,
 the blank template the form starts with its document and the template it then
 edits, the id and the name it refuses, the question before a blank template
-replaces unsaved changes, and the reason a refused store shows, the
-unsaved-changes question before another template and before a route change,
+replaces unsaved changes, and the reason a refused store shows, the unsaved-changes question before another template and before a route change,
 with Keep editing and with discard, and the browser's `beforeunload` question,
+the draft autosave: a draft stored for unsaved edits and offered on the next
+open with Restore the draft, Discard the draft removing it, undo back to the
+stored document and Save clearing it, a separate draft per template, and the
+draft removed when another template opens with the changes discarded,
 the handles a selected object draws, the turn a drag on the round handle makes and
 the scale its square handle makes, a group's child turned and scaled about its own
 anchor when the group sits away from the page origin, the object Add joins (its required properties,
@@ -697,8 +723,8 @@ shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
 0.5, the layer moved back drew first, and Add a layer made a third layer above
 the other two. No browser has shown the preview, the live preview, the undo
 history, the duplicate button, the Delete button, the order buttons, the Assets
-section, the Data rows section, the Document and output form or the sheet view
-against a live backend.
+section, the Data rows section, the Document and output form, the sheet view or
+the draft autosave prompt against a live backend.
 
 ## Preview
 
