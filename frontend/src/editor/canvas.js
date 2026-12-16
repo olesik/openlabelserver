@@ -524,3 +524,73 @@ export function canvasShapesOf(document) {
   });
   return shapes;
 }
+
+/** Two decimal places, as the duplicate and drag offsets round, for a frame's place text. */
+function roundPlace(value) {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * RenderSpec §5.2: the label frames a stock lays out on the page, in row-major
+ * order, which is the order §10.2 assigns data records to them.
+ *
+ * Each frame's top-left corner is
+ * `(margin_left + column * horizontal_pitch, margin_top + row * vertical_pitch)`,
+ * as §5.2's Stock-Grid Layout Calculation states, and its size is the stock's
+ * `width` × `height`. `outside` marks a frame that extends past the page's right
+ * or bottom edge, so the writer can see the overflow before printing; floating
+ * point noise below a billionth of a millimetre counts as on the edge. The list
+ * is empty when the document holds no stock, or a stock whose size or grid is
+ * not one the schema accepts.
+ */
+export function sheetFramesOf(document) {
+  const stock = document?.stock;
+  const page = document?.page;
+  if (!stock || !page) {
+    return [];
+  }
+  const width = number(stock.width);
+  const height = number(stock.height);
+  const rows = number(stock.rows);
+  const columns = number(stock.columns);
+  if (
+    !(width > 0) ||
+    !(height > 0) ||
+    !Number.isInteger(rows) ||
+    rows < 1 ||
+    !Number.isInteger(columns) ||
+    columns < 1
+  ) {
+    return [];
+  }
+  const marginLeft = number(stock.margin_left);
+  const marginTop = number(stock.margin_top);
+  const horizontalPitch = number(stock.horizontal_pitch);
+  const verticalPitch = number(stock.vertical_pitch);
+  const pageWidth = number(page.width);
+  const pageHeight = number(page.height);
+  const edge = 1e-9;
+  const frames = [];
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const x = marginLeft + column * horizontalPitch;
+      const y = marginTop + row * verticalPitch;
+      frames.push({
+        index: frames.length + 1,
+        row,
+        column,
+        x,
+        y,
+        width,
+        height,
+        at: `${roundPlace(x)}, ${roundPlace(y)} mm`,
+        outside:
+          x < -edge ||
+          y < -edge ||
+          x + width > pageWidth + edge ||
+          y + height > pageHeight + edge,
+      });
+    }
+  }
+  return frames;
+}

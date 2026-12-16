@@ -485,7 +485,23 @@ a `rotate` about a point and a `matrix` draw as the renderer composes them, so a
 group's children draw inside the group. The panel edits that list under the
 properties, so an entry the reader adds is drawn at once (see below). The plane is the page, or one
 label of the stock, and the canvas says so
-when the stock repeats the label across the sheet. The canvas is a guide, not
+when the stock repeats the label across the sheet.
+
+With a stock, the Show the whole sheet checkbox beside the canvas draws the sheet
+view instead of one label. `sheetFramesOf()` in `src/editor/canvas.js` places a
+frame for every row and column of the stock at
+`(margin_left + column * horizontal_pitch, margin_top + row * vertical_pitch)` mm,
+with the stock's `width` × `height`, as the Stock-Grid Layout Calculation of
+RenderSpec §5.2 states, in row-major order. The view draws the page, each
+frame's box and the same objects in every frame, clipped to the label frame as
+the renderer clips them, so a writer can check the label count, the margins, the
+pitch and whether the object content stays inside each label before printing. A
+frame that extends past the right or bottom edge of the page is drawn in red,
+and the note under the view says how many labels extend past the page, so a
+pitch, margin, row or column count that does not fit the page shows before
+printing. The sheet view is read-only: dragging, resizing and the handles stay
+with the one-label view, and the checkbox goes back to off when another
+template opens. The canvas is a guide, not
 the page Preview renders: it has no fonts, no barcode bars and no asset pixels,
 and an object
 whose document sets no colour gets a dashed outline so it can be seen and
@@ -637,7 +653,10 @@ reject them, a layer moved one place back, and a layer deleted with its objects
 and the last one kept, the canvas draws: the page or one label, every
 object type in its own millimetres, the transforms and the `transforms` list the
 document sets, opacity and visibility, the object a click selects, and one label
-of a stock, the `transforms` list the panel adds: a translate and a scale in the
+of a stock, the sheet view: every label frame on the page at its margins and
+pitch with the objects repeated and clipped, the frames outside the page marked
+with the count, the view following a stock change, and the checkbox offered only
+with a stock, the `transforms` list the panel adds: a translate and a scale in the
 order §9.1 reads them, a rotate about a named centre and a matrix, the entry the
 form refuses, and the removal that leaves no list, the
 drag: the distance a pointer travels, a group's own axes, a press that does not
@@ -678,8 +697,8 @@ shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
 0.5, the layer moved back drew first, and Add a layer made a third layer above
 the other two. No browser has shown the preview, the live preview, the undo
 history, the duplicate button, the Delete button, the order buttons, the Assets
-section, the Data rows section or the Document and output form against a live
-backend.
+section, the Data rows section, the Document and output form or the sheet view
+against a live backend.
 
 ## Preview
 

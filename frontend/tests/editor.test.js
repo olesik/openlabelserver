@@ -3340,6 +3340,108 @@ describe("the label editor's page and stock", () => {
   });
 });
 
+describe("the label editor's sheet view", () => {
+  /** The fixture in stock-grid mode on a page that holds every label of SHEET. */
+  function sheetDocument() {
+    const document = renderSpec();
+    document.page = { width: 101, height: 76 };
+    document.stock = { ...SHEET };
+    return document;
+  }
+
+  it("draws every label of a stock on the page, at its margins and pitch", async () => {
+    fetches(answer({ body: template({ document: sheetDocument() }) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    // The one-label view stays the default, as the page-absolute canvas is.
+    expect(wrapper.find(".editor__page").attributes("viewBox")).toBe("0 0 45 20");
+    expect(wrapper.find(".editor__sheet-view").exists()).toBe(false);
+    expect(wrapper.find("input[name='sheet_view']").element.checked).toBe(false);
+    expect(wrapper.find(".editor__sheet-view-toggle").text()).toContain(
+      "Show the whole sheet (6 labels)",
+    );
+    expect(wrapper.find(".editor__canvas-note").text()).toContain(
+      "The canvas shows one label of the stock.",
+    );
+
+    await wrapper.find("input[name='sheet_view']").setValue(true);
+    await flushPromises();
+
+    expect(wrapper.find(".editor__page").exists()).toBe(false);
+    const view = wrapper.find(".editor__sheet-view");
+    expect(view.attributes("viewBox")).toBe("0 0 101 76");
+    const frames = wrapper.findAll(".editor__label-frame");
+    expect(frames).toHaveLength(6);
+    const boxes = frames.map((frame) => frame.find(".editor__label-box"));
+    // §5.2: the first label starts at the margins, the next column one
+    // horizontal pitch right and the next row one vertical pitch down.
+    expect(boxes[0].attributes("x")).toBe("5");
+    expect(boxes[0].attributes("y")).toBe("4");
+    expect(boxes[1].attributes("x")).toBe("53");
+    expect(boxes[1].attributes("y")).toBe("4");
+    expect(frames[2].attributes("data-row")).toBe("1");
+    expect(frames[2].attributes("data-column")).toBe("0");
+    expect(boxes[2].attributes("y")).toBe("28");
+    expect(boxes[4].attributes("y")).toBe("52");
+    expect(boxes[0].attributes("width")).toBe("45");
+    expect(boxes[0].attributes("height")).toBe("20");
+    // Each label draws the three objects of the fixture, read-only and inside
+    // the clip that keeps them inside the label frame.
+    expect(frames[0].findAll(".editor__figure--readonly")).toHaveLength(3);
+    expect(wrapper.findAll(".editor__figure--readonly")).toHaveLength(18);
+    expect(wrapper.find(".editor__sheet-view .editor__resize").exists()).toBe(false);
+
+    expect(wrapper.find(".editor__canvas-note").text()).toContain(
+      "The sheet view draws all 6 labels on the 101 × 76 mm page: 3 rows by 2 columns",
+    );
+    expect(wrapper.find(".editor__canvas-note--outside").exists()).toBe(false);
+
+    // Turning the view off returns to the interactive one-label canvas.
+    await wrapper.find("input[name='sheet_view']").setValue(false);
+    await flushPromises();
+    expect(wrapper.find(".editor__page").exists()).toBe(true);
+    expect(wrapper.find(".editor__sheet-view").exists()).toBe(false);
+  });
+
+  it("marks labels that extend past the page edge and follows a stock change", async () => {
+    // On the fixture's 100 × 60 mm page, row 3 of SHEET ends at 72 mm down.
+    fetches(answer({ body: template({ document: withStock(SHEET) }) }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await wrapper.find("input[name='sheet_view']").setValue(true);
+    await flushPromises();
+
+    expect(wrapper.findAll(".editor__label-frame")).toHaveLength(6);
+    const outside = wrapper.findAll(".editor__label-frame--outside");
+    expect(outside).toHaveLength(2);
+    expect(outside.map((frame) => frame.attributes("data-row"))).toEqual(["2", "2"]);
+    expect(wrapper.find(".editor__canvas-note--outside").text()).toContain(
+      "2 labels extend past the right or bottom edge of the page.",
+    );
+
+    // §5.2: a stock change redraws the sheet at the new count and pitch.
+    await wrapper.find("input[name='stock_rows']").setValue("2");
+    await flushPromises();
+    expect(wrapper.findAll(".editor__label-frame")).toHaveLength(4);
+    expect(wrapper.findAll(".editor__label-frame--outside")).toHaveLength(0);
+    expect(wrapper.find(".editor__canvas-note--outside").exists()).toBe(false);
+    expect(wrapper.find(".editor__canvas-note").text()).toContain(
+      "2 rows by 2 columns",
+    );
+  });
+
+  it("offers the sheet view only for a document with a stock", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.find("input[name='sheet_view']").exists()).toBe(false);
+    expect(wrapper.find(".editor__page").exists()).toBe(true);
+  });
+});
+
 describe("the label editor's stored stocks", () => {
   it("reads the stored stocks and puts the chosen grid into the document", async () => {
     // The document states its own page margin and an inline stock, both of which
