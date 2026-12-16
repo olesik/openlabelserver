@@ -109,6 +109,123 @@
         {{ groups.length }} {{ groups.length === 1 ? "layer" : "layers" }}.
       </p>
 
+      <!-- RenderSpec §4.1 names and describes the document, and §4.2 holds the
+           output options the renderer applies to it. The name is a value every
+           document must state, so an empty name keeps the stored one. -->
+      <form class="editor__document" @submit.prevent>
+        <h3>Document and output</h3>
+        <p class="editor__document-hint">
+          RenderSpec names the document and describes it (§4.1). The output
+          options direct how its file is written (§4.2): a format, colour space,
+          resolution or PDF version left at Default is absent from the document,
+          so the renderer applies the default. Embed fonts and Compress PDF
+          streams are on unless unchecked: an unchecked box stores false, and a
+          checked box removes the property so the default of true applies. Save
+          stores these values with the document.
+        </p>
+        <label class="editor__field" for="document-name">
+          Name (required)
+          <input
+            id="document-name"
+            name="document_name"
+            :value="edited.name ?? ''"
+            @input="setDocumentName"
+          />
+        </label>
+        <label class="editor__field" for="document-description">
+          Description
+          <textarea
+            id="document-description"
+            name="document_description"
+            rows="2"
+            :value="edited.description ?? ''"
+            @input="setDocumentDescription"
+          ></textarea>
+        </label>
+        <label class="editor__field" for="output-format">
+          Output format
+          <select
+            id="output-format"
+            name="output_format"
+            :value="edited.output?.format ?? ''"
+            @change="setOutputChoice('format', $event)"
+          >
+            <option value="">Default</option>
+            <option v-for="option in OUTPUT_FORMATS" :key="option" :value="option">
+              {{ option }}
+            </option>
+          </select>
+        </label>
+        <label class="editor__field" for="output-color_space">
+          Colour space
+          <select
+            id="output-color_space"
+            name="output_color_space"
+            :value="edited.output?.color_space ?? ''"
+            @change="setOutputChoice('color_space', $event)"
+          >
+            <option value="">Default (rgb)</option>
+            <option
+              v-for="option in OUTPUT_COLOR_SPACES"
+              :key="option"
+              :value="option"
+            >
+              {{ option }}
+            </option>
+          </select>
+        </label>
+        <label class="editor__field" for="output-resolution_dpi">
+          Resolution (dpi)
+          <input
+            id="output-resolution_dpi"
+            name="output_resolution_dpi"
+            type="number"
+            step="1"
+            min="72"
+            :value="edited.output?.resolution_dpi ?? ''"
+            placeholder="Default (300)"
+            @input="setOutputDpi"
+          />
+        </label>
+        <label class="editor__field" for="output-pdf_version">
+          PDF version
+          <select
+            id="output-pdf_version"
+            name="output_pdf_version"
+            :value="edited.output?.pdf_version ?? ''"
+            @change="setOutputChoice('pdf_version', $event)"
+          >
+            <option value="">Default (1.4)</option>
+            <option v-for="option in OUTPUT_PDF_VERSIONS" :key="option" :value="option">
+              {{ option }}
+            </option>
+          </select>
+        </label>
+        <label class="editor__field" for="output-embed_fonts">
+          Embed fonts
+          <input
+            id="output-embed_fonts"
+            name="output_embed_fonts"
+            type="checkbox"
+            :checked="edited.output?.embed_fonts !== false"
+            @change="setOutputFlag('embed_fonts', $event)"
+          />
+        </label>
+        <label class="editor__field" for="output-compress">
+          Compress PDF streams
+          <input
+            id="output-compress"
+            name="output_compress"
+            type="checkbox"
+            :checked="edited.output?.compress !== false"
+            @change="setOutputFlag('compress', $event)"
+          />
+        </label>
+        <p v-if="documentNote" class="editor__document-note" role="alert">
+          {{ documentNote }}
+        </p>
+      </form>
+
       <!-- RenderSpec §5.1 holds the page, and §5.2 the stock that turns the page
            into a grid of labels. The canvas beside the outline draws whichever one
            the document states, so a change here is on the page at once. -->
@@ -950,6 +1067,9 @@ import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.j
 import {
   ADD_TYPES,
   ASSET_TYPES,
+  OUTPUT_COLOR_SPACES,
+  OUTPUT_FORMATS,
+  OUTPUT_PDF_VERSIONS,
   PAGE_FIELDS,
   STOCK_FIELDS,
   TRANSFORM_TYPES,
@@ -980,7 +1100,10 @@ import {
   readAsset,
   readBlankTemplate,
   readDataCsv,
+  readDocumentName,
   readFieldNumber,
+  readOutputChoice,
+  readOutputDpi,
   readPoints,
   readSheetField,
   readTransform,
@@ -990,6 +1113,7 @@ import {
   removeObject,
   requiredFieldsFor,
   setDataRows,
+  setOutputValue,
   transformFieldsFor,
 } from "../editor/document.js";
 
@@ -1090,6 +1214,9 @@ const readingStocks = ref(false);
 // The stock a link named, which waits here until a document is open to put its grid
 // in.
 const pendingStock = ref(null);
+// The answer the document and output form leaves after an edit, or the rule a value
+// broke, so a refused value says why the form kept the stored one.
+const documentNote = ref(null);
 // The Assets section (§7.2): the id, type and source the add form holds, the file
 // and registry id the upload form holds, whether an upload is on its way, and the
 // note the last asset change left on screen.
@@ -1580,8 +1707,156 @@ function forgetAnswers() {
   sheetNote.value = null;
   assetNote.value = null;
   dataNote.value = null;
+  documentNote.value = null;
   historyNote.value = null;
   discardPreview();
+}
+
+/**
+ * Write the document name the form holds (§4.1).
+ *
+ * §4 requires every document to state a name, so an empty or blank name is
+ * refused and the field shows the stored one again. The name is kept as typed,
+ * so a space between words stays, and the heading above the form follows it.
+ */
+function setDocumentName(event) {
+  if (!edited.value) {
+    return;
+  }
+  const read = readDocumentName(event.target.value);
+  if (read.note) {
+    event.target.value = edited.value.name ?? "";
+    documentNote.value = read.note;
+    return;
+  }
+  if (edited.value.name === read.name) {
+    return;
+  }
+  edited.value.name = read.name;
+  documentChanged(`Renamed the document to ${read.name}. Save stores the change.`);
+}
+
+/**
+ * Write the document description the form holds (§4.1).
+ *
+ * §4 holds the description as optional, so clearing the field removes the
+ * property rather than storing an empty string.
+ */
+function setDocumentDescription(event) {
+  if (!edited.value) {
+    return;
+  }
+  const raw = event.target.value;
+  if (raw === "") {
+    if (edited.value.description === undefined) {
+      return;
+    }
+    delete edited.value.description;
+    documentChanged("Removed the document description. Save stores the change.");
+    return;
+  }
+  if (edited.value.description === raw) {
+    return;
+  }
+  edited.value.description = raw;
+  documentChanged("Changed the document description. Save stores the change.");
+}
+
+/**
+ * Write one enumerated output option from the form (§4.2), or remove it when the
+ * empty choice is taken so the default applies.
+ */
+function setOutputChoice(field, event) {
+  if (!edited.value) {
+    return;
+  }
+  const read = readOutputChoice(field, event.target.value);
+  if (read.note) {
+    event.target.value = edited.value.output?.[field] ?? "";
+    documentNote.value = read.note;
+    return;
+  }
+  if (edited.value.output?.[field] === read.value) {
+    return;
+  }
+  setOutputValue(edited.value, field, read.value);
+  documentChanged(
+    read.value === undefined
+      ? `Cleared the output ${field}, so the default applies. Save stores the change.`
+      : `Set the output ${field} to ${read.value}. Save stores the change.`,
+  );
+}
+
+/**
+ * Write the output resolution from the form (§4.2), or remove it when the field
+ * is cleared so the default of 300 dpi applies. A value the schema rejects keeps
+ * the stored number and the form says why.
+ */
+function setOutputDpi(event) {
+  if (!edited.value) {
+    return;
+  }
+  const raw = event.target.value;
+  if (raw === "") {
+    if (edited.value.output?.resolution_dpi === undefined) {
+      return;
+    }
+    setOutputValue(edited.value, "resolution_dpi", undefined);
+    documentChanged(
+      "Cleared the output resolution, so the default of 300 dpi applies. Save stores the change.",
+    );
+    return;
+  }
+  const read = readOutputDpi(raw);
+  if (read.note) {
+    event.target.value = edited.value.output?.resolution_dpi ?? "";
+    documentNote.value = read.note;
+    return;
+  }
+  if (edited.value.output?.resolution_dpi === read.value) {
+    return;
+  }
+  setOutputValue(edited.value, "resolution_dpi", read.value);
+  documentChanged(
+    `Set the output resolution to ${read.value} dpi. Save stores the change.`,
+  );
+}
+
+/**
+ * Write one boolean output option from its checkbox (§4.2).
+ *
+ * Both boolean options default to true, so an unchecked box stores `false` and a
+ * checked box removes the property again, which puts the default back in force.
+ */
+function setOutputFlag(field, event) {
+  if (!edited.value) {
+    return;
+  }
+  if (event.target.checked) {
+    if (edited.value.output?.[field] === undefined) {
+      return;
+    }
+    setOutputValue(edited.value, field, undefined);
+    documentChanged(
+      `Cleared the output ${field}, so the default of true applies. Save stores the change.`,
+    );
+    return;
+  }
+  if (edited.value.output?.[field] === false) {
+    return;
+  }
+  setOutputValue(edited.value, field, false);
+  documentChanged(`Set the output ${field} to false. Save stores the change.`);
+}
+
+/**
+ * Mark the document unsaved after a change to its name, description or output
+ * options, and say what changed.
+ */
+function documentChanged(note) {
+  forgetAnswers();
+  dirty.value = true;
+  documentNote.value = note;
 }
 
 /**
@@ -3181,6 +3456,7 @@ function resetHistory() {
   undoStack.value = [];
   redoStack.value = [];
   previewRow.value = "";
+  documentNote.value = null;
   historyDoc = edited.value ? JSON.stringify(edited.value) : null;
   savedDoc = historyDoc;
   gestureBase = null;
@@ -3910,6 +4186,36 @@ onBeforeUnmount(() => {
 
 .editor__asset-note {
   margin: 0.75rem 0 0;
+  border-left: 3px solid #8a5a00;
+  padding-left: 0.75rem;
+}
+
+.editor__document {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  margin: 1rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid #d8d8d3;
+}
+
+.editor__document h3,
+.editor__document-hint,
+.editor__document-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.editor__document h3 {
+  font-size: 1rem;
+}
+
+.editor__document-hint {
+  color: #5b5b54;
+}
+
+.editor__document-note {
   border-left: 3px solid #8a5a00;
   padding-left: 0.75rem;
 }
