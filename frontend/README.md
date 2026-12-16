@@ -388,6 +388,47 @@ shows the problem document's `detail` and its §5.3 `errors`, and the registry
 stays as it was. The section does not list the assets the server stores and does
 not delete a stored asset; the Asset Manager item is its own screen.
 
+The Data rows section edits the document's `data` list (RenderSpec §4, §10).
+Each row is a record of values, and a `text`, `barcode` or `qrcode` content names
+one as `{{name}}` (§10.1); in stock-grid mode record `i` fills label `i`
+(§10.2), while a page-absolute document resolves the names to empty text. The
+section lists each row's index and values, with a Remove this row button. The
+Add a row form asks for one value per column: `dataColumnsOf()` in
+`src/editor/document.js` gives the variables the document's content names, in
+order of first use, then any other key its rows hold. A document with no column
+yet asks for a variable name and a value, so the first row can start the list.
+Every value is stored as text, which §4 accepts as a record value. `addDataRow()`
+and `removeDataRow()` write the list, and removing the last row drops `data`,
+which §4 holds as optional.
+
+The form under it imports rows from CSV text. `readDataCsv()` reads the first
+record as the column names and each later record as one row: a value may be in
+double quotes, with `""` for a quote inside it and commas or line breaks inside
+the quotes, and an unquoted value loses the spaces around it. Blank records are
+skipped. The reader refuses text the document cannot hold — no header, no data
+row, an empty or duplicate column name, a column name with `{` or `}`, a quoted
+value that does not close, or a row with a different number of values from the
+header — with the reason in the section's note and the rows on screen as they
+were. An import replaces the rows on screen, and Undo puts the old rows back in
+one step. CSV values stay strings, so a value such as `0012` keeps its leading
+zeros.
+
+A data change joins the unsaved document as any other edit does: it joins the
+undo history as one step, clears every answer on screen and drops the preview
+page.
+
+The Preview row field under the row list chooses what the preview renders. All
+rows, the first choice, sends the document as it stands, so its own `data` rows
+apply. A chosen row sends that record alone as the render job's `data` (API
+§8.7), which §9.2.2 rule 3 applies in place of the document's rows. In stock-grid
+mode the record fills the first label and the other labels stay empty (§10.2); in
+a page-absolute document the renderer resolves placeholders to empty text,
+because §10.2 assigns records to stock-grid label frames only. The choice resets
+to All rows when a template opens or starts blank, when the document is saved or
+copied, when undo or redo replaces the document, and when a row is removed or
+CSV replaces the rows. Choosing another row drops the page that showed the old
+row, and with Live preview on it renders the new choice after the wait.
+
 A click on a layer name in the outline selects the layer, and the properties panel
 edits it. RenderSpec §6 treats a layer as a whole: the array order is the drawing
 order over the page, `visible: false` draws none of its objects, and `opacity`
@@ -548,7 +589,12 @@ offers, an asset removed with its empty list dropped, the add form's refusals, a
 asset kept while an image names it, a file uploaded through `POST /v1/assets` and
 the registry entry it makes, the upload's refusals, a non-image upload that leaves
 the registry unchanged, and the server's reason shown for a refused upload, and
-the asset ids an `image` offers), a `group` and the
+the asset ids an `image` offers), the data rows: a row added for each variable
+the content names and a row removed with the list dropped when the last one goes,
+a first row added from a variable name, CSV rows imported with quoted values and
+replacing the rows, CSV text refused with the rows kept, and the preview with a
+chosen row sent as the job's `data` — once by the button and once after the live
+wait — with a new choice dropping the page, a `group` and the
 children a later Add puts inside it, at any depth, and an id a group's child already
 holds, the duplicate button: a copy with a new id in the same place right after the
 object and offset 2 mm, the next unused id for a second copy, a copied group with
@@ -607,8 +653,8 @@ label: a layer renamed to `Entered` kept its five objects on the canvas, hiding
 shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
 0.5, the layer moved back drew first, and Add a layer made a third layer above
 the other two. No browser has shown the preview, the live preview, the undo
-history, the duplicate button, the Delete button, the order buttons or the Assets
-section against a live backend.
+history, the duplicate button, the Delete button, the order buttons, the Assets
+section or the Data rows section against a live backend.
 
 ## Preview
 

@@ -3828,6 +3828,177 @@ describe("the label editor's duplicate", () => {
   });
 });
 
+describe("the label editor's data rows", () => {
+  /** The fixture with `{{name}}` in the text and `{{sku}}` in the barcode content. */
+  function variableDocument(rows) {
+    const document = renderSpec();
+    document.layers[1].objects[0].content = "Hello {{name}}";
+    document.layers[1].objects[1].objects[0].content = "{{sku}}";
+    if (rows) {
+      document.data = rows;
+    }
+    return document;
+  }
+
+  async function addDataRow(wrapper, values) {
+    for (const [column, value] of Object.entries(values)) {
+      await wrapper.find(`input[name='data_${column}']`).setValue(value);
+    }
+    await wrapper.find(".editor__data-add").trigger("submit");
+    await flushPromises();
+  }
+
+  async function importCsv(wrapper, text) {
+    await wrapper.find("textarea[name='data_csv']").setValue(text);
+    await wrapper.find(".editor__data-csv").trigger("submit");
+    await flushPromises();
+  }
+
+  it("adds a row for every variable the content names and removes rows", async () => {
+    const fetch = fetches(
+      answer({ body: template({ document: variableDocument() }) }),
+      answer({ body: { valid: true } }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.find(".editor__data-rows").exists()).toBe(false);
+    // §10.1: the content names name and sku, so Add asks for both.
+    expect(wrapper.find("input[name='data_name']").exists()).toBe(true);
+    expect(wrapper.find("input[name='data_sku']").exists()).toBe(true);
+
+    await addDataRow(wrapper, { name: "Jane Doe", sku: "A-100" });
+    expect(wrapper.find(".editor__data-note").text()).toContain(
+      "Added data row 1: name=Jane Doe, sku=A-100.",
+    );
+    expect(wrapper.findAll(".editor__data-row")).toHaveLength(1);
+    expect(wrapper.text()).toContain("Unsaved changes.");
+    expect(wrapper.find("input[name='data_name']").element.value).toBe("");
+
+    await addDataRow(wrapper, { name: "Bob", sku: "B-200" });
+    expect(wrapper.findAll(".editor__data-row")).toHaveLength(2);
+
+    // The chosen preview row resets when a row leaves, because the indices move.
+    await wrapper.find("select[name='preview_row']").setValue("1");
+    await flushPromises();
+    await wrapper.findAll(".editor__data-row button")[0].trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".editor__data-note").text()).toContain(
+      "Removed data row 1.",
+    );
+    expect(wrapper.findAll(".editor__data-row")).toHaveLength(1);
+    expect(wrapper.find(".editor__data-row").text()).toContain(
+      "name=Bob, sku=B-200",
+    );
+    expect(wrapper.find("select[name='preview_row']").element.value).toBe("");
+
+    await press(wrapper, "Validate");
+    let sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.data).toEqual([{ name: "Bob", sku: "B-200" }]);
+
+    await wrapper.findAll(".editor__data-row button")[0].trigger("click");
+    await flushPromises();
+    // §4 holds `data` as optional, so the last row drops the list.
+    await press(wrapper, "Validate");
+    sent = JSON.parse(fetch.mock.calls[2][1].body);
+    expect(sent).not.toHaveProperty("data");
+    expect(wrapper.find("select[name='preview_row']").exists()).toBe(false);
+  });
+
+  it("adds a first row from a variable name when the content names none", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.find("input[name='data_name']").exists()).toBe(false);
+    await wrapper.find(".editor__data-add").trigger("submit");
+    await flushPromises();
+    expect(wrapper.find(".editor__data-note").text()).toContain(
+      "Name the variable this row holds",
+    );
+
+    await wrapper.find("input[name='data_variable']").setValue("title");
+    await wrapper.find("input[name='data_value']").setValue("OpenLabel");
+    await wrapper.find(".editor__data-add").trigger("submit");
+    await flushPromises();
+    expect(wrapper.find(".editor__data-row").text()).toContain("title=OpenLabel");
+    // The new key becomes a column of the add form.
+    expect(wrapper.find("input[name='data_title']").exists()).toBe(true);
+    expect(wrapper.find("input[name='data_variable']").exists()).toBe(false);
+  });
+
+  it("imports rows from CSV, with quoted values, and replaces the rows", async () => {
+    const fetch = fetches(
+      answer({ body: template({ document: variableDocument() }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await importCsv(
+      wrapper,
+      'name,sku\r\nJane Doe,A-100\r\n"Smith, John","B-""2"""\r\n',
+    );
+    expect(wrapper.find(".editor__data-note").text()).toContain(
+      "Imported 2 data rows from CSV.",
+    );
+    const rows = wrapper.findAll(".editor__data-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].text()).toContain("name=Jane Doe, sku=A-100");
+    expect(rows[1].text()).toContain('name=Smith, John, sku=B-"2"');
+    expect(wrapper.find("textarea[name='data_csv']").element.value).toBe("");
+
+    // A second import replaces the rows on screen.
+    await importCsv(wrapper, "name,sku\nAnn,C-300\n");
+    expect(wrapper.findAll(".editor__data-row")).toHaveLength(1);
+    expect(wrapper.find(".editor__data-row").text()).toContain("Ann");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.data).toEqual([{ name: "Ann", sku: "C-300" }]);
+  });
+
+  it("refuses CSV text the document cannot hold and keeps the rows", async () => {
+    fetches(
+      answer({
+        body: template({
+          document: variableDocument([{ name: "Jane", sku: "A-1" }]),
+        }),
+      }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await importCsv(wrapper, "name,sku\n");
+    expect(wrapper.find(".editor__data-note").text()).toContain(
+      "CSV needs a header row and at least one data row.",
+    );
+
+    await importCsv(wrapper, "name,name\nJane,A-1\n");
+    expect(wrapper.find(".editor__data-note").text()).toContain(
+      "CSV column names must be unique.",
+    );
+
+    await importCsv(wrapper, "name,sku\nJane\n");
+    expect(wrapper.find(".editor__data-note").text()).toContain(
+      "CSV row 2 has 1 value, but the header names 2 columns.",
+    );
+
+    await importCsv(wrapper, 'name,sku\n"Jane,A-1\n');
+    expect(wrapper.find(".editor__data-note").text()).toContain(
+      "The CSV has a quoted value that is not closed.",
+    );
+
+    // A refused import left the stored row as it was.
+    expect(wrapper.findAll(".editor__data-row")).toHaveLength(1);
+    expect(wrapper.find(".editor__data-row").text()).toContain(
+      "name=Jane, sku=A-1",
+    );
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+  });
+});
+
 describe("the label editor's preview", () => {
   beforeEach(() => {
     // `setImmediate` stays real, so `flushPromises` still settles while the
@@ -3890,6 +4061,73 @@ describe("the label editor's preview", () => {
     const link = wrapper.find(".editor__preview a");
     expect(link.attributes("href")).toBe("blob:editor");
     expect(link.attributes("download")).toBe("rnd_7f3a9b2c.pdf");
+  });
+
+  it("sends the chosen data row as the job's data", async () => {
+    const document = renderSpec();
+    document.layers[1].objects[0].content = "Hello {{name}}";
+    document.data = [{ name: "Jane" }, { name: "Bob" }];
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ status: 202, body: job({ status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.7" }),
+      answer({ status: 202, body: job({ id: "rnd_bbbb2222", status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.8" }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await wrapper.find("select[name='preview_row']").setValue("1");
+    await flushPromises();
+    await press(wrapper, "Preview");
+    await advance();
+    await advance();
+
+    let sent = JSON.parse(fetch.mock.calls[1][1].body);
+    // API §9.2.2 rule 3: the job's `data` replaces the document's rows.
+    expect(sent.data).toEqual([{ name: "Bob" }]);
+    expect(sent.document.data).toEqual([{ name: "Jane" }, { name: "Bob" }]);
+    expect(sent.output).toEqual({ format: "pdf" });
+    expect(wrapper.find("iframe").exists()).toBe(true);
+
+    // Choosing another row drops the page that showed the old row.
+    await wrapper.find("select[name='preview_row']").setValue("");
+    await flushPromises();
+    expect(wrapper.find("iframe").exists()).toBe(false);
+
+    await press(wrapper, "Preview");
+    await advance();
+    await advance();
+    sent = JSON.parse(fetch.mock.calls[3][1].body);
+    expect(sent).not.toHaveProperty("data");
+    expect(sent.document.data).toEqual([{ name: "Jane" }, { name: "Bob" }]);
+  });
+
+  it("renders the chosen data row after the live wait, and again on a new choice", async () => {
+    const document = renderSpec();
+    document.data = [{ name: "Jane" }, { name: "Bob" }];
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ status: 202, body: job({ status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.7" }),
+      answer({ status: 202, body: job({ id: "rnd_bbbb2222", status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.8" }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await liveOn(wrapper);
+    await wrapper.find("select[name='preview_row']").setValue("0");
+    await advance(600);
+
+    let sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.data).toEqual([{ name: "Jane" }]);
+    expect(wrapper.find("iframe").exists()).toBe(true);
+
+    await wrapper.find("select[name='preview_row']").setValue("");
+    await advance(600);
+    sent = JSON.parse(fetch.mock.calls[3][1].body);
+    expect(sent).not.toHaveProperty("data");
   });
 
   it("submits a fresh job each time it is asked and releases the page before", async () => {

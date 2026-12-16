@@ -508,6 +508,240 @@ export function removeAsset(document, id) {
 }
 
 /**
+ * RenderSpec §4, §10: the document's `data` rows, each one a record of values a
+ * `{{variable}}` placeholder resolves against.
+ */
+export function dataRowsOf(document) {
+  return Array.isArray(document?.data) ? document.data : [];
+}
+
+// §10.1: substitution applies to `text.content`, `barcode.content` and
+// `qrcode.content` only, and a placeholder is `{{variable_name}}` with the name
+// used verbatim, exactly as `renderer/binding.py` reads it.
+const CONTENT_TYPES = ["text", "barcode", "qrcode"];
+const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
+
+/**
+ * The variable names the document's content refers to, in the order they first
+ * appear: every `{{name}}` in the `content` of a `text`, `barcode` or `qrcode`,
+ * a group's children included (§10.1).
+ */
+export function variablesOf(document) {
+  const names = [];
+  for (const entry of objectsOf(document)) {
+    const object = entry?.object;
+    if (!CONTENT_TYPES.includes(object?.type) || typeof object.content !== "string") {
+      continue;
+    }
+    for (const match of object.content.matchAll(PLACEHOLDER)) {
+      const name = match[1];
+      if (name !== "" && !names.includes(name)) {
+        names.push(name);
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * The columns the Data section fills: the variables the document's content uses,
+ * then any other key its rows hold, in the order first seen.
+ *
+ * A row can carry a key no placeholder names yet, and a CSV import can bring
+ * columns the document does not use, so both are offered rather than dropped.
+ */
+export function dataColumnsOf(document) {
+  const columns = variablesOf(document);
+  for (const row of dataRowsOf(document)) {
+    if (!row || typeof row !== "object") {
+      continue;
+    }
+    for (const key of Object.keys(row)) {
+      if (!columns.includes(key)) {
+        columns.push(key);
+      }
+    }
+  }
+  return columns;
+}
+
+/** One data row as a line for the list and the Preview row choice. */
+export function describeDataRow(row) {
+  const entries = Object.entries(row ?? {});
+  if (entries.length === 0) {
+    return "(no values)";
+  }
+  return entries
+    .map(([key, value]) => `${key}=${value === null || value === undefined ? "" : value}`)
+    .join(", ");
+}
+
+/**
+ * Add one row to the document's `data` list (§4, §10).
+ *
+ * A document that holds no `data` gets one, because §4 makes the list optional
+ * until the first row joins it. Answers false when there is no document.
+ */
+export function addDataRow(document, values) {
+  if (!document) {
+    return false;
+  }
+  if (!Array.isArray(document.data)) {
+    document.data = [];
+  }
+  document.data.push({ ...values });
+  return true;
+}
+
+/**
+ * Remove the data row at `index` from the document.
+ *
+ * The rest of the list keeps its order. When the last row goes the `data` list
+ * goes too, because §4 holds it as optional. Answers true when the row went.
+ */
+export function removeDataRow(document, index) {
+  const rows = dataRowsOf(document);
+  if (index < 0 || index >= rows.length) {
+    return false;
+  }
+  rows.splice(index, 1);
+  if (rows.length === 0) {
+    delete document.data;
+  }
+  return true;
+}
+
+/**
+ * Replace the document's `data` list with `rows`.
+ *
+ * An empty list drops the property, because §4 holds `data` as optional.
+ */
+export function setDataRows(document, rows) {
+  if (!document) {
+    return false;
+  }
+  if (Array.isArray(rows) && rows.length > 0) {
+    document.data = rows.map((row) => ({ ...row }));
+  } else {
+    delete document.data;
+  }
+  return true;
+}
+
+/**
+ * Read CSV text into data rows: the first record names the columns, and each
+ * later record is one row with a string value for every column.
+ *
+ * A value may be quoted, with `""` standing for a quote inside it and commas or
+ * line breaks allowed between the quotes. An unquoted value is trimmed of the
+ * spaces around it. Blank records are skipped. The header names must be non-empty,
+ * unique and free of `{` and `}` so a content can name every one as `{{name}}`,
+ * and every record must hold as many values as the header names columns. Answers
+ * `{ rows }` for text the document can hold, or `{ note }` saying what to fix.
+ *
+ * CSV values stay strings, which RenderSpec §4 accepts as record values, so a
+ * value like `0012` keeps its leading zeros.
+ */
+export function readDataCsv(text) {
+  const source = String(text ?? "").replace(/^\ufeff/, "");
+  if (source.trim() === "") {
+    return { note: "CSV needs a header row and at least one data row." };
+  }
+  const records = [];
+  let record = [];
+  let cell = "";
+  let quoted = false;
+  let cellQuoted = false;
+  let touched = false;
+  const finishCell = () => {
+    record.push(cellQuoted ? cell : cell.trim());
+    cell = "";
+    cellQuoted = false;
+  };
+  const finishRecord = () => {
+    finishCell();
+    // A blank line (or spaces only) is not a record; a quoted empty value is.
+    if (!(record.length === 1 && record[0] === "" && !touched)) {
+      records.push(record);
+    }
+    record = [];
+    touched = false;
+  };
+  for (let at = 0; at < source.length; at += 1) {
+    const ch = source[at];
+    if (quoted) {
+      if (ch === '"') {
+        if (source[at + 1] === '"') {
+          cell += '"';
+          at += 1;
+        } else {
+          quoted = false;
+        }
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+    if (ch === '"' && cell === "" && !cellQuoted) {
+      quoted = true;
+      cellQuoted = true;
+      touched = true;
+      continue;
+    }
+    if (ch === ",") {
+      finishCell();
+      touched = true;
+      continue;
+    }
+    if (ch === "\r" || ch === "\n") {
+      if (ch === "\r" && source[at + 1] === "\n") {
+        at += 1;
+      }
+      finishRecord();
+      continue;
+    }
+    if (ch !== " " && ch !== "\t") {
+      touched = true;
+    }
+    cell += ch;
+  }
+  if (quoted) {
+    return { note: "The CSV has a quoted value that is not closed." };
+  }
+  if (cell !== "" || cellQuoted || record.length > 0 || touched) {
+    finishRecord();
+  }
+  if (records.length < 2) {
+    return { note: "CSV needs a header row and at least one data row." };
+  }
+  const names = records[0].map((name) => name.trim());
+  if (names.some((name) => name === "")) {
+    return { note: "Every CSV column needs a name in the header row." };
+  }
+  if (new Set(names).size !== names.length) {
+    return { note: "CSV column names must be unique." };
+  }
+  if (names.some((name) => /[{}]/.test(name))) {
+    return { note: "A CSV column name cannot hold { or }." };
+  }
+  const rows = [];
+  for (let at = 1; at < records.length; at += 1) {
+    const cells = records[at];
+    if (cells.length !== names.length) {
+      return {
+        note: `CSV row ${at + 1} has ${cells.length} ${cells.length === 1 ? "value" : "values"}, but the header names ${names.length} columns.`,
+      };
+    }
+    const row = {};
+    names.forEach((name, column) => {
+      row[name] = cells[column];
+    });
+    rows.push(row);
+  }
+  return { rows };
+}
+
+/**
  * Every place a layer gives an object: the layer itself, and every group it holds,
  * at any depth (§8.2.12), in drawing order.
  *

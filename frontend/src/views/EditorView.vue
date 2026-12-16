@@ -255,6 +255,98 @@
         <p v-if="assetNote" class="editor__asset-note" role="alert">{{ assetNote }}</p>
       </section>
 
+      <!-- RenderSpec §4 and §10 hold the document's `data` rows; a text, barcode
+           or qrcode content names a value as {{name}} (§10.1), and in stock-grid
+           mode record i fills label i (§10.2). The Preview row choice sends that
+           row as the render job's `data`, which API §9.2.2 rule 3 applies in
+           place of the document's rows. -->
+      <section class="editor__data" aria-label="Data rows">
+        <h3>Data rows</h3>
+        <p class="editor__data-hint">
+          RenderSpec holds variable data in the document's data list (§4, §10):
+          each row is a record of values, and a text, barcode or qrcode content
+          names one as <code v-pre>{{name}}</code>. In stock-grid mode record i
+          fills label i (§10.2); a page-absolute document resolves these names to
+          empty text. A row added, removed or imported joins the unsaved document,
+          and Save stores it with the document.
+        </p>
+        <ul v-if="dataRows.length" class="editor__data-rows">
+          <li v-for="(row, at) in dataRows" :key="at" class="editor__data-row">
+            <strong>Row {{ at + 1 }}</strong>
+            <span class="editor__data-values">{{ describeDataRow(row) }}</span>
+            <button type="button" :disabled="busy" @click="dropDataRow(at)">
+              Remove this row
+            </button>
+          </li>
+        </ul>
+        <p v-else class="editor__data-hint">This document holds no data row.</p>
+        <label v-if="dataRows.length" class="editor__field">
+          Preview row
+          <select
+            name="preview_row"
+            :value="previewRow"
+            :disabled="busy"
+            @change="choosePreviewRow"
+          >
+            <option value="">All rows, as the document stands</option>
+            <option v-for="(row, at) in dataRows" :key="at" :value="String(at)">
+              Row {{ at + 1 }}: {{ describeDataRow(row) }}
+            </option>
+          </select>
+        </label>
+        <p v-if="dataRows.length" class="editor__data-hint">
+          Preview with a row chosen sends that row as the render job's data, in
+          place of the document's rows (API §9.2.2 rule 3). In stock-grid mode the
+          first label shows the row and the other labels stay empty; a
+          page-absolute document resolves placeholders to empty text (§10.2).
+        </p>
+        <form class="editor__data-add" @submit.prevent="addDataRowEntry">
+          <template v-if="dataColumns.length">
+            <label
+              v-for="column in dataColumns"
+              :key="column"
+              class="editor__field"
+              :for="`data-${column}`"
+            >
+              {{ column }}
+              <input
+                :id="`data-${column}`"
+                v-model="dataValues[column]"
+                :name="`data_${column}`"
+              />
+            </label>
+          </template>
+          <template v-else>
+            <label class="editor__field">
+              Variable name
+              <input v-model="dataNewName" name="data_variable" />
+            </label>
+            <label class="editor__field">
+              Value
+              <input v-model="dataNewValue" name="data_value" />
+            </label>
+          </template>
+          <button type="submit" :disabled="busy">Add a row</button>
+          <p class="editor__data-hint">
+            Add asks for the variables the document's content names as
+            <code v-pre>{{name}}</code> and the keys its rows already hold.
+          </p>
+        </form>
+        <form class="editor__data-csv" @submit.prevent="importDataCsv">
+          <label class="editor__field">
+            CSV
+            <textarea v-model="dataCsv" name="data_csv" rows="3"></textarea>
+          </label>
+          <button type="submit" :disabled="busy">Import CSV</button>
+          <p class="editor__data-hint">
+            The first line names the columns and each later line is one row. A
+            value with commas or line breaks goes in double quotes. Import
+            replaces the rows on screen; Undo puts the old rows back.
+          </p>
+        </form>
+        <p v-if="dataNote" class="editor__data-note" role="alert">{{ dataNote }}</p>
+      </section>
+
       <div class="editor__body">
         <div class="editor__outline">
           <h3>Layers and objects</h3>
@@ -867,9 +959,13 @@ import {
   addTargetsOf,
   applyStock,
   addTypesFor,
+  addDataRow,
   assetTypeOf,
   assetsOf,
+  dataColumnsOf,
+  dataRowsOf,
   describe,
+  describeDataRow,
   describeTransform,
   duplicateObject,
   fieldsFor,
@@ -883,14 +979,17 @@ import {
   pointsText,
   readAsset,
   readBlankTemplate,
+  readDataCsv,
   readFieldNumber,
   readPoints,
   readSheetField,
   readTransform,
   removeAsset,
+  removeDataRow,
   removeLayer,
   removeObject,
   requiredFieldsFor,
+  setDataRows,
   transformFieldsFor,
 } from "../editor/document.js";
 
@@ -1002,6 +1101,17 @@ const uploadId = ref("");
 const uploading = ref(false);
 const assetNote = ref(null);
 const assetFileInput = ref(null);
+// The Data section (§4, §10): the row values the add form holds, the variable and
+// value of a first row when the document names no variable yet, the CSV text, the
+// row the preview renders, and the note the last data change left on screen.
+const dataValues = ref({});
+const dataNewName = ref("");
+const dataNewValue = ref("");
+const dataCsv = ref("");
+const dataNote = ref(null);
+// The chosen row of the preview, as the string index the field holds, or "" for
+// all rows: the document's own `data`, as the job renders it.
+const previewRow = ref("");
 const transformType = ref(TRANSFORM_TYPES[0]);
 const transformValues = ref({});
 const transformNote = ref(null);
@@ -1080,6 +1190,12 @@ const addFields = computed(() => requiredFieldsFor(addType.value));
 
 /** The assets the open document registers (§7.2). */
 const assets = computed(() => assetsOf(edited.value));
+
+/** The data rows the open document holds (§4, §10). */
+const dataRows = computed(() => dataRowsOf(edited.value));
+
+/** The columns the Add row form asks for: placeholders the content uses, then row keys. */
+const dataColumns = computed(() => dataColumnsOf(edited.value));
 
 /** The ids of the assets the open document registers (§8.3). */
 const assetIds = computed(() => {
@@ -1180,6 +1296,11 @@ async function open(id = templateId.value.trim(), discard = false) {
   assetSourceDraft.value = "";
   uploadId.value = "";
   uploadFile.value = null;
+  dataNote.value = null;
+  dataValues.value = {};
+  dataNewName.value = "";
+  dataNewValue.value = "";
+  dataCsv.value = "";
   discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
@@ -1294,6 +1415,11 @@ async function writeBlank(document) {
   assetSourceDraft.value = "";
   uploadId.value = "";
   uploadFile.value = null;
+  dataNote.value = null;
+  dataValues.value = {};
+  dataNewName.value = "";
+  dataNewValue.value = "";
+  dataCsv.value = "";
   discardPreview();
   try {
     const template = await request("/templates", { method: "POST", body: document });
@@ -1453,6 +1579,7 @@ function forgetAnswers() {
   transformNote.value = null;
   sheetNote.value = null;
   assetNote.value = null;
+  dataNote.value = null;
   historyNote.value = null;
   discardPreview();
 }
@@ -1835,6 +1962,93 @@ function removeTransform(at) {
   forgetAnswers();
   dirty.value = true;
   editNote.value = `Removed ${describeTransform(removed)} from ${object.id}. Save stores the change.`;
+}
+
+/**
+ * Remove the data row at `index` from the document (§4, §10).
+ *
+ * The rows after it keep their order and the screen forgets a chosen preview
+ * row, because its place in the list would name another record. The change joins
+ * the unsaved document, and the page and every answer on screen go.
+ */
+function dropDataRow(at) {
+  if (!edited.value || !removeDataRow(edited.value, at)) {
+    return;
+  }
+  previewRow.value = "";
+  forgetAnswers();
+  dirty.value = true;
+  dataNote.value = `Removed data row ${at + 1}. Save stores the change.`;
+}
+
+/**
+ * Add one data row from the form (§4, §10).
+ *
+ * When the document names variables or holds keys, the form asks for one value
+ * per column and the row takes them all. A document with no column asks for the
+ * first variable name and its value, so a row starts with the one key the writer
+ * names. Every value is text, which §4 accepts as a record value.
+ */
+function addDataRowEntry() {
+  if (!edited.value) {
+    return;
+  }
+  let values;
+  if (dataColumns.value.length) {
+    values = {};
+    for (const column of dataColumns.value) {
+      values[column] = String(dataValues.value[column] ?? "");
+    }
+  } else {
+    const name = dataNewName.value.trim();
+    if (!name) {
+      dataNote.value = "Name the variable this row holds, such as name for {{name}}.";
+      return;
+    }
+    if (/[{}]/.test(name)) {
+      dataNote.value = "A variable name cannot hold { or }.";
+      return;
+    }
+    values = { [name]: String(dataNewValue.value ?? "") };
+  }
+  addDataRow(edited.value, values);
+  dataValues.value = {};
+  dataNewName.value = "";
+  dataNewValue.value = "";
+  forgetAnswers();
+  dirty.value = true;
+  dataNote.value = `Added data row ${dataRows.value.length}: ${describeDataRow(values)}. Save stores the change.`;
+}
+
+/**
+ * Replace the document's data rows with the CSV the form holds (§4, §10).
+ *
+ * `readDataCsv()` reads the header and the records and refuses text the
+ * document cannot hold, so a refused import leaves the rows as they were. An
+ * import replaces the rows and clears the chosen preview row; Undo puts the old
+ * rows back in one step.
+ */
+function importDataCsv() {
+  if (!edited.value) {
+    return;
+  }
+  const read = readDataCsv(dataCsv.value);
+  if (read.note) {
+    dataNote.value = read.note;
+    return;
+  }
+  setDataRows(edited.value, read.rows);
+  dataCsv.value = "";
+  dataValues.value = {};
+  previewRow.value = "";
+  forgetAnswers();
+  dirty.value = true;
+  dataNote.value = `Imported ${read.rows.length} ${read.rows.length === 1 ? "data row" : "data rows"} from CSV. Save stores the change.`;
+}
+
+/** Remember the data row the Preview button and the live preview render. */
+function choosePreviewRow(event) {
+  previewRow.value = event.target.value;
 }
 
 /** Remove an asset from the document's registry (§7.2) when no image names it. */
@@ -2936,6 +3150,13 @@ function scheduleLive() {
 // edit path does not call it.
 watch(edited, scheduleLive, { deep: true });
 
+// Choosing another data row changes the page the preview shows, so the page and
+// any render still on its way go, and a live render starts again after the wait.
+watch(previewRow, () => {
+  discardPreview();
+  scheduleLive();
+});
+
 // Turning live preview on renders the document after the pause; turning it off
 // drops a render that is still waiting.
 watch(live, (on) => {
@@ -2959,6 +3180,7 @@ watch(edited, recordHistory, { deep: true });
 function resetHistory() {
   undoStack.value = [];
   redoStack.value = [];
+  previewRow.value = "";
   historyDoc = edited.value ? JSON.stringify(edited.value) : null;
   savedDoc = historyDoc;
   gestureBase = null;
@@ -3001,6 +3223,7 @@ function applyHistory(serialized) {
   edited.value = JSON.parse(serialized);
   selected.value = null;
   selectedLayer.value = null;
+  previewRow.value = "";
   pointsDraft.value = "";
   const layers = edited.value.layers ?? [];
   addTarget.value = layers.length ? `layers[${layers.length - 1}]` : "";
@@ -3124,6 +3347,26 @@ async function followPage(mine) {
 }
 
 /**
+ * The render job body the Preview button and the live preview submit: the
+ * document on screen, and, when the writer chose one data row, that row as the
+ * job's `data`.
+ *
+ * API §9.2.2 rule 3 sets the effective document's `data` to the job's payload
+ * when the job names one, in place of the document's rows. So the page shows the
+ * chosen row alone: in stock-grid mode it fills the first label and the other
+ * labels stay empty (§10.2).
+ */
+function previewBody() {
+  const rows = dataRowsOf(edited.value);
+  const at = previewRow.value === "" ? -1 : Number(previewRow.value);
+  const body = { document: edited.value, output: { format: "pdf" } };
+  if (Number.isInteger(at) && at >= 0 && at < rows.length) {
+    body.data = [rows[at]];
+  }
+  return body;
+}
+
+/**
  * Submit the document on screen as a render job and show the page beside it.
  *
  * API §8.7 accepts a `document` instead of a `template_id`, so the page is the
@@ -3137,7 +3380,7 @@ async function preview() {
   try {
     const started = await request("/render-jobs", {
       method: "POST",
-      body: { document: edited.value, output: { format: "pdf" } },
+      body: previewBody(),
     });
     // A change or a newer render while the submission was on its way makes this
     // job stale, so the screen forgets it and follows nothing.
@@ -3666,6 +3909,57 @@ onBeforeUnmount(() => {
 }
 
 .editor__asset-note {
+  margin: 0.75rem 0 0;
+  border-left: 3px solid #8a5a00;
+  padding-left: 0.75rem;
+}
+
+.editor__data {
+  margin: 1rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid #d8d8d3;
+}
+
+.editor__data h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+}
+
+.editor__data-hint {
+  margin: 0 0 0.5rem;
+  color: #5b5b54;
+}
+
+.editor__data-rows {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+
+.editor__data-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin-bottom: 0.35rem;
+}
+
+.editor__data-values {
+  font-size: 0.85em;
+  color: #5b5b54;
+  overflow-wrap: anywhere;
+}
+
+.editor__data-add,
+.editor__data-csv {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  margin-top: 0.75rem;
+}
+
+.editor__data-note {
   margin: 0.75rem 0 0;
   border-left: 3px solid #8a5a00;
   padding-left: 0.75rem;
