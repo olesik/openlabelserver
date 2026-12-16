@@ -17,8 +17,9 @@ Wave 6 (Frontend) per [MILESTONES.md](../MILESTONES.md). The application shell
 is in place: Vite, Vue 3, Vue Router and the header navigation. The jobs screen
 lists render jobs, submits one and links a completed job's output, and the
 preview screen submits one and shows the file it rendered. The library screen
-lists the stored templates and opens one in the editor, and the printers screen
-is a placeholder.
+lists the stored templates and opens one in the editor, the assets screen lists,
+uploads, downloads and deletes the stored assets, and the printers screen is a
+placeholder.
 
 ## Development
 
@@ -26,7 +27,7 @@ is a placeholder.
 cd frontend
 npm install
 npm run dev      # http://127.0.0.1:5173
-npm test         # shell, route, API client, jobs, preview, library and editor screen tests
+npm test         # shell, route, API client, jobs, preview, library, assets, stocks and editor screen tests
 npm run build    # dist/
 npm run test:browser   # every screen in the built bundle, in Chromium (see below)
 ```
@@ -100,6 +101,63 @@ reached from this screen rather than by copying an id. The link is a route of
 this application; `GET /v1/templates` is the only request this screen makes. It
 stores nothing, offers no create or delete, and does not offer the `filter` and
 `sort` parameters the operation publishes.
+
+## Assets
+
+`src/views/AssetsView.vue` is the asset manager screen. It reads one page of
+`GET /v1/assets` at a time (API §8.6) and tables each asset's name, id, content
+type, size in bytes, SHA-256 digest and creation time, with the same §6.2 pager
+the jobs and library screens use. A field the resource omits shows a dash rather
+than a guess. An empty catalog says so, and a read the server rejected shows the
+problem document's `detail` and its `errors` until Refresh reads the page again.
+
+A Content type choice above the table narrows the list through the `content_type`
+query parameter API §8.6 publishes; the form does not offer the generic `filter`
+because this collection matches media types instead. Find reads page one of the
+chosen type, and the choice travels with every page and with Refresh, so paging
+keeps the filter. A type that matches nothing says so rather than reporting an
+empty catalog.
+
+Each row links its Download to `/v1/assets/{asset_id}/content`, or to the `url`
+the resource published when it gave one, built by `url()` in
+`src/api/client.js`. The browser requests the bytes directly, so the screen never
+decodes them; the `download` attribute names the file with the asset's `name`,
+or its id when the name is empty. The screen does not call
+`GET /v1/assets/{asset_id}` because each row of the list already carries the
+metadata the `Asset` schema publishes.
+
+A form under the table uploads a file through `POST /v1/assets` (API §8.6). The
+form states the three fields the operation publishes: `file` is required, while
+`name` and the `content_type` hint are optional. An empty optional field is left
+out of the multipart body, so the server falls back to the file's own name and
+media type. The content type choice offers the six types §8.6 accepts:
+`image/png`, `image/jpeg`, `image/svg+xml`, `font/ttf`, `font/otf` and
+`application/octet-stream`. The bound `FormData` is sent as it is, so the browser
+sets the multipart boundary. A missing file is refused before anything is sent;
+a file the server refuses shows its problem document and §5.3 field errors above
+the table, and the form keeps the values still to send. After an upload the form
+clears, a note names the stored asset's id, content type and size, and the table
+reads the page again so it shows what the server holds.
+
+Each row ends in an Actions cell that holds the Download link and the Delete
+button. Delete first asks, naming the asset and saying there is no undo, and only
+the Delete it button that replaces it sends `DELETE /v1/assets/{asset_id}` (API
+§8.6), so one mistyped click cannot remove an asset; Cancel keeps it. The
+question takes the row's Actions cell until the writer answers. After the delete
+the screen reads the page again, and a delete that empties the last page steps
+back one page. The operation answers `204`, or the §5.2 `404` for an asset
+another writer removed since the page was read, so a refusal keeps the server's
+own reason on screen and the row stays.
+
+`tests/assets.test.js` mounts the screen against a mocked `fetch` and pins the
+list and its metadata, the empty catalog, paging, the content type filter kept
+across pagination and Refresh, the multipart upload with and without the optional
+fields, the missing-file refusal, the server's refusal and form values kept, the
+delete question and Cancel, the delete and the page read again, the step back
+from an emptied page, a refused delete's reason and a failed read with Refresh.
+The browser smoke test opens the screen against the stub API, which answers an
+empty asset list. No browser has exercised the upload, download or delete
+against a live backend.
 
 ## Stocks
 
@@ -723,8 +781,8 @@ shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
 0.5, the layer moved back drew first, and Add a layer made a third layer above
 the other two. No browser has shown the preview, the live preview, the undo
 history, the duplicate button, the Delete button, the order buttons, the Assets
-section, the Data rows section, the Document and output form, the sheet view or
-the draft autosave prompt against a live backend.
+section, the Data rows section, the Document and output form, the sheet view,
+the draft autosave prompt or the assets screen against a live backend.
 
 ## Preview
 
@@ -754,10 +812,11 @@ see a bundle that builds but does not run: a router path the server answers with
 a 404, a module that throws as it loads, a component that fails to mount in
 Chromium. The smoke test loads the built `dist/` through
 `scripts/frontend_server.py` — the server the `app` image runs — with `/v1`
-forwarded to `tests/browser/stub_backend.py`, and requires each of the five
+forwarded to `tests/browser/stub_backend.py`, and requires each of the seven
 screens to render its heading and the shell with no uncaught error in the page.
-Two more cases cover the root redirect and the jobs list, which must show the
-empty catalog the stub answered, so a bundle that cannot reach `/v1` fails too.
+Four more cases cover the root redirect and the jobs, stocks, library and assets
+lists, which must show the empty catalog the stub answered, so a bundle that
+cannot reach `/v1` fails too.
 
 ```bash
 npx playwright install chromium   # once per machine
@@ -765,8 +824,9 @@ npm run build
 npm run test:browser
 ```
 
-The stub API answers `/v1/health` and `GET /v1/render-jobs` with the §6.2
-envelope and serves nothing else; it stores nothing and is not the backend. The
+The stub API answers `/v1/health` and the collection lists (`/v1/render-jobs`,
+`/v1/templates`, `/v1/stocks` and `/v1/assets`) with the §6.2 envelope and
+serves nothing else; it stores nothing and is not the backend. The
 configuration starts both servers on `127.0.0.1:4173` and `127.0.0.1:8100`, so a
 dev server on `:5173` neither answers for the bundle nor hides a broken build.
 `OLS_PYTHON` names the Python that starts them when `python3` is not the right

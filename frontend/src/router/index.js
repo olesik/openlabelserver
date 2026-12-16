@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 
+import AssetsView from "../views/AssetsView.vue";
 import EditorView from "../views/EditorView.vue";
 import JobsView from "../views/JobsView.vue";
 import LibraryView from "../views/LibraryView.vue";
@@ -26,6 +27,12 @@ export const routes = [
     name: "library",
     component: LibraryView,
     meta: { title: "Library" },
+  },
+  {
+    path: "/assets",
+    name: "assets",
+    component: AssetsView,
+    meta: { title: "Assets" },
   },
   {
     path: "/stocks",
