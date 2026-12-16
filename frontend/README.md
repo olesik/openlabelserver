@@ -232,6 +232,18 @@ page, because the document did not change. Leaving the screen stops the polling.
 The preview is PDF only, because a frame shows one; PostScript stays with the
 Preview screen.
 
+The Live preview checkbox under the form makes the editor render the document
+again after the writer pauses. It starts off. When it is on, each change to the
+document waits 0.6 seconds before the screen submits a render job, so a run of
+keystrokes makes one job, and a new change starts the wait again. The manual
+Preview button stays and renders at once; pressing it drops a live render that is
+still waiting. A change to the document, a newer render or the manual button makes
+an older job stale: the screen stops following that job and ignores any answer it
+still sends, including a job the server started late and a poll that returns after
+the screen moved on, so a slow job cannot replace the page of a newer document.
+Switching Live preview off drops a waiting render, and leaving the screen drops it
+too. A live preview stores nothing, like the manual button.
+
 Create stores a new template from the document on screen. `POST /v1/templates` is
 the operation API §8.3 publishes for that: it takes a whole RenderSpec document,
 validates it and stores it under `document.id`. The form asks for a new id and a
@@ -475,7 +487,11 @@ removed when cleared, the required properties that keep their value, the
 validate and save requests, the answers a change clears, the save's own answer,
 the reasons shown on a rejection, the preview (the submitted `document`, the page
 and its file, a fresh job per press, the page dropped on a change, a failed job's
-reason and the stop on unmount), the template the form creates with its reasons,
+reason and the stop on unmount, and the live preview: a page rendered after the
+typing pauses and again on each change, an older job's poll and submission ignored
+once a newer render starts, nothing rendered while it is off, the manual button
+cancelling a waiting render, and a waiting render stopped when the toggle turns
+off or the screen is left), the template the form creates with its reasons,
 the blank template the form starts with its document and the template it then
 edits, the id and the name it refuses, the question before a blank template
 replaces unsaved changes, and the reason a refused store shows, the
@@ -547,8 +563,8 @@ label: a layer renamed to `Entered` kept its five objects on the canvas, hiding
 `Border Layer` left only the five text shapes, an opacity of 0.5 drew every text
 shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
 0.5, the layer moved back drew first, and Add a layer made a third layer above
-the other two. No browser has shown the preview, the Delete button, the order
-buttons or the Assets section against a live backend.
+the other two. No browser has shown the preview, the live preview, the Delete
+button, the order buttons or the Assets section against a live backend.
 
 ## Preview
 

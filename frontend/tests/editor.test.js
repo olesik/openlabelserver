@@ -3468,6 +3468,11 @@ describe("the label editor's preview", () => {
     await advance();
   }
 
+  /** Turn the Live preview checkbox on, as a writer does. */
+  async function liveOn(wrapper) {
+    await wrapper.find("input[name='live_preview']").setValue(true);
+  }
+
   it("renders the document on screen as a render job and shows the page beside the form", async () => {
     const fetch = fetches(
       answer({ body: template() }),
@@ -3622,6 +3627,198 @@ describe("the label editor's preview", () => {
     await advance();
 
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("renders the page after the typing pauses when live preview is on", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ status: 202, body: job({ id: "rnd_live0001", status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.7" }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await liveOn(wrapper);
+    await wrapper.find("#object-content").setValue("Live");
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    // A pause shorter than the wait starts it again, so typing makes one job.
+    await advance(300);
+    await wrapper.find("#object-content").setValue("Live edit");
+    await advance(300);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await advance(300);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const [target, init] = fetch.mock.calls[1];
+    expect(target).toBe("/v1/render-jobs");
+    expect(init.method).toBe("POST");
+    const sent = JSON.parse(init.body);
+    expect(sent.document.layers[1].objects[0].content).toBe("Live edit");
+    expect(wrapper.find("iframe").attributes("src")).toBe("blob:editor");
+    expect(wrapper.find(".editor__preview a").attributes("download")).toBe(
+      "rnd_live0001.pdf",
+    );
+  });
+
+  it("ignores a stale job whose poll answers after a live change", async () => {
+    const fetch = vi.fn();
+    fetch.mockResolvedValueOnce(answer({ body: template() }));
+    fetch.mockResolvedValueOnce(
+      answer({ status: 202, body: job({ id: "rnd_old", status: "queued" }) }),
+    );
+    let answerOld;
+    fetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerOld = resolve;
+        }),
+    );
+    fetch.mockResolvedValueOnce(
+      answer({ status: 202, body: job({ id: "rnd_new", status: "queued" }) }),
+    );
+    fetch.mockResolvedValueOnce(
+      answer({ body: job({ id: "rnd_new", status: "completed" }) }),
+    );
+    fetch.mockResolvedValueOnce(answer({ type: "application/pdf", file: "%PDF-1.8" }));
+    vi.stubGlobal("fetch", fetch);
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await liveOn(wrapper);
+    await wrapper.find("#object-content").setValue("First");
+    await advance(600);
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[2][0]).toBe("/v1/render-jobs/rnd_old");
+
+    await wrapper.find("#object-content").setValue("Second");
+    await advance(600);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(wrapper.find(".editor__preview-status").text()).toContain("rnd_new");
+
+    // The older job answers now, and the screen keeps following the newer one.
+    answerOld(answer({ body: job({ id: "rnd_old", status: "completed" }) }));
+    await flushPromises();
+    expect(wrapper.find(".editor__preview-status").text()).toContain("rnd_new");
+    expect(wrapper.find(".editor__preview-status").text()).not.toContain("rnd_old");
+    expect(fetch).toHaveBeenCalledTimes(4);
+
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(6);
+    expect(fetch.mock.calls[4][0]).toBe("/v1/render-jobs/rnd_new");
+    expect(fetch.mock.calls[5][0]).toBe("/v1/render-jobs/rnd_new/output");
+    expect(wrapper.find(".editor__preview a").attributes("download")).toBe(
+      "rnd_new.pdf",
+    );
+  });
+
+  it("ignores a stale submission whose answer arrives after a newer render", async () => {
+    const fetch = vi.fn();
+    fetch.mockResolvedValueOnce(answer({ body: template() }));
+    let answerOld;
+    fetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerOld = resolve;
+        }),
+    );
+    fetch.mockResolvedValueOnce(
+      answer({ status: 202, body: job({ id: "rnd_new", status: "queued" }) }),
+    );
+    fetch.mockResolvedValueOnce(
+      answer({ body: job({ id: "rnd_new", status: "completed" }) }),
+    );
+    fetch.mockResolvedValueOnce(answer({ type: "application/pdf", file: "%PDF-1.8" }));
+    vi.stubGlobal("fetch", fetch);
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await liveOn(wrapper);
+    await wrapper.find("#object-content").setValue("First");
+    await advance(600);
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await wrapper.find("#object-content").setValue("Second");
+    await advance(600);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(wrapper.find(".editor__preview-status").text()).toContain("rnd_new");
+
+    answerOld(answer({ status: 202, body: job({ id: "rnd_old", status: "completed" }) }));
+    await flushPromises();
+    expect(wrapper.find(".editor__preview-status").text()).toContain("rnd_new");
+    expect(wrapper.find(".editor__preview-status").text()).not.toContain("rnd_old");
+    expect(fetch).toHaveBeenCalledTimes(3);
+
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(fetch.mock.calls[3][0]).toBe("/v1/render-jobs/rnd_new");
+    expect(wrapper.find(".editor__preview a").attributes("download")).toBe(
+      "rnd_new.pdf",
+    );
+  });
+
+  it("renders nothing after a change while live preview is off", async () => {
+    const fetch = fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+    await advance(1000);
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.find("iframe").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Press Preview to render the document on screen.");
+  });
+
+  it("keeps the manual Preview button and cancels the waiting live render", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ status: 202, body: job({ id: "rnd_manual1", status: "completed" }) }),
+      answer({ type: "application/pdf", file: "%PDF-1.7" }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await liveOn(wrapper);
+    await wrapper.find("#object-content").setValue("Edited");
+    await advance(300);
+    await press(wrapper, "Preview");
+    await advance(300);
+    await advance();
+
+    const posts = fetch.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(wrapper.find(".editor__preview a").attributes("download")).toBe(
+      "rnd_manual1.pdf",
+    );
+  });
+
+  it("stops a waiting live render when the toggle turns off or the screen is left", async () => {
+    const fetch = fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await liveOn(wrapper);
+    await wrapper.find("#object-content").setValue("Edited");
+    await advance(300);
+    await wrapper.find("input[name='live_preview']").setValue(false);
+    await advance(1000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await liveOn(wrapper);
+    await wrapper.find("#object-content").setValue("Edited again");
+    await advance(300);
+    wrapper.unmount();
+    await advance(1000);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("opens the template the Library linked to", async () => {
