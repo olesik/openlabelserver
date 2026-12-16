@@ -194,6 +194,28 @@ refused value leaves the document as it was and does not mark it unsaved. The Ad
 form applies the same bounds to the required numbers it asks for. So a change
 cannot make a document the server must reject.
 
+The Document and output form edits the document's name and description
+(RenderSpec §4.1) and its `output` options (§4.2). The Name field keeps the
+stored name when it is cleared or blank, because §4 requires every document to
+state one, and the heading above the form follows the new name. Clearing the
+Description field removes the property, because §4 makes it optional. The output
+form offers the values §4.2 publishes: `format` (`pdf` or `postscript`),
+`color_space` (`rgb`, `cmyk` or `grayscale`), `resolution_dpi` (a whole number of
+72 or more) and `pdf_version` (`1.3` to `1.7`, `a-1b`, `a-2b`, `a-3b`). A choice
+left at Default is absent from the document, so the renderer applies the default
+§4.2 gives (rgb, 300 dpi, PDF 1.4). `embed_fonts` and `compress` default to true,
+so their boxes start checked: unchecking stores `false`, and checking removes the
+property again so the default applies. `readDocumentName()`, `readOutputChoice()`,
+`readOutputDpi()` and `setOutputValue()` in `src/editor/document.js` check each
+value against §4.1 and §4.2, so a blank name or a resolution that is not a whole
+number of 72 or more is refused with the reason in the form's note and the stored
+value kept. A cleared output option is removed, and the output that loses its
+last option is dropped, because §4 holds `output` as optional. A change to the
+name, description or output joins the unsaved document, clears the answers on
+screen and drops the preview page. The Preview button still submits its render
+job as `format: pdf`, because the frame shows a PDF; the document's own `output`
+options are stored for the render and print jobs that use the document.
+
 Start a blank template asks for a New template ID and a Name and stores, through
 `POST /v1/templates` (API §8.3), the blank RenderSpec document `readBlankTemplate()`
 in `src/editor/document.js` makes: `renderspec` `1.0`, the id and name the form
@@ -561,7 +583,9 @@ blank one with a page and one empty layer, changes the objects the document hold
 renders it beside the form and stores a copy of it under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
 `fetch` and pins the read, the fields offered per object type, the property
 removed when cleared, the required properties that keep their value, the numbers
-the schema bounds kept where a value outside them is refused, the
+the schema bounds kept where a value outside them is refused, the document name
+and description edited with a blank name kept, the output options edited and
+cleared back to the defaults, the
 validate and save requests, the answers a change clears, the save's own answer,
 the reasons shown on a rejection, the preview (the submitted `document`, the page
 and its file, a fresh job per press, the page dropped on a change, a failed job's
@@ -654,7 +678,8 @@ shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
 0.5, the layer moved back drew first, and Add a layer made a third layer above
 the other two. No browser has shown the preview, the live preview, the undo
 history, the duplicate button, the Delete button, the order buttons, the Assets
-section or the Data rows section against a live backend.
+section, the Data rows section or the Document and output form against a live
+backend.
 
 ## Preview
 

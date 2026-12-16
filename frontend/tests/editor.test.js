@@ -3828,6 +3828,131 @@ describe("the label editor's duplicate", () => {
   });
 });
 
+describe("the label editor's document and output", () => {
+  it("edits the name and description and keeps a name the schema requires", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.find("h2").text()).toBe("Shipping label");
+    expect(wrapper.find("input[name='document_name']").element.value).toBe(
+      "Shipping label",
+    );
+    expect(wrapper.find("textarea[name='document_description']").element.value).toBe(
+      "",
+    );
+
+    // §4.1: an empty name is refused and the field shows the stored name again.
+    await wrapper.find("input[name='document_name']").setValue("");
+    expect(wrapper.find("input[name='document_name']").element.value).toBe(
+      "Shipping label",
+    );
+    expect(wrapper.find(".editor__document-note").text()).toContain(
+      "RenderSpec requires a name for the document (§4.1), so the editor keeps its value.",
+    );
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+
+    await wrapper.find("input[name='document_name']").setValue("Parcel label");
+    expect(wrapper.find("h2").text()).toBe("Parcel label");
+    await wrapper
+      .find("textarea[name='document_description']")
+      .setValue("A label for parcels.");
+    expect(wrapper.find(".editor__document-note").text()).toContain(
+      "Changed the document description.",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Validate");
+    let sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.name).toBe("Parcel label");
+    expect(sent.description).toBe("A label for parcels.");
+
+    // §4 holds the description as optional, so clearing it removes the property.
+    await wrapper.find("textarea[name='document_description']").setValue("");
+    expect(wrapper.find(".editor__document-note").text()).toContain(
+      "Removed the document description.",
+    );
+    await press(wrapper, "Validate");
+    sent = JSON.parse(fetch.mock.calls[2][1].body);
+    expect(sent.name).toBe("Parcel label");
+    expect(sent).not.toHaveProperty("description");
+  });
+
+  it("edits the output options and removes one cleared back to its default", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.find("select[name='output_format']").element.value).toBe("");
+    expect(wrapper.find("select[name='output_color_space']").element.value).toBe("");
+    expect(wrapper.find("select[name='output_pdf_version']").element.value).toBe("");
+    expect(wrapper.find("input[name='output_resolution_dpi']").element.value).toBe("");
+    // §4.2: both boolean options default to true when the document states nothing.
+    expect(wrapper.find("input[name='output_embed_fonts']").element.checked).toBe(true);
+    expect(wrapper.find("input[name='output_compress']").element.checked).toBe(true);
+
+    await wrapper.find("select[name='output_format']").setValue("postscript");
+    await wrapper.find("select[name='output_color_space']").setValue("cmyk");
+    await wrapper.find("select[name='output_pdf_version']").setValue("1.6");
+    await wrapper.find("input[name='output_resolution_dpi']").setValue("600");
+
+    // §4.2: a resolution below 72 dpi, or not a whole number, is refused.
+    await wrapper.find("input[name='output_resolution_dpi']").setValue("100.5");
+    expect(wrapper.find("input[name='output_resolution_dpi']").element.value).toBe(
+      "600",
+    );
+    expect(wrapper.find(".editor__document-note").text()).toContain(
+      "RenderSpec requires an output resolution of 72 dpi or more as a whole number (§4.2), so the editor keeps its value.",
+    );
+    await wrapper.find("input[name='output_resolution_dpi']").setValue("60");
+    expect(wrapper.find("input[name='output_resolution_dpi']").element.value).toBe(
+      "600",
+    );
+
+    await wrapper.find("input[name='output_embed_fonts']").setValue(false);
+    expect(wrapper.find("input[name='output_embed_fonts']").element.checked).toBe(false);
+    expect(wrapper.find(".editor__document-note").text()).toContain(
+      "Set the output embed_fonts to false.",
+    );
+    await wrapper.find("input[name='output_compress']").setValue(false);
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Validate");
+    let sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.output).toEqual({
+      format: "postscript",
+      color_space: "cmyk",
+      pdf_version: "1.6",
+      resolution_dpi: 600,
+      embed_fonts: false,
+      compress: false,
+    });
+
+    // A cleared option is removed, and the last one removed drops `output`.
+    await wrapper.find("select[name='output_format']").setValue("");
+    await wrapper.find("select[name='output_color_space']").setValue("");
+    await wrapper.find("select[name='output_pdf_version']").setValue("");
+    await wrapper.find("input[name='output_resolution_dpi']").setValue("");
+    await wrapper.find("input[name='output_embed_fonts']").setValue(true);
+    expect(wrapper.find("input[name='output_embed_fonts']").element.checked).toBe(true);
+    await wrapper.find("input[name='output_compress']").setValue(true);
+
+    await press(wrapper, "Validate");
+    sent = JSON.parse(fetch.mock.calls[2][1].body);
+    expect(sent).not.toHaveProperty("output");
+    expect(wrapper.find("input[name='output_embed_fonts']").element.checked).toBe(true);
+    expect(wrapper.find("input[name='output_compress']").element.checked).toBe(true);
+  });
+});
+
 describe("the label editor's data rows", () => {
   /** The fixture with `{{name}}` in the text and `{{sku}}` in the barcode content. */
   function variableDocument(rows) {

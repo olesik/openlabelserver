@@ -1379,6 +1379,102 @@ export function readStock(values) {
 }
 
 /**
+ * RenderSpec §4.2: the choices the document's `output` object may state for its
+ * format, colour space and PDF version, and the smallest rasterization resolution
+ * the schema accepts.
+ */
+export const OUTPUT_FORMATS = ["pdf", "postscript"];
+export const OUTPUT_COLOR_SPACES = ["rgb", "cmyk", "grayscale"];
+export const OUTPUT_PDF_VERSIONS = ["1.3", "1.4", "1.5", "1.6", "1.7", "a-1b", "a-2b", "a-3b"];
+export const MIN_RESOLUTION_DPI = 72;
+
+/**
+ * The document name from the form (§4.1): `{ name }` for text that is not blank,
+ * or `{ note }` when the name is empty, which §4 requires every document to state.
+ *
+ * The name is kept as typed, so a space between words is not trimmed away while
+ * the writer types.
+ */
+export function readDocumentName(raw) {
+  const text = String(raw ?? "");
+  if (text.trim() === "") {
+    return {
+      note: "RenderSpec requires a name for the document (§4.1), so the editor keeps its value.",
+    };
+  }
+  return { name: text };
+}
+
+/**
+ * One enumerated `output` property from the form (§4.2): `{ value }` for a value
+ * the schema publishes, `{ value: undefined }` for the empty choice that clears
+ * the property so the default applies, or `{ note }` for a value it rejects.
+ */
+export function readOutputChoice(field, raw) {
+  const options = {
+    format: OUTPUT_FORMATS,
+    color_space: OUTPUT_COLOR_SPACES,
+    pdf_version: OUTPUT_PDF_VERSIONS,
+  }[field];
+  if (!options) {
+    return { note: `RenderSpec publishes no output property ${field} (§4.2).` };
+  }
+  const value = String(raw ?? "").trim();
+  if (value === "") {
+    return { value: undefined };
+  }
+  if (!options.includes(value)) {
+    return {
+      note: `RenderSpec holds an output's ${field} as one of ${options.join(", ")} (§4.2), so the editor keeps its value.`,
+    };
+  }
+  return { value };
+}
+
+/**
+ * The output resolution from the form (§4.2): `{ value }` for a whole number of
+ * 72 or more, or `{ note }` for a value the schema rejects.
+ */
+export function readOutputDpi(raw) {
+  const value = readNumber(raw);
+  if (value === null || !Number.isInteger(value) || value < MIN_RESOLUTION_DPI) {
+    return {
+      note: `RenderSpec requires an output resolution of ${MIN_RESOLUTION_DPI} dpi or more as a whole number (§4.2), so the editor keeps its value.`,
+    };
+  }
+  return { value };
+}
+
+/**
+ * Write one property of the document's `output` object (§4.2), or remove it when
+ * `value` is undefined.
+ *
+ * The property is optional until the first one is written, and an output whose
+ * last property goes is dropped too, because §4 holds `output` as optional. A
+ * property that is removed leaves the default §4.2 gives it in force, because
+ * the renderer applies that default when the document states nothing.
+ */
+export function setOutputValue(document, field, value) {
+  if (!document) {
+    return false;
+  }
+  if (value === undefined) {
+    if (document.output && typeof document.output === "object") {
+      delete document.output[field];
+      if (Object.keys(document.output).length === 0) {
+        delete document.output;
+      }
+    }
+    return true;
+  }
+  if (!document.output || typeof document.output !== "object") {
+    document.output = {};
+  }
+  document.output[field] = value;
+  return true;
+}
+
+/**
  * The blank RenderSpec document a new template starts from (§4, §5.1, §6): a
  * 100 × 60 mm page and one empty layer, so the schema accepts it before the writer
  * adds anything.
