@@ -826,7 +826,12 @@ npm run test:browser
 
 The stub API answers `/v1/health` and the collection lists (`/v1/render-jobs`,
 `/v1/templates`, `/v1/stocks` and `/v1/assets`) with the §6.2 envelope and
-serves nothing else; it stores nothing and is not the backend. The
+serves nothing else; it stores nothing and is not the backend.
+
+`build.assetsDir` in `vite.config.js` names `/static` for the bundle's hashed JS
+and CSS instead of Vite's default `assets/`, because the Assets screen lives at
+`/assets`. With the default directory, the server answered that router path with
+the bundle's directory (a 404) instead of `index.html`. The
 configuration starts both servers on `127.0.0.1:4173` and `127.0.0.1:8100`, so a
 dev server on `:5173` neither answers for the bundle nor hides a broken build.
 `OLS_PYTHON` names the Python that starts them when `python3` is not the right
