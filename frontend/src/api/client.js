@@ -39,12 +39,14 @@ export class ApiProblem extends Error {
  *
  * A path that already starts with `BASE_PATH` is kept as it is, so the
  * `output_url` a resource publishes (`/v1/render-jobs/rnd_1/output`) is not
- * prefixed a second time. `query` drops `undefined` and `null` values, so an
- * omitted filter is not written as the string `undefined`.
+ * prefixed a second time. An absolute API URI the server published — an asset's
+ * `url`, say — is asked of this same origin by its path, because behind the
+ * frontend server the host such a URI names is the backend's own address, which
+ * the browser cannot reach. An absolute URL outside the API is left as it is.
+ * `query` drops `undefined` and `null` values, so an omitted filter is not written
+ * as the string `undefined`.
  */
 export function url(path, query) {
-  const suffix = path.startsWith("/") ? path : `/${path}`;
-  const under = suffix === BASE_PATH || suffix.startsWith(`${BASE_PATH}/`);
   const search = new URLSearchParams();
   for (const [name, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== null) {
@@ -52,6 +54,16 @@ export function url(path, query) {
     }
   }
   const text = search.toString();
+  if (/^https?:\/\//i.test(path)) {
+    const absolute = new URL(path);
+    const under = absolute.pathname === BASE_PATH || absolute.pathname.startsWith(`${BASE_PATH}/`);
+    if (!under) {
+      return path;
+    }
+    return `${absolute.pathname}${absolute.search}${text ? `&${text}` : ""}`;
+  }
+  const suffix = path.startsWith("/") ? path : `/${path}`;
+  const under = suffix === BASE_PATH || suffix.startsWith(`${BASE_PATH}/`);
   return `${under ? "" : BASE_PATH}${suffix}${text ? `?${text}` : ""}`;
 }
 

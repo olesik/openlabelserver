@@ -118,9 +118,12 @@ chosen type, and the choice travels with every page and with Refresh, so paging
 keeps the filter. A type that matches nothing says so rather than reporting an
 empty catalog.
 
-Each row links its Download to `/v1/assets/{asset_id}/content`, or to the `url`
-the resource published when it gave one, built by `url()` in
-`src/api/client.js`. The browser requests the bytes directly, so the screen never
+Each row links its Download to `/v1/assets/{asset_id}/content`. The `url` the
+resource publishes is an absolute URI naming the API, which behind the frontend
+server is the backend's internal address that the browser cannot reach, so
+`url()` in `src/api/client.js` asks an absolute API URI of this same origin by its
+path; the link becomes `/v1/assets/{asset_id}/content`, like a link the API
+published relative. The browser requests the bytes directly, so the screen never
 decodes them; the `download` attribute names the file with the asset's `name`,
 or its id when the name is empty. The screen does not call
 `GET /v1/assets/{asset_id}` because each row of the list already carries the

@@ -93,6 +93,17 @@ describe("the API client", () => {
     );
   });
 
+  it("asks an absolute API URI of this origin by its path", () => {
+    expect(url("http://backend:8000/v1/assets/ast_1/content")).toBe(
+      "/v1/assets/ast_1/content",
+    );
+    expect(url("https://labels.example.test/v1/assets/ast_1/content")).toBe(
+      "/v1/assets/ast_1/content",
+    );
+    expect(url("http://127.0.0.1:8011/v1/assets?page=1")).toBe("/v1/assets?page=1");
+    expect(url("https://cdn.example.test/logo.png")).toBe("https://cdn.example.test/logo.png");
+  });
+
   it("answers a 204 as null", async () => {
     fakeFetch(answer({ status: 204 }));
     await expect(request("/templates/probe", { method: "DELETE" })).resolves.toBeNull();
