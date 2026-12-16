@@ -91,6 +91,25 @@
         </ul>
       </template>
     </p>
+    <!-- A draft this browser stored for the template offers the unsaved edits
+         back after a reload, a crash or a closed tab. -->
+    <div
+      v-if="draftOffer"
+      class="editor__draft"
+      role="alertdialog"
+      aria-labelledby="editor-draft-question"
+    >
+      <p id="editor-draft-question">
+        A draft of the template {{ draftOffer.id }} with unsaved changes is saved
+        in this browser{{ draftSavedAt ? ` from ${draftSavedAt}` : "" }}. Restore
+        it or discard it.
+      </p>
+      <button type="button" @click="restoreDraft">Restore the draft</button>
+      <button type="button" @click="discardDraft">Discard the draft</button>
+    </div>
+    <p v-if="draftNote" class="editor__draft-note" role="status">{{ draftNote }}</p>
+    <p v-if="draftProblem" class="editor__problem" role="alert">{{ draftProblem }}</p>
+
     <p v-if="opening">Reading the template…</p>
     <p v-if="pendingStock" class="editor__pending-stock" role="status">
       The stock {{ pendingStock.document?.metadata?.name ?? pendingStock.id }} is chosen.
@@ -1181,6 +1200,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 
 import { request, requestFile } from "../api/client.js";
+import { readDraft, removeDraft, writeDraft } from "../editor/draft.js";
 import {
   canvasPageOf,
   canvasShapesOf,
@@ -1319,6 +1339,11 @@ const blanking = ref(false);
 // answer will do: open the template `id`, start the blank `document`, or leave for
 // the place `to`.
 const unsaved = ref(null);
+// The browser-stored draft offered back when a template opens, the note the last
+// draft action left, and the reason a draft could not be stored.
+const draftOffer = ref(null);
+const draftNote = ref(null);
+const draftProblem = ref(null);
 // Set while the answer to the leave question is on its way, so the route guard
 // lets that one navigation pass.
 let leaveAllowed = false;
@@ -1550,6 +1575,9 @@ async function open(id = templateId.value.trim(), discard = false) {
     return;
   }
   unsaved.value = null;
+  draftOffer.value = null;
+  draftNote.value = null;
+  draftProblem.value = null;
   templateId.value = id;
   opening.value = true;
   problem.value = null;
@@ -1579,6 +1607,17 @@ async function open(id = templateId.value.trim(), discard = false) {
     selectedLayer.value = null;
     dirty.value = false;
     resetHistory();
+    // A draft this browser stored for the template offers its edits back, unless
+    // the draft matches the stored document, in which case there is nothing to
+    // restore and the leftover entry goes.
+    const draft = readDraft(templateId.value);
+    if (draft) {
+      if (JSON.stringify(draft.document) !== JSON.stringify(edited.value)) {
+        draftOffer.value = draft;
+      } else {
+        removeDraft(templateId.value);
+      }
+    }
     newId.value = "";
     newName.value = `${edited.value.name ?? id} copy`;
     // A new object joins the last layer until the writer names another place.
@@ -1629,6 +1668,11 @@ function discardChanges() {
   unsaved.value = null;
   if (!question) {
     return;
+  }
+  // The writer chose to discard the edits on screen, so the browser draft of them
+  // goes too and the next open of that template offers nothing.
+  if (edited.value) {
+    removeDraft(edited.value.id ?? templateId.value);
   }
   if (question.kind === "open") {
     open(question.id, true);
@@ -1698,6 +1742,7 @@ async function writeBlank(document) {
     selectedLayer.value = null;
     dirty.value = false;
     resetHistory();
+    removeDraft(edited.value.id ?? document.id);
     newId.value = "";
     newName.value = `${edited.value.name ?? document.name} copy`;
     const layers = edited.value.layers ?? [];
@@ -1850,8 +1895,68 @@ function forgetAnswers() {
   assetNote.value = null;
   dataNote.value = null;
   documentNote.value = null;
+  draftNote.value = null;
   historyNote.value = null;
   discardPreview();
+}
+
+/** The saved time of the offered draft, in the browser's own date and time format. */
+const draftSavedAt = computed(() => {
+  const savedAt = draftOffer.value?.saved_at;
+  if (!savedAt) {
+    return "";
+  }
+  const date = new Date(savedAt);
+  return Number.isNaN(date.getTime()) ? savedAt : date.toLocaleString();
+});
+
+/**
+ * Put the offered draft back on the screen.
+ *
+ * The stored template stays the saved baseline, so the restored document is
+ * marked unsaved until Save stores it. The history starts again at the draft,
+ * because the draft may be older than the changes the screen held; the draft
+ * stays in the browser until it is saved, discarded or changed.
+ */
+function restoreDraft() {
+  const offer = draftOffer.value;
+  draftOffer.value = null;
+  if (!offer || !edited.value) {
+    return;
+  }
+  edited.value = JSON.parse(JSON.stringify(offer.document));
+  selected.value = null;
+  selectedLayer.value = null;
+  previewRow.value = "";
+  sheetView.value = false;
+  pointsDraft.value = "";
+  const layers = edited.value.layers ?? [];
+  addTarget.value = layers.length ? `layers[${layers.length - 1}]` : "";
+  if (!addTypes.value.includes(addType.value)) {
+    addType.value = addTypes.value[0];
+  }
+  resetAddFields();
+  undoStack.value = [];
+  redoStack.value = [];
+  gestureBase = null;
+  historyDoc = JSON.stringify(edited.value);
+  dirty.value = historyDoc !== savedDoc;
+  forgetAnswers();
+  draftNote.value =
+    "Restored the draft saved in this browser. Save stores it in the template.";
+}
+
+/** Throw the offered draft away and remove it from this browser's storage. */
+function discardDraft() {
+  const offer = draftOffer.value;
+  draftOffer.value = null;
+  if (!offer) {
+    return;
+  }
+  removeDraft(offer.id ?? edited.value?.id ?? templateId.value);
+  draftNote.value =
+    "Discarded the draft saved in this browser. The template on screen is the stored one.";
+  draftProblem.value = null;
 }
 
 /**
@@ -3441,6 +3546,7 @@ async function save() {
     selectedLayer.value = null;
     dirty.value = false;
     resetHistory();
+    removeDraft(edited.value.id ?? templateId.value);
   } catch (error) {
     problem.value = error;
   } finally {
@@ -3471,6 +3577,7 @@ async function create() {
   requiredNote.value = null;
   editNote.value = null;
   discardPreview();
+  const previousId = edited.value.id ?? templateId.value;
   try {
     const { created_at, updated_at, ...document } = edited.value;
     const template = await request("/templates", {
@@ -3483,6 +3590,8 @@ async function create() {
     selectedLayer.value = null;
     dirty.value = false;
     resetHistory();
+    removeDraft(previousId);
+    removeDraft(templateId.value);
     created.value = template;
     newId.value = "";
     newName.value = `${edited.value.name ?? id} copy`;
@@ -3589,6 +3698,32 @@ watch(live, (on) => {
 // is one step.
 watch(edited, recordHistory, { deep: true });
 
+// Keep one draft of the open template in the browser while it holds unsaved
+// changes, so a reload, crash or closed tab can offer the edits back. A document
+// that matches the stored one again — after undo, save or create — clears the
+// draft. The draft offered on open is not cleared while the writer decides.
+watch(
+  edited,
+  () => {
+    if (!edited.value) {
+      return;
+    }
+    if (dirty.value) {
+      draftOffer.value = null;
+      if (writeDraft(edited.value.id ?? templateId.value, edited.value)) {
+        draftProblem.value = null;
+      } else if (!draftProblem.value) {
+        draftProblem.value =
+          "This browser could not store a draft of the template. Save stores the document on the server.";
+      }
+    } else if (!draftOffer.value) {
+      removeDraft(edited.value.id ?? templateId.value);
+      draftProblem.value = null;
+    }
+  },
+  { deep: true },
+);
+
 /**
  * Forget the local history, because the screen now holds a stored document: one
  * it just opened, started blank, saved or created. The document on screen is its
@@ -3600,6 +3735,8 @@ function resetHistory() {
   previewRow.value = "";
   sheetView.value = false;
   documentNote.value = null;
+  draftNote.value = null;
+  draftProblem.value = null;
   historyDoc = edited.value ? JSON.stringify(edited.value) : null;
   savedDoc = historyDoc;
   gestureBase = null;
@@ -3873,6 +4010,20 @@ onBeforeUnmount(() => {
   border: 1px solid #a33;
   padding: 0.75rem;
   margin: 1rem 0;
+}
+
+.editor__draft {
+  border: 1px solid #8a5a00;
+  padding: 0.75rem;
+  margin: 1rem 0;
+}
+
+.editor__draft p {
+  margin: 0 0 0.5rem;
+}
+
+.editor__draft-note {
+  color: #45453f;
 }
 
 .editor__summary {

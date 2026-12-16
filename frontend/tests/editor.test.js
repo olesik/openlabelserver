@@ -386,6 +386,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// Each test starts with no browser-stored draft, so a draft an earlier test left
+// is never offered to the next one.
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
 describe("the label editor", () => {
   it("asks the browser before the page closes with unsaved changes", async () => {
     const fetch = fetches(
@@ -4223,6 +4229,167 @@ describe("the label editor's data rows", () => {
       "name=Jane, sku=A-1",
     );
     expect(wrapper.text()).not.toContain("Unsaved changes.");
+  });
+});
+
+describe("the label editor's draft autosave", () => {
+  const DRAFT_KEY = "openlabelserver.editor.draft.shipping-label";
+
+  it("stores unsaved edits as a draft and offers to restore them when the template opens again", async () => {
+    const fetch = fetches(answer({ body: template() }), answer({ body: template() }));
+    const first = await mounted();
+
+    await open(first);
+    await selectObject(first, "title");
+    await first.find("#object-content").setValue("Draft title");
+    await flushPromises();
+
+    const stored = JSON.parse(window.localStorage.getItem(DRAFT_KEY));
+    expect(stored.id).toBe("shipping-label");
+    expect(stored.document.layers[1].objects[0].content).toBe("Draft title");
+    expect(Number.isNaN(Date.parse(stored.saved_at))).toBe(false);
+
+    // A reload or a closed tab loses the screen, but not the draft.
+    first.unmount();
+    const second = await mounted();
+    await open(second);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(second.find(".editor__draft").exists()).toBe(true);
+    expect(second.find(".editor__draft").text()).toContain(
+      "A draft of the template shipping-label with unsaved changes is saved in this browser",
+    );
+    // The stored template shows until the writer restores the draft.
+    expect(second.find("h2").text()).toBe("Shipping label");
+    await selectObject(second, "title");
+    expect(second.find("#object-content").element.value).toBe("OpenLabel");
+
+    await press(second, "Restore the draft");
+    expect(second.find(".editor__draft").exists()).toBe(false);
+    expect(second.find(".editor__draft-note").text()).toContain(
+      "Restored the draft saved in this browser. Save stores it in the template.",
+    );
+    expect(second.text()).toContain("Unsaved changes.");
+    // The restored draft is the baseline of a fresh history.
+    expect(button(second, "Undo").element.disabled).toBe(true);
+    expect(button(second, "Redo").element.disabled).toBe(true);
+    await selectObject(second, "title");
+    expect(second.find("#object-content").element.value).toBe("Draft title");
+    // The draft stays in the browser until it is saved, discarded or changed.
+    expect(JSON.parse(window.localStorage.getItem(DRAFT_KEY)).document.layers[1].objects[0].content).toBe(
+      "Draft title",
+    );
+  });
+
+  it("discards the offered draft, keeps the stored template and removes the draft", async () => {
+    fetches(answer({ body: template() }), answer({ body: template() }));
+    const first = await mounted();
+    await open(first);
+    await selectObject(first, "title");
+    await first.find("#object-content").setValue("Draft title");
+    await flushPromises();
+    first.unmount();
+
+    const second = await mounted();
+    await open(second);
+    expect(second.find(".editor__draft").exists()).toBe(true);
+
+    await press(second, "Discard the draft");
+
+    expect(second.find(".editor__draft").exists()).toBe(false);
+    expect(second.find(".editor__draft-note").text()).toContain(
+      "Discarded the draft saved in this browser. The template on screen is the stored one.",
+    );
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(second.text()).not.toContain("Unsaved changes.");
+    await selectObject(second, "title");
+    expect(second.find("#object-content").element.value).toBe("OpenLabel");
+  });
+
+  it("clears the draft when undo returns to the stored document and when Save stores it", async () => {
+    const stored = renderSpec();
+    stored.layers[1].objects[0].content = "Saved title";
+    fetches(
+      answer({ body: template() }),
+      answer({
+        body: template({ updated_at: "2026-06-27T09:00:00Z", document: stored }),
+      }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Changed");
+    await flushPromises();
+    expect(window.localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+
+    // Undo puts back the stored document, so there is nothing left to restore.
+    await press(wrapper, "Undo");
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Saved title");
+    await flushPromises();
+    expect(window.localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+
+    await press(wrapper, "Save");
+    expect(wrapper.text()).toContain("Saved.");
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it("keeps a separate draft for each template", async () => {
+    const draft = renderSpec();
+    draft.layers[1].objects[0].content = "Draft title";
+    window.localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ id: "shipping-label", saved_at: "2026-12-16T10:00:00.000Z", document: draft }),
+    );
+    fetches(
+      answer({
+        body: template({
+          id: "second",
+          document: { ...renderSpec(), id: "second", name: "Second label" },
+        }),
+      }),
+      answer({ body: template() }),
+    );
+    const wrapper = await mounted();
+
+    // Opening another template does not offer or remove this template's draft.
+    await open(wrapper, "second");
+    expect(wrapper.find(".editor__draft").exists()).toBe(false);
+    expect(window.localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+
+    await open(wrapper, "shipping-label");
+    expect(wrapper.find(".editor__draft").exists()).toBe(true);
+    expect(wrapper.find(".editor__draft").text()).toContain("shipping-label");
+  });
+
+  it("removes the draft when the writer discards the changes to open another template", async () => {
+    fetches(
+      answer({ body: template() }),
+      answer({
+        body: template({
+          id: "second",
+          document: { ...renderSpec(), id: "second", name: "Second label" },
+        }),
+      }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Changed");
+    await flushPromises();
+    expect(window.localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+
+    await open(wrapper, "second");
+    await press(wrapper, "Open it and discard the changes");
+
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(wrapper.find("h2").text()).toBe("Second label");
+    expect(wrapper.find(".editor__draft").exists()).toBe(false);
   });
 });
 
