@@ -244,7 +244,9 @@ and shows the page it rendered, a PDF in the page and PostScript as a download.
 editor. `AssetsView.vue` reads one page of the stored assets, offers a download
 link and a delete with a question for each, and uploads a file through
 `POST /v1/assets`. `StocksView.vue` reads one page of the stored stocks and
-links each to the editor. The printers screen is a placeholder. The unit tests mount every screen in
+links each to the editor. `PrintersView.vue` reads one page of the discovered
+printers, refreshes discovery through `POST /v1/printers/discover` and reads one
+printer's capabilities through `GET /v1/printers/{printer_id}/capabilities`. The unit tests mount every screen in
 jsdom against a mocked `fetch`, and one browser smoke test opens the built
 bundle in Chromium with `/v1` forwarded to a stub API, so a build that cannot run
 fails the **Frontend** job. The `app`
@@ -257,7 +259,7 @@ checked once all of it is implemented, so only the finished ones are checked.
 - [x] Live Preview (the preview screen shows what a stored template renders, and the editor renders the document on screen when asked and, with Live preview on, again after a change pauses; a newer change or render ignores an older job)
 - [x] Asset Manager (`AssetsView.vue` lists one page of the stored assets through `GET /v1/assets`, filtering by the `content_type` query parameter §8.6 publishes, with each asset's name, id, content type, size in bytes, SHA-256 digest and creation time, a link that downloads `/v1/assets/{asset_id}/content`, and a Delete that asks before sending `DELETE /v1/assets/{asset_id}`, reads the page again and steps back when a delete empties the page; a form uploads a file through `POST /v1/assets` as multipart with the required `file` and the optional `name` and `content_type` hint, omitting empty optional fields, and shows the server's reason on refusal; a failed read or delete keeps the problem document's `detail` and `errors` on screen until Refresh or a confirmed action; the route is `/assets`, the header links it, and `frontend/tests/assets.test.js`, the route and shell tests and the browser smoke test cover it; see [frontend/README.md](frontend/README.md))
 - [ ] Stock Manager (a first slice is in place: `StocksView.vue` lists one page of `GET /v1/stocks` with each stock's name, id, label size, grid and margins, pages through the catalog and links a stock to the editor, where its page and grid go into the document through API §9.2.1; storing a stock from the screen through `POST /v1/stocks`, changing one's name and description through `PATCH /v1/stocks/{stock_id}` and deleting one through `DELETE /v1/stocks/{stock_id}` are in place)
-- [ ] Printer Manager
+- [x] Printer Manager (`PrintersView.vue` lists one page of the discovered printers through `GET /v1/printers`, with each queue's name, identifier, state, make and model, connection, accepting flag and creation time, paging through the list; Discover printers sends `POST /v1/printers/discover` and states the queues found and the printers added and removed, then reads the page again, and a refused discovery keeps the rows; a Capabilities button reads `GET /v1/printers/{printer_id}/capabilities` and shows the media sizes, resolutions, color support and two-sided support, showing a dash for a value the printer never reported; a failed read keeps the problem document's `detail` and `errors` on screen until Refresh; the route is `/printers`, the header links it, and `frontend/tests/printers.test.js`, the route and shell tests and the browser smoke test cover it; see [frontend/README.md](frontend/README.md); calibration profiles have no screen yet)
 - [ ] Calibration Wizard
 - [ ] Print Management
 

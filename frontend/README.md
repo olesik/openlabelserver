@@ -18,8 +18,8 @@ is in place: Vite, Vue 3, Vue Router and the header navigation. The jobs screen
 lists render jobs, submits one and links a completed job's output, and the
 preview screen submits one and shows the file it rendered. The library screen
 lists the stored templates and opens one in the editor, the assets screen lists,
-uploads, downloads and deletes the stored assets, and the printers screen is a
-placeholder.
+uploads, downloads and deletes the stored assets, and the printers screen lists
+the discovered printer queues, reads their capabilities and refreshes discovery.
 
 ## Development
 
@@ -27,7 +27,7 @@ placeholder.
 cd frontend
 npm install
 npm run dev      # http://127.0.0.1:5173
-npm test         # shell, route, API client, jobs, preview, library, assets, stocks and editor screen tests
+npm test         # shell, route, API client, jobs, preview, library, assets, stocks, printers and editor screen tests
 npm run build    # dist/
 npm run test:browser   # every screen in the built bundle, in Chromium (see below)
 ```
@@ -220,6 +220,47 @@ reads the page again, because a new name moves the row in a catalog the server s
 name. The operation answers the changed resource, the §5.2 `404`, or the §5.3 errors of
 a document it rejects, so a refusal keeps the server's reason on screen and the form
 keeps the values still to send.
+
+## Printers
+
+`src/views/PrintersView.vue` is the printer manager screen. It reads one page of
+`GET /v1/printers` at a time (API §8.9) and tables each discovered queue's name,
+identifier, state, make and model, connection, whether it accepts jobs and the
+time discovery recorded it, with the same §6.2 pager the jobs, library, assets and
+stocks screens use. A field the resource omits shows a dash rather than a guess,
+and a boolean the resource leaves out shows a dash rather than No. An empty list
+says so, and a read the server rejected shows the problem document's `detail` and
+its `errors` until Refresh reads the page again. The operation publishes no
+`filter` or `sort` parameter, so the screen offers neither.
+
+Discover printers sends `POST /v1/printers/discover` (API §8.9), which asks the
+CUPS server for its queues and records them. The screen states what the answer's
+`PrinterDiscoveryResult` holds — how many queues were found, the identifiers of
+the printers added and the identifiers removed — and then reads the page again,
+so the table shows what the server holds rather than an assumption that discovery
+worked. A refusal, the §5.2 `503` when the CUPS server cannot be asked among them,
+keeps the rows on screen and shows the server's own reason.
+
+Each row ends in an Actions cell that holds a Capabilities button. It reads
+`GET /v1/printers/{printer_id}/capabilities` (API §8.9) and shows the answer
+under the table: each media size with its width × height in millimetres, the
+resolutions in dots per inch, and whether the printer supports color and two-sided
+printing. A media size that states no dimension shows a dash, a capability the
+printer never reported shows a dash rather than a guess, and a printer that
+reports no media size says so. Close closes the panel, and a newer press ignores
+an answer still on its way. A refused read shows the server's reason above the
+table. The screen does not call `GET /v1/printers/{printer_id}` because each row of
+the list already carries the metadata the `Printer` schema publishes.
+
+`tests/printers.test.js` mounts the screen against a mocked `fetch` and pins the
+list and its metadata, the dashes for omitted fields, the empty list, paging, the
+empty page, discovery with the printers it added and removed, discovery that
+changed nothing, a refused discovery with the rows kept, the capabilities panel
+with its media sizes and options, the dashes for unreported capabilities, a media
+size with one missing side, a refused capabilities read, Close, and a failed list
+read with Refresh. The browser smoke test opens the screen against the stub API,
+which answers an empty printer list. No browser has exercised discovery or the
+capabilities panel against a live backend.
 
 ## Editor
 
@@ -814,9 +855,9 @@ Chromium. The smoke test loads the built `dist/` through
 `scripts/frontend_server.py` — the server the `app` image runs — with `/v1`
 forwarded to `tests/browser/stub_backend.py`, and requires each of the seven
 screens to render its heading and the shell with no uncaught error in the page.
-Four more cases cover the root redirect and the jobs, stocks, library and assets
-lists, which must show the empty catalog the stub answered, so a bundle that
-cannot reach `/v1` fails too.
+Five more cases cover the root redirect and the jobs, stocks, library, assets and
+printers lists, which must show the empty catalog the stub answered, so a bundle
+that cannot reach `/v1` fails too.
 
 ```bash
 npx playwright install chromium   # once per machine
@@ -825,8 +866,8 @@ npm run test:browser
 ```
 
 The stub API answers `/v1/health` and the collection lists (`/v1/render-jobs`,
-`/v1/templates`, `/v1/stocks` and `/v1/assets`) with the §6.2 envelope and
-serves nothing else; it stores nothing and is not the backend.
+`/v1/templates`, `/v1/stocks`, `/v1/assets` and `/v1/printers`) with the §6.2
+envelope and serves nothing else; it stores nothing and is not the backend.
 
 `build.assetsDir` in `vite.config.js` names `/static` for the bundle's hashed JS
 and CSS instead of Vite's default `assets/`, because the Assets screen lives at
