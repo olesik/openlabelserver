@@ -756,6 +756,106 @@ describe("the label editor", () => {
     expect(sent.layers[0].objects[0].width).toBe(100);
   });
 
+  it("refuses a number outside the schema's bounds and keeps the stored value", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+
+    // §8.2.1: a text's font_size is above zero, so zero is refused and the field
+    // shows the stored size again.
+    await wrapper.find("#object-font_size").setValue("0");
+    expect(wrapper.find("#object-font_size").element.value).toBe("12");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec requires the font size to be above 0, so the editor keeps its value.",
+    );
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+
+    // §8.1: an object's opacity is from 0 to 1; the bounds themselves are valid.
+    await wrapper.find("#object-opacity").setValue("0.5");
+    expect(wrapper.find(".editor__edit-note").exists()).toBe(false);
+    await wrapper.find("#object-opacity").setValue("1.5");
+    expect(wrapper.find("#object-opacity").element.value).toBe("0.5");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec holds the opacity from 0 to 1, so the editor keeps its value.",
+    );
+    await wrapper.find("#object-opacity").setValue("0");
+    expect(wrapper.find("#object-opacity").element.value).toBe("0");
+
+    // §8.2.1: a text's line_spacing is 0.5 or more.
+    await wrapper.find("#object-line_spacing").setValue("1.2");
+    await wrapper.find("#object-line_spacing").setValue("0.4");
+    expect(wrapper.find("#object-line_spacing").element.value).toBe("1.2");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec requires the line spacing to be 0.5 or more, so the editor keeps its value.",
+    );
+
+    // §8.2.2: a rect's width is zero or more, so zero is valid and a negative
+    // value is refused.
+    await selectObject(wrapper, "frame");
+    await wrapper.find("#object-width").setValue("-5");
+    expect(wrapper.find("#object-width").element.value).toBe("100");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec requires the width to be 0 or more, so the editor keeps its value.",
+    );
+    await wrapper.find("#object-width").setValue("0");
+    expect(wrapper.find("#object-width").element.value).toBe("0");
+
+    // The document the screen sends holds the values it kept and accepted, not
+    // the ones it refused.
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[0]).toMatchObject({
+      font_size: 12,
+      opacity: 0,
+      line_spacing: 1.2,
+    });
+    expect(sent.layers[0].objects[0].width).toBe(0);
+  });
+
+  it("bounds the radius, stroke width and caption numbers the schema bounds", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addObject(wrapper, "circle", "dot", { r: "5" });
+    await wrapper.find("#object-r").setValue("0");
+    expect(wrapper.find("#object-r").element.value).toBe("5");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec requires the radius to be above 0, so the editor keeps its value.",
+    );
+    await wrapper.find("#object-stroke_width").setValue("-1");
+    expect(wrapper.find("#object-stroke_width").element.value).toBe("");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec requires the stroke width to be 0 or more, so the editor keeps its value.",
+    );
+
+    // §8.2.10: a barcode's caption gap is zero or more and its size is above zero.
+    await selectObject(wrapper, "shipping.barcode");
+    await wrapper.find("#object-caption_gap").setValue("-0.5");
+    expect(wrapper.find("#object-caption_gap").element.value).toBe("");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec requires the caption gap to be 0 or more, so the editor keeps its value.",
+    );
+    await wrapper.find("#object-caption_font_size").setValue("0");
+    expect(wrapper.find("#object-caption_font_size").element.value).toBe("");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec requires the caption font size to be above 0, so the editor keeps its value.",
+    );
+
+    // §8.2.5: a line's stroke width is above zero.
+    await addObject(wrapper, "line", "rule", { x2: "20", y2: "0" });
+    await wrapper.find("#object-stroke_width").setValue("0");
+    expect(wrapper.find("#object-stroke_width").element.value).toBe("");
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "RenderSpec requires the stroke width to be above 0, so the editor keeps its value.",
+    );
+  });
+
   it("marks the properties the selected type requires", async () => {
     fetches(answer({ body: template() }));
     const wrapper = await mounted();

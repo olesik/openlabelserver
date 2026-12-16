@@ -13,7 +13,7 @@ const COMMON_FIELDS = [
   { name: "rotation", label: "Rotation (degrees)", kind: "number" },
   { name: "scale_x", label: "Scale X", kind: "number" },
   { name: "scale_y", label: "Scale Y", kind: "number" },
-  { name: "opacity", label: "Opacity", kind: "number" },
+  { name: "opacity", label: "Opacity", kind: "number", minimum: 0, maximum: 1 },
   { name: "visible", label: "Visible", kind: "boolean" },
 ];
 
@@ -29,16 +29,20 @@ const COMMON_FIELDS = [
 //
 // `required` marks a property the RenderSpec schema names in this type's
 // `required` list, so the panel keeps its value when the field is cleared.
+//
+// `minimum`, `exclusiveMinimum` and `maximum` carry the numeric bounds the
+// RenderSpec schema puts on the property (§8.1, §8.2), so `readFieldNumber()`
+// can refuse a value the schema rejects and the panel keeps the stored one.
 const TYPE_FIELDS = {
   text: [
     { name: "content", label: "Content", kind: "text", required: true },
     { name: "font_family", label: "Font family", kind: "text" },
-    { name: "font_size", label: "Font size (pt)", kind: "number" },
+    { name: "font_size", label: "Font size (pt)", kind: "number", exclusiveMinimum: 0 },
     { name: "font_weight", label: "Font weight", kind: "text" },
     { name: "font_style", label: "Font style", kind: "text" },
     { name: "color", label: "Colour", kind: "text" },
-    { name: "width", label: "Width (mm)", kind: "number" },
-    { name: "height", label: "Height (mm)", kind: "number" },
+    { name: "width", label: "Width (mm)", kind: "number", exclusiveMinimum: 0 },
+    { name: "height", label: "Height (mm)", kind: "number", exclusiveMinimum: 0 },
     {
       name: "align",
       label: "Align",
@@ -52,35 +56,35 @@ const TYPE_FIELDS = {
       options: ["top", "middle", "bottom"],
     },
     { name: "wrap", label: "Wrap", kind: "boolean" },
-    { name: "line_spacing", label: "Line spacing", kind: "number" },
+    { name: "line_spacing", label: "Line spacing", kind: "number", minimum: 0.5 },
   ],
   rect: [
-    { name: "width", label: "Width (mm)", kind: "number", required: true },
-    { name: "height", label: "Height (mm)", kind: "number", required: true },
+    { name: "width", label: "Width (mm)", kind: "number", required: true, minimum: 0 },
+    { name: "height", label: "Height (mm)", kind: "number", required: true, minimum: 0 },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
-    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
-    { name: "rx", label: "Corner radius X (mm)", kind: "number" },
-    { name: "ry", label: "Corner radius Y (mm)", kind: "number" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number", minimum: 0 },
+    { name: "rx", label: "Corner radius X (mm)", kind: "number", minimum: 0 },
+    { name: "ry", label: "Corner radius Y (mm)", kind: "number", minimum: 0 },
   ],
   circle: [
-    { name: "r", label: "Radius (mm)", kind: "number", required: true, positive: true },
+    { name: "r", label: "Radius (mm)", kind: "number", required: true, exclusiveMinimum: 0 },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
-    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number", minimum: 0 },
   ],
   ellipse: [
-    { name: "rx", label: "Radius X (mm)", kind: "number", required: true, positive: true },
-    { name: "ry", label: "Radius Y (mm)", kind: "number", required: true, positive: true },
+    { name: "rx", label: "Radius X (mm)", kind: "number", required: true, exclusiveMinimum: 0 },
+    { name: "ry", label: "Radius Y (mm)", kind: "number", required: true, exclusiveMinimum: 0 },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
-    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number", minimum: 0 },
   ],
   line: [
     { name: "x2", label: "End X (mm)", kind: "number", required: true },
     { name: "y2", label: "End Y (mm)", kind: "number", required: true },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
-    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number", exclusiveMinimum: 0 },
   ],
   // §8.2.6 and §8.2.7 hold the shape's `points` as a list of two-number pairs, and
   // the schema requires at least two for a `polyline` and three for a `polygon`, so
@@ -94,7 +98,7 @@ const TYPE_FIELDS = {
       minItems: 2,
     },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
-    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number", exclusiveMinimum: 0 },
   ],
   polygon: [
     {
@@ -106,18 +110,18 @@ const TYPE_FIELDS = {
     },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
-    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number", minimum: 0 },
   ],
   path: [
     { name: "d", label: "Path commands", kind: "text", required: true },
     { name: "fill_color", label: "Fill colour", kind: "text" },
     { name: "stroke_color", label: "Stroke colour", kind: "text" },
-    { name: "stroke_width", label: "Stroke width (mm)", kind: "number" },
+    { name: "stroke_width", label: "Stroke width (mm)", kind: "number", minimum: 0 },
   ],
   image: [
     { name: "asset_id", label: "Asset ID", kind: "asset", required: true },
-    { name: "width", label: "Width (mm)", kind: "number", required: true },
-    { name: "height", label: "Height (mm)", kind: "number", required: true },
+    { name: "width", label: "Width (mm)", kind: "number", required: true, exclusiveMinimum: 0 },
+    { name: "height", label: "Height (mm)", kind: "number", required: true, exclusiveMinimum: 0 },
     { name: "preserve_aspect_ratio", label: "Keep the aspect ratio", kind: "boolean" },
   ],
   barcode: [
@@ -139,18 +143,18 @@ const TYPE_FIELDS = {
         "pdf417",
       ],
     },
-    { name: "width", label: "Width (mm)", kind: "number", required: true, positive: true },
-    { name: "height", label: "Height (mm)", kind: "number", required: true, positive: true },
+    { name: "width", label: "Width (mm)", kind: "number", required: true, exclusiveMinimum: 0 },
+    { name: "height", label: "Height (mm)", kind: "number", required: true, exclusiveMinimum: 0 },
     { name: "draw_text", label: "Draw the caption", kind: "boolean" },
     { name: "color", label: "Bar colour", kind: "text" },
     { name: "background_color", label: "Background colour", kind: "text" },
     { name: "caption_font_family", label: "Caption font family", kind: "text" },
-    { name: "caption_font_size", label: "Caption font size (pt)", kind: "number" },
-    { name: "caption_gap", label: "Caption gap (mm)", kind: "number" },
+    { name: "caption_font_size", label: "Caption font size (pt)", kind: "number", exclusiveMinimum: 0 },
+    { name: "caption_gap", label: "Caption gap (mm)", kind: "number", minimum: 0 },
   ],
   qrcode: [
     { name: "content", label: "Content", kind: "text", required: true },
-    { name: "size", label: "Size (mm)", kind: "number", required: true, positive: true },
+    { name: "size", label: "Size (mm)", kind: "number", required: true, exclusiveMinimum: 0 },
     {
       name: "error_correction",
       label: "Error correction",
@@ -885,6 +889,56 @@ export const STOCK_FIELDS = [
   { name: "horizontal_pitch", label: "Horizontal pitch (mm)", say: "horizontal pitch", unit: "mm", positive: true },
   { name: "vertical_pitch", label: "Vertical pitch (mm)", say: "vertical pitch", unit: "mm", positive: true },
 ];
+
+/**
+ * The name a note gives a field's value: the label without its unit, in the
+ * sentence's lowercase (`"Radius (mm)"` becomes `"radius"`).
+ */
+function fieldSay(field) {
+  const say = String(field.label ?? field.name).replace(/\s*\([^)]*\)\s*$/, "");
+  return say.charAt(0).toLowerCase() + say.slice(1);
+}
+
+/**
+ * One number the properties panel writes, from the text the field holds: `{ value }`
+ * for a number RenderSpec accepts, or `{ note }` naming the bound the value breaks,
+ * so the panel refuses it and keeps the stored value.
+ *
+ * The bounds are the schema's (§8.1, §8.2): an object's `opacity` and a `text`'s
+ * `line_spacing` name a range, a `circle`'s `r`, an `ellipse`'s `rx` and `ry`, a
+ * `text`'s `font_size`, a `barcode`'s or `qrcode`'s size and several stroke widths
+ * are above zero, and the other widths, radii and gaps are zero or more.
+ */
+export function readFieldNumber(field, raw) {
+  const say = fieldSay(field);
+  const value = readNumber(raw);
+  if (value === null) {
+    return { note: `The ${say} must be a number, so the editor keeps its value.` };
+  }
+  if (field.minimum !== undefined && field.maximum !== undefined) {
+    if (value < field.minimum || value > field.maximum) {
+      return {
+        note: `RenderSpec holds the ${say} from ${field.minimum} to ${field.maximum}, so the editor keeps its value.`,
+      };
+    }
+  }
+  if (field.minimum !== undefined && value < field.minimum) {
+    return {
+      note: `RenderSpec requires the ${say} to be ${field.minimum} or more, so the editor keeps its value.`,
+    };
+  }
+  if (field.exclusiveMinimum !== undefined && value <= field.exclusiveMinimum) {
+    return {
+      note: `RenderSpec requires the ${say} to be above ${field.exclusiveMinimum}, so the editor keeps its value.`,
+    };
+  }
+  if (field.maximum !== undefined && value > field.maximum) {
+    return {
+      note: `RenderSpec requires the ${say} to be ${field.maximum} or less, so the editor keeps its value.`,
+    };
+  }
+  return { value };
+}
 
 /** The number `raw` states, or null for text that is not one. */
 function readNumber(raw) {
