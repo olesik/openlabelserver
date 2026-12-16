@@ -8,7 +8,8 @@
       create a new one from the document on screen; the layout stays whatever the
       document says.
       Preview renders the document on screen as a render job and shows the page
-      beside the form, without storing anything.
+      beside the form, without storing anything. With Live preview on, the screen
+      renders the document again after a change pauses.
     </p>
 
     <form class="editor__open" @submit.prevent="openTemplate">
@@ -759,6 +760,10 @@
             ></iframe>
             <p><a :href="previewUrl" :download="previewName">{{ previewName }}</a></p>
           </template>
+          <p v-else-if="live" class="editor__preview-hint">
+            Live preview renders the document after the change pauses. Nothing is
+            stored.
+          </p>
           <p v-else-if="!previewing && !previewProblem" class="editor__preview-hint">
             Press Preview to render the document on screen. Nothing is stored.
           </p>
@@ -767,6 +772,10 @@
 
       <div class="editor__actions">
         <button type="button" :disabled="busy" @click="preview">Preview</button>
+        <label class="editor__live">
+          <input v-model="live" name="live_preview" type="checkbox" />
+          Live preview
+        </label>
         <button type="button" :disabled="busy" @click="validate">Validate</button>
         <button type="button" :disabled="busy" @click="save">Save</button>
         <span v-if="dirty" class="editor__dirty">Unsaved changes.</span>
@@ -874,6 +883,11 @@ import {
 const POLL_MS = 500;
 const POLL_LIMIT = 120;
 
+// Live preview waits this long after the last change before it submits a render
+// job, so a run of keystrokes makes one job. A change or a newer render makes an
+// older job's answer stale.
+const LIVE_DELAY_MS = 600;
+
 // The smallest size a resize leaves on an object, in millimetres. RenderSpec
 // requires a positive `width`, `height`, `r`, `rx`, `ry` and `size` for the types
 // the canvas resizes, so a resize stops here rather than at zero.
@@ -907,6 +921,9 @@ const previewProblem = ref(null);
 const previewJob = ref(null);
 const previewUrl = ref(null);
 const previewName = ref(null);
+// Live preview: when this is on, a change to the document renders again after the
+// typing pauses. The manual Preview button stays.
+const live = ref(false);
 const addTarget = ref("");
 const addType = ref(ADD_TYPES[0]);
 const addId = ref("");
@@ -972,6 +989,7 @@ let swallowClick = false;
 let timer = null;
 let wake = null;
 let run = 0;
+let liveTimer = null;
 
 const entries = computed(() => objectsOf(edited.value));
 
@@ -2784,9 +2802,12 @@ function releasePreview() {
  *
  * The page showed the document the submission carried. Once that document is
  * replaced — by an edit, a save or another template — the page describes a
- * document that is no longer on screen, so it goes with the answer.
+ * document that is no longer on screen, so it goes with the answer. A live render
+ * still waiting for the typing to pause goes too, because the next change starts
+ * the wait again.
  */
 function discardPreview() {
+  cancelLive();
   run += 1;
   stopWaiting();
   releasePreview();
@@ -2794,6 +2815,49 @@ function discardPreview() {
   previewing.value = false;
   previewProblem.value = null;
 }
+
+/** Stop a live render that is still waiting for the typing to pause. */
+function cancelLive() {
+  if (liveTimer) {
+    clearTimeout(liveTimer);
+    liveTimer = null;
+  }
+}
+
+/**
+ * Render the document on screen once the writer pauses, when Live preview is on.
+ *
+ * Each change starts the wait again, so a run of keystrokes makes one render job.
+ * The wait is dropped when live preview turns off, when the screen is left and
+ * when the manual Preview button starts a render.
+ */
+function scheduleLive() {
+  cancelLive();
+  if (!live.value || !edited.value) {
+    return;
+  }
+  liveTimer = setTimeout(() => {
+    liveTimer = null;
+    if (live.value) {
+      preview();
+    }
+  }, LIVE_DELAY_MS);
+}
+
+// A change to the document on screen starts the live preview wait again. The deep
+// watcher sees the document that open, save, create and every edit write, so each
+// edit path does not call it.
+watch(edited, scheduleLive, { deep: true });
+
+// Turning live preview on renders the document after the pause; turning it off
+// drops a render that is still waiting.
+watch(live, (on) => {
+  if (on) {
+    scheduleLive();
+  } else {
+    cancelLive();
+  }
+});
 
 /** Wait one poll interval, or wake early when the screen stops waiting. */
 function pause() {
@@ -2869,7 +2933,13 @@ async function followPage(mine) {
     if (mine !== run) {
       return;
     }
-    previewJob.value = await request(`/render-jobs/${previewJob.value.id}`);
+    const next = await request(`/render-jobs/${previewJob.value.id}`);
+    // A change or a newer render while this read was on its way makes the answer
+    // stale: it must not replace the job on screen.
+    if (mine !== run) {
+      return;
+    }
+    previewJob.value = next;
   }
 }
 
@@ -2885,10 +2955,16 @@ async function preview() {
   const mine = run;
   previewing.value = true;
   try {
-    previewJob.value = await request("/render-jobs", {
+    const started = await request("/render-jobs", {
       method: "POST",
       body: { document: edited.value, output: { format: "pdf" } },
     });
+    // A change or a newer render while the submission was on its way makes this
+    // job stale, so the screen forgets it and follows nothing.
+    if (mine !== run) {
+      return;
+    }
+    previewJob.value = started;
     await followPage(mine);
   } catch (error) {
     if (mine === run) {
@@ -3176,6 +3252,12 @@ onBeforeUnmount(() => {
   gap: 1rem;
   align-items: center;
   margin: 1.5rem 0 1rem;
+}
+
+.editor__live {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
 }
 
 .editor__dirty {
