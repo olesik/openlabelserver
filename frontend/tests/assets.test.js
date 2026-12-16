@@ -115,6 +115,22 @@ describe("the assets screen", () => {
     expect(wrapper.text()).toContain("1 asset.");
   });
 
+  it("downloads from this origin when the resource publishes an absolute url", async () => {
+    // The backend answers `url` as an absolute URI naming the API's own host,
+    // which behind the frontend server is the internal backend address; the
+    // link the browser gets must stay on the app's origin through `/v1`.
+    fetches(
+      answer({
+        body: page([asset({ url: "http://backend:8000/v1/assets/ast_abc123/content" })]),
+      }),
+    );
+    const wrapper = await mounted();
+
+    const link = wrapper.find("tbody tr td.assets__actions a");
+    expect(link.attributes("href")).toBe("/v1/assets/ast_abc123/content");
+    expect(link.attributes("href")).not.toContain("http");
+  });
+
   it("says so when the server stores no asset", async () => {
     fetches(answer({ body: page([]) }));
     const wrapper = await mounted();
