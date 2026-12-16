@@ -3444,6 +3444,170 @@ describe("the label editor's stored stocks", () => {
   });
 });
 
+describe("the label editor's history", () => {
+  it("undoes and redoes a change, and starts with both disabled", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+    expect(button(wrapper, "Redo").element.disabled).toBe(true);
+
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+    await flushPromises();
+    expect(button(wrapper, "Undo").element.disabled).toBe(false);
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Undo");
+    // No object stays selected, because the restored document has other objects.
+    expect(wrapper.find(".editor__subject").exists()).toBe(false);
+    expect(wrapper.find(".editor__history").text()).toContain("Undid the last change");
+    // The document matches the stored one again, so it is not dirty.
+    expect(wrapper.text()).not.toContain("Unsaved changes.");
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+    expect(button(wrapper, "Redo").element.disabled).toBe(false);
+
+    await press(wrapper, "Validate");
+    const undone = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(undone.layers[1].objects[0].content).toBe("OpenLabel");
+
+    await press(wrapper, "Redo");
+    expect(wrapper.find(".editor__history").text()).toContain("Redid the change");
+    expect(wrapper.text()).toContain("Unsaved changes.");
+    await press(wrapper, "Validate");
+    const redone = JSON.parse(fetch.mock.calls[2][1].body);
+    expect(redone.layers[1].objects[0].content).toBe("Edited");
+  });
+
+  it("steps back through several changes, and a new change clears redo", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("A");
+    await flushPromises();
+    await wrapper.find("#object-content").setValue("AB");
+    await flushPromises();
+
+    await press(wrapper, "Undo");
+    await selectObject(wrapper, "title");
+    expect(wrapper.find("#object-content").element.value).toBe("A");
+
+    await press(wrapper, "Undo");
+    await selectObject(wrapper, "title");
+    expect(wrapper.find("#object-content").element.value).toBe("OpenLabel");
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+
+    await press(wrapper, "Redo");
+    await selectObject(wrapper, "title");
+    expect(wrapper.find("#object-content").element.value).toBe("A");
+
+    // A new change drops the redo path.
+    await wrapper.find("#object-content").setValue("B");
+    await flushPromises();
+    expect(button(wrapper, "Redo").element.disabled).toBe(true);
+
+    await press(wrapper, "Undo");
+    await selectObject(wrapper, "title");
+    expect(wrapper.find("#object-content").element.value).toBe("A");
+  });
+
+  it("undoes a canvas drag in one step", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    expect(wrapper.find("#object-x").element.value).toBe("5");
+
+    await dragFigure(wrapper, "layers[1].objects[0]", [100, 100], [200, 150]);
+    await selectObject(wrapper, "title");
+    expect(Number(wrapper.find("#object-x").element.value)).toBeGreaterThan(5);
+
+    await press(wrapper, "Undo");
+    await selectObject(wrapper, "title");
+    expect(wrapper.find("#object-x").element.value).toBe("5");
+    expect(wrapper.find("#object-y").element.value).toBe("5");
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+  });
+
+  it("clears the history when another template opens", async () => {
+    const second = template({
+      id: "second",
+      document: { ...renderSpec(), id: "second", name: "Second label" },
+    });
+    fetches(
+      answer({ body: template() }),
+      answer({ body: second }),
+      answer({ body: template() }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Changed");
+    await flushPromises();
+    expect(button(wrapper, "Undo").element.disabled).toBe(false);
+
+    await open(wrapper, "second");
+    await button(wrapper, "Open it and discard the changes").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("h2").text()).toBe("Second label");
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+    expect(button(wrapper, "Redo").element.disabled).toBe(true);
+
+    // Opening another template also drops a redo step the screen held.
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Again");
+    await flushPromises();
+    await press(wrapper, "Undo");
+    expect(button(wrapper, "Redo").element.disabled).toBe(false);
+    await open(wrapper, "shipping-label");
+    expect(wrapper.find("h2").text()).toBe("Shipping label");
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+    expect(button(wrapper, "Redo").element.disabled).toBe(true);
+  });
+
+  it("clears the history when the document is saved", async () => {
+    const stored = renderSpec();
+    stored.layers[1].objects[0].content = "Edited";
+    fetches(
+      answer({ body: template() }),
+      answer({
+        body: template({ updated_at: "2026-06-27T09:00:00Z", document: stored }),
+      }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Edited");
+    await flushPromises();
+    expect(button(wrapper, "Undo").element.disabled).toBe(false);
+
+    await press(wrapper, "Save");
+
+    expect(wrapper.text()).toContain("Saved.");
+    expect(button(wrapper, "Undo").element.disabled).toBe(true);
+    expect(button(wrapper, "Redo").element.disabled).toBe(true);
+
+    // A change after the save is undoable back to the saved document.
+    await selectObject(wrapper, "title");
+    await wrapper.find("#object-content").setValue("Again");
+    await flushPromises();
+    await press(wrapper, "Undo");
+    await selectObject(wrapper, "title");
+    expect(wrapper.find("#object-content").element.value).toBe("Edited");
+  });
+});
+
 describe("the label editor's preview", () => {
   beforeEach(() => {
     // `setImmediate` stays real, so `flushPromises` still settles while the

@@ -208,6 +208,19 @@ close or reload gets the browser's own question through `beforeunload`, and the
 listener goes when the screen unmounts. The screen sends no request while the
 question waits.
 
+The screen keeps a local undo history for the open document. Every change to the
+document on screen — a property edit, an object add or delete, a move, a layer, a
+page or stock change, a transform or an asset change — is one step, and a drag,
+resize, turn or scale on the canvas is one step too. Undo puts the document before
+the last step back on screen, and Redo puts that step back; a new edit after an
+undo drops the steps that can be redone. The history keeps at most 50 steps. Undo
+and redo replace the document on screen, so no object stays selected and the Add
+form starts again at the last layer. A document that matches the one the server
+holds is no longer marked unsaved. Opening a template, starting a blank one,
+saving the document and creating a copy clear the history, because the screen then
+holds a stored document. The history stays in the screen and is gone when the
+screen is left; the API has no history operation.
+
 Validate sends the document to `POST /v1/templates/{template_id}/validate`, the
 stateless operation API §8.3 publishes, and shows the §5.3 `errors` a rejection
 names. Save replaces the stored document with `PUT /v1/templates/{template_id}`
@@ -491,7 +504,10 @@ reason and the stop on unmount, and the live preview: a page rendered after the
 typing pauses and again on each change, an older job's poll and submission ignored
 once a newer render starts, nothing rendered while it is off, the manual button
 cancelling a waiting render, and a waiting render stopped when the toggle turns
-off or the screen is left), the template the form creates with its reasons,
+off or the screen is left), the undo history: a change undone and redone, several
+changes stepped back with a new edit clearing redo, a canvas drag undone in one
+step, and the history cleared when another template opens or the document is
+saved, the template the form creates with its reasons,
 the blank template the form starts with its document and the template it then
 edits, the id and the name it refuses, the question before a blank template
 replaces unsaved changes, and the reason a refused store shows, the
@@ -563,8 +579,9 @@ label: a layer renamed to `Entered` kept its five objects on the canvas, hiding
 `Border Layer` left only the five text shapes, an opacity of 0.5 drew every text
 shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
 0.5, the layer moved back drew first, and Add a layer made a third layer above
-the other two. No browser has shown the preview, the live preview, the Delete
-button, the order buttons or the Assets section against a live backend.
+the other two. No browser has shown the preview, the live preview, the undo
+history, the Delete button, the order buttons or the Assets section against a live
+backend.
 
 ## Preview
 
