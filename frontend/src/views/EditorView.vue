@@ -588,6 +588,14 @@
             <div class="editor__order">
               <button
                 type="button"
+                class="editor__duplicate"
+                :disabled="busy"
+                @click="duplicateSelected"
+              >
+                Duplicate this object
+              </button>
+              <button
+                type="button"
                 class="editor__delete"
                 :disabled="busy"
                 @click="deleteObject"
@@ -863,6 +871,7 @@ import {
   assetsOf,
   describe,
   describeTransform,
+  duplicateObject,
   fieldsFor,
   layerIdsOf,
   moveLayer,
@@ -1660,6 +1669,31 @@ function deleteLayer() {
   layerChanged(
     `Removed the layer ${found.name} and the ${count} ${count === 1 ? "object" : "objects"} it held. Save stores the change.`,
   );
+}
+
+/**
+ * Copy the selected object beside itself, in the same layer or group, with a new
+ * id, 2 mm right and down.
+ *
+ * `duplicateObject()` gives the copy and every child of a copied group a new id
+ * the layer does not hold (§11 rule 6), puts the copy right after the object in
+ * the same place (§8.1), and offsets it so both can be seen and selected. The copy
+ * is selected so its properties open, and the change joins the unsaved document as
+ * any other edit does.
+ */
+function duplicateSelected() {
+  if (!selected.value) {
+    return;
+  }
+  const original = selected.value.object;
+  const copied = duplicateObject(edited.value, selected.value.path);
+  if (!copied) {
+    return;
+  }
+  forgetAnswers();
+  dirty.value = true;
+  selected.value = entries.value.find((entry) => entry.path === copied.path) ?? null;
+  editNote.value = `Duplicated ${original.id} as ${copied.copy.id} at x ${copied.copy.x}, y ${copied.copy.y} mm. Save stores the change.`;
 }
 
 function deleteObject() {

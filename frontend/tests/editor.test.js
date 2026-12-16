@@ -3608,6 +3608,126 @@ describe("the label editor's history", () => {
   });
 });
 
+describe("the label editor's duplicate", () => {
+  it("duplicates the selected object in its place with a new id and an offset", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await press(wrapper, "Duplicate this object");
+
+    expect(wrapper.find(".editor__subject").text()).toContain("title_copy");
+    expect(wrapper.findAll(".editor__object")).toHaveLength(5);
+    expect(wrapper.find(".editor__edit-note").text()).toContain(
+      "Duplicated title as title_copy",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[0].id).toBe("title");
+    expect(sent.layers[1].objects[1]).toEqual({
+      id: "title_copy",
+      type: "text",
+      x: 7,
+      y: 7,
+      content: "OpenLabel",
+      font_size: 12,
+    });
+    expect(sent.layers[1].objects[2].id).toBe("codes");
+  });
+
+  it("gives a second copy the next unused id", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "title");
+    await press(wrapper, "Duplicate this object");
+    // The copy is selected, so the next press copies the copy.
+    expect(wrapper.find(".editor__subject").text()).toContain("title_copy");
+    await press(wrapper, "Duplicate this object");
+
+    expect(wrapper.find(".editor__subject").text()).toContain("title_copy_2");
+    expect(wrapper.find("#object-x").element.value).toBe("9");
+    expect(wrapper.find("#object-y").element.value).toBe("9");
+    const ids = wrapper
+      .findAll(".editor__object")
+      .map((item) => item.find("strong").text());
+    expect(ids.filter((id) => id.startsWith("title"))).toEqual([
+      "title",
+      "title_copy",
+      "title_copy_2",
+    ]);
+  });
+
+  it("duplicates a group with a new id for it and for each child", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "codes");
+    await press(wrapper, "Duplicate this object");
+    expect(wrapper.find(".editor__subject").text()).toContain("codes_copy");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[2]).toEqual({
+      id: "codes_copy",
+      type: "group",
+      x: 2,
+      y: 2,
+      objects: [
+        {
+          id: "shipping.barcode_copy",
+          type: "barcode",
+          x: 5,
+          y: 30,
+          content: "ABC-123",
+          symbology: "code128",
+          width: 40,
+          height: 15,
+        },
+      ],
+    });
+  });
+
+  it("duplicates a group's child inside the same group", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await selectObject(wrapper, "shipping.barcode");
+    await press(wrapper, "Duplicate this object");
+
+    expect(wrapper.find(".editor__subject").text()).toContain(
+      "shipping.barcode_copy",
+    );
+    expect(wrapper.find(".editor__subject").text()).toContain(
+      "layers[1].objects[1].objects[1]",
+    );
+    expect(wrapper.find("#object-x").element.value).toBe("7");
+    expect(wrapper.find("#object-y").element.value).toBe("32");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.layers[1].objects[1].objects.map((object) => object.id)).toEqual([
+      "shipping.barcode",
+      "shipping.barcode_copy",
+    ]);
+  });
+});
+
 describe("the label editor's preview", () => {
   beforeEach(() => {
     // `setImmediate` stays real, so `flushPromises` still settles while the

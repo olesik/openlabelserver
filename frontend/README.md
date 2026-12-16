@@ -278,6 +278,16 @@ property and a size the schema rejects as zero, so the object it adds holds the
 values the server accepts for those properties. The new object joins the layer
 in drawing order and is selected, so its properties open.
 
+Duplicate this object copies the selected object and puts the copy right after it in
+the same layer or group, so the two draw in that order and the copy sits over the
+object (§8.1). RenderSpec §11 rule 6 keeps an object's id unique in its layer, with
+a group's children counted, so the copy takes the next unused id — `title_copy`,
+then `title_copy_2`, and so on — and every child of a copied group takes its own
+unused id too. The copy is offset 2 mm right and down from the object, rounded to
+two places, so both can be seen and selected apart; an object that leaves `x` or
+`y` out counts as 0. The copy is selected, so its properties open, and the change
+joins the unsaved document as any other edit does.
+
 Delete removes the selected object from the layer or the group that holds it.
 RenderSpec lets a layer and a group hold no object, so the layer and its groups
 stay and only the object goes. The outline drops it, the panel asks for another
@@ -526,7 +536,10 @@ the registry entry it makes, the upload's refusals, a non-image upload that leav
 the registry unchanged, and the server's reason shown for a refused upload, and
 the asset ids an `image` offers), a `group` and the
 children a later Add puts inside it, at any depth, and an id a group's child already
-holds, and the object Delete removes: from a
+holds, the duplicate button: a copy with a new id in the same place right after the
+object and offset 2 mm, the next unused id for a second copy, a copied group with
+new ids for its children, and a group's child copied inside its group, and the
+object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
 move: one place back and one place forward in a layer, among a group's children,
 and no further at either end, the move into a group at any depth, into another
@@ -580,8 +593,8 @@ label: a layer renamed to `Entered` kept its five objects on the canvas, hiding
 shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
 0.5, the layer moved back drew first, and Add a layer made a third layer above
 the other two. No browser has shown the preview, the live preview, the undo
-history, the Delete button, the order buttons or the Assets section against a live
-backend.
+history, the duplicate button, the Delete button, the order buttons or the Assets
+section against a live backend.
 
 ## Preview
 
