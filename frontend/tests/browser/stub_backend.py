@@ -3,8 +3,8 @@
 The smoke test loads the built bundle, so the screens call the API through the
 server that serves `dist/` and forwards `/v1` (`scripts/frontend_server.py`).
 This stub answers the requests a mounted screen makes — the health probe, the
-render job list, the template list, the stock list and the asset list — with the
-shapes API Spec §6.2, §8.3, §8.4, §8.6 and §8.7 publish, so a screen asks for
+render job list, the template list, the stock list, the asset list and the printer
+list — with the shapes API Spec §6.2, §8.3, §8.4, §8.6, §8.7 and §8.9 publish, so a screen asks for
 data and receives it rather than a connection error.
 
 It stores nothing and serves no other operation: it exists so the smoke test can
@@ -49,7 +49,13 @@ class StubHandler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/v1/health":
             self.send_json(200, {"status": "ok"})
-        elif path in ("/v1/render-jobs", "/v1/templates", "/v1/stocks", "/v1/assets"):
+        elif path in (
+            "/v1/render-jobs",
+            "/v1/templates",
+            "/v1/stocks",
+            "/v1/assets",
+            "/v1/printers",
+        ):
             self.send_json(200, empty_list())
         else:
             self.send_json(

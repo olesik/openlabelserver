@@ -97,3 +97,16 @@ test("the assets screen reads the API through the server that serves the bundle"
   await expect(page.getByText("No assets yet. Upload a file to store one.")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("the printers screen reads the API through the server that serves the bundle", async ({
+  page,
+}) => {
+  // Same reason as the jobs case: the stub discovered no printer, and a screen
+  // that could not reach `/v1/printers` shows its problem instead of the empty list.
+  const errors = await open(page, "/printers");
+
+  await expect(
+    page.getByText("No printers yet. Discover printers to find the queues the CUPS server reports."),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
