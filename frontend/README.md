@@ -314,6 +314,32 @@ discards them. The canvas draws one label of the new stock at once. A stored sto
 that does not state every number leaves the document as it was, and a refused read
 shows the problem document's `detail`.
 
+The Assets section edits the document's `assets` registry (RenderSpec §7.2),
+which an `image` names by its `asset_id` (§8.2.9, §11 rule 2). The section lists
+each registered asset's id, type and source, with a Remove this asset button,
+and an add form takes an id, a type of `svg`, `png` or `jpeg` and a source. The
+entry joins the unsaved document, and the Add form then offers `image` with the
+registry's ids as the choices of its Asset ID field. The form refuses an empty
+id, an id the registry already holds, an empty source and a type RenderSpec does
+not publish, so it cannot make a registry the server must reject. Removing an
+asset an `image` names is refused with the ids of the objects that use it,
+because §11 rule 2 requires every image's asset to stay in the registry; removing
+the last asset drops the `assets` list, which RenderSpec holds as optional.
+
+The upload form beside it stores a file through `POST /v1/assets` (API §8.6).
+The browser sends the file as `multipart/form-data`, and `request()` in
+`src/api/client.js` passes a `FormData` body through as it is, so the browser sets
+the multipart `content-type` header with its boundary. The answer names the
+stored `ast_` asset, its content type and its content URL. The entry joins the
+registry under the id the form names, with the type `image/svg+xml`,
+`image/png` or `image/jpeg` maps to and the server's content URL as its source,
+and Save stores that reference with the document. A file the server stores as
+another media type — a font, say — is not an asset RenderSpec §7.2 registers, so
+the registry stays as it was and the note names the stored type. A refused upload
+shows the problem document's `detail` and its §5.3 `errors`, and the registry
+stays as it was. The section does not list the assets the server stores and does
+not delete a stored asset; the Asset Manager item is its own screen.
+
 A click on a layer name in the outline selects the layer, and the properties panel
 edits it. RenderSpec §6 treats a layer as a whole: the array order is the drawing
 order over the page, `visible: false` draws none of its objects, and `opacity`
@@ -438,8 +464,8 @@ text that is not a number pair or gives fewer points than the schema's minimum
 — two for a `polyline` (§8.2.6) and three for a `polygon` (§8.2.7) — keeping the
 stored list in the document and saying why in the panel's note. The field keeps
 the text the writer typed until it is valid, so the list can be typed one
-character at a time. The document's `assets` registry and
-`fonts` list are not edited on this screen. A `transforms` list has its own editor,
+character at a time. The document's `fonts` list is not edited on this screen. A
+`transforms` list has its own editor,
 which the panel shows under those fields. Apart from the blank template, Add, Delete, the two order buttons and Move to, the screen
 does not author a layout from nothing: it opens a stored template or starts a
 blank one with a page and one empty layer, changes the objects the document holds,
@@ -461,7 +487,12 @@ anchor when the group sits away from the page origin, the object Add joins (its 
 the layer or group it names, the types the
 document does not offer, the values it refuses, the `points` list it reads for a
 `polyline` and a `polygon`, the `points` list the panel shows, edits and refuses,
-and the asset ids an `image` offers), a `group` and the
+the Assets section: an asset added by hand and the image the Add form then
+offers, an asset removed with its empty list dropped, the add form's refusals, an
+asset kept while an image names it, a file uploaded through `POST /v1/assets` and
+the registry entry it makes, the upload's refusals, a non-image upload that leaves
+the registry unchanged, and the server's reason shown for a refused upload, and
+the asset ids an `image` offers), a `group` and the
 children a later Add puts inside it, at any depth, and an id a group's child already
 holds, and the object Delete removes: from a
 layer, from a group, and from a layer it leaves empty, and the order buttons
@@ -516,8 +547,8 @@ label: a layer renamed to `Entered` kept its five objects on the canvas, hiding
 `Border Layer` left only the five text shapes, an opacity of 0.5 drew every text
 shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
 0.5, the layer moved back drew first, and Add a layer made a third layer above
-the other two. No browser has shown the preview, the Delete button or the order
-buttons against a live backend.
+the other two. No browser has shown the preview, the Delete button, the order
+buttons or the Assets section against a live backend.
 
 ## Preview
 

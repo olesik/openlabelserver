@@ -188,6 +188,72 @@
         <p v-if="sheetNote" class="editor__sheet-note" role="alert">{{ sheetNote }}</p>
       </form>
 
+      <!-- RenderSpec §7.2 holds the document's `assets` registry, which an `image`
+           names by its `asset_id` (§8.2.9, §11 rule 2). An entry is part of the
+           document on screen, and an upload stores a file through POST /v1/assets
+           (API §8.6) and puts the stored asset's content URL in the registry. -->
+      <section class="editor__assets" aria-label="Assets">
+        <h3>Assets</h3>
+        <p class="editor__assets-hint">
+          RenderSpec registers external graphics in the document's assets list
+          (§7.2), and an image names one by its id. Add an entry by hand, or
+          upload a file to the server and register the asset it stores. Save
+          stores the registry with the document.
+        </p>
+        <ul v-if="assets.length" class="editor__asset-list">
+          <li v-for="asset in assets" :key="asset.id" class="editor__asset">
+            <strong>{{ asset.id }}</strong>
+            <span class="editor__asset-type">{{ asset.type }}</span>
+            <span class="editor__asset-source">{{ asset.source }}</span>
+            <button type="button" :disabled="busy" @click="dropAsset(asset.id)">
+              Remove this asset
+            </button>
+          </li>
+        </ul>
+        <p v-else class="editor__assets-hint">
+          This document registers no asset, so Add offers no image type.
+        </p>
+        <form class="editor__asset-add" @submit.prevent="addAssetEntry">
+          <label class="editor__field">
+            Asset ID
+            <input v-model="assetIdDraft" name="asset_registry_id" />
+          </label>
+          <label class="editor__field">
+            Type
+            <select v-model="assetTypeDraft" name="asset_registry_type">
+              <option v-for="type in ASSET_TYPES" :key="type" :value="type">
+                {{ type }}
+              </option>
+            </select>
+          </label>
+          <label class="editor__field">
+            Source
+            <input v-model="assetSourceDraft" name="asset_source" />
+          </label>
+          <button type="submit" :disabled="busy">Add asset</button>
+        </form>
+        <form class="editor__asset-upload" @submit.prevent="uploadAsset">
+          <label class="editor__field">
+            File
+            <input
+              ref="assetFileInput"
+              name="asset_file"
+              type="file"
+              accept="image/png,image/jpeg,image/svg+xml"
+              @change="chooseAssetFile"
+            />
+          </label>
+          <label class="editor__field">
+            Asset ID
+            <input v-model="uploadId" name="asset_upload_id" />
+          </label>
+          <button type="submit" :disabled="busy || uploading">
+            {{ uploading ? "Uploading…" : "Upload and add" }}
+          </button>
+        </form>
+        <p v-if="assetNote" class="editor__asset-note" role="alert">{{ assetNote }}</p>
+      </section>
+
       <div class="editor__body">
         <div class="editor__outline">
           <h3>Layers and objects</h3>
@@ -768,14 +834,18 @@ import { request, requestFile } from "../api/client.js";
 import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.js";
 import {
   ADD_TYPES,
+  ASSET_TYPES,
   PAGE_FIELDS,
   STOCK_FIELDS,
   TRANSFORM_TYPES,
+  addAsset,
   addLayer,
   addStock,
   addTargetsOf,
   applyStock,
   addTypesFor,
+  assetTypeOf,
+  assetsOf,
   describe,
   describeTransform,
   fieldsFor,
@@ -787,10 +857,12 @@ import {
   objectsOf,
   ownerOf,
   pointsText,
+  readAsset,
   readBlankTemplate,
   readPoints,
   readSheetField,
   readTransform,
+  removeAsset,
   removeLayer,
   removeObject,
   requiredFieldsFor,
@@ -872,6 +944,17 @@ const readingStocks = ref(false);
 // The stock a link named, which waits here until a document is open to put its grid
 // in.
 const pendingStock = ref(null);
+// The Assets section (§7.2): the id, type and source the add form holds, the file
+// and registry id the upload form holds, whether an upload is on its way, and the
+// note the last asset change left on screen.
+const assetIdDraft = ref("");
+const assetTypeDraft = ref(ASSET_TYPES[0]);
+const assetSourceDraft = ref("");
+const uploadFile = ref(null);
+const uploadId = ref("");
+const uploading = ref(false);
+const assetNote = ref(null);
+const assetFileInput = ref(null);
 const transformType = ref(TRANSFORM_TYPES[0]);
 const transformValues = ref({});
 const transformNote = ref(null);
@@ -946,6 +1029,9 @@ const moveTargets = computed(() =>
 
 /** The properties the Add form asks for: the ones the chosen type requires. */
 const addFields = computed(() => requiredFieldsFor(addType.value));
+
+/** The assets the open document registers (§7.2). */
+const assets = computed(() => assetsOf(edited.value));
 
 /** The ids of the assets the open document registers (§8.3). */
 const assetIds = computed(() => {
@@ -1037,6 +1123,11 @@ async function open(id = templateId.value.trim(), discard = false) {
   editNote.value = null;
   layerNote.value = null;
   sheetNote.value = null;
+  assetNote.value = null;
+  assetIdDraft.value = "";
+  assetSourceDraft.value = "";
+  uploadId.value = "";
+  uploadFile.value = null;
   discardPreview();
   try {
     const template = await request(`/templates/${encodeURIComponent(id)}`);
@@ -1144,6 +1235,11 @@ async function writeBlank(document) {
   editNote.value = null;
   layerNote.value = null;
   sheetNote.value = null;
+  assetNote.value = null;
+  assetIdDraft.value = "";
+  assetSourceDraft.value = "";
+  uploadId.value = "";
+  uploadFile.value = null;
   discardPreview();
   try {
     const template = await request("/templates", { method: "POST", body: document });
@@ -1301,6 +1397,7 @@ function forgetAnswers() {
   layerNote.value = null;
   transformNote.value = null;
   sheetNote.value = null;
+  assetNote.value = null;
   discardPreview();
 }
 
@@ -1657,6 +1754,122 @@ function removeTransform(at) {
   forgetAnswers();
   dirty.value = true;
   editNote.value = `Removed ${describeTransform(removed)} from ${object.id}. Save stores the change.`;
+}
+
+/** Remove an asset from the document's registry (§7.2) when no image names it. */
+function dropAsset(id) {
+  if (!edited.value) {
+    return;
+  }
+  const removed = removeAsset(edited.value, id);
+  if (removed.note) {
+    assetNote.value = removed.note;
+    return;
+  }
+  forgetAnswers();
+  dirty.value = true;
+  assetNote.value = `Removed the asset ${id} from the registry. Save stores the change.`;
+}
+
+/**
+ * Add an entry to the document's `assets` registry from the form (§7.2).
+ *
+ * The entry carries the id, type and source the form names, so the writer points
+ * it at a URL, a path or a data URI. `readAsset()` refuses an empty id, an id the
+ * registry already holds, an empty source and a type RenderSpec does not publish,
+ * so the form cannot make a registry the server must reject.
+ */
+function addAssetEntry() {
+  if (!edited.value) {
+    return;
+  }
+  const read = readAsset(
+    { id: assetIdDraft.value, type: assetTypeDraft.value, source: assetSourceDraft.value },
+    assets.value,
+  );
+  if (read.note) {
+    assetNote.value = read.note;
+    return;
+  }
+  addAsset(edited.value, read.asset);
+  assetIdDraft.value = "";
+  assetSourceDraft.value = "";
+  forgetAnswers();
+  dirty.value = true;
+  assetNote.value = `Added the asset ${read.asset.id} (${read.asset.type}) to the registry. Save stores the change.`;
+}
+
+/** Hold the file the writer chose in the upload form. */
+function chooseAssetFile(event) {
+  uploadFile.value = event.target.files?.[0] ?? null;
+}
+
+/**
+ * Upload a file through API §8.6 and put the stored asset in the registry (§7.2).
+ *
+ * `POST /v1/assets` stores the bytes and answers the `ast_` id, the content type and
+ * the content URL. The registry entry takes the id the form names, the type the
+ * media type maps to and the URL the server published, so an `image` object can
+ * name it and Save stores a reference to the upload. A file the server stores as
+ * another media type — a font, say — is not an image asset, so the registry stays
+ * as it was and the note names the stored type.
+ */
+async function uploadAsset() {
+  if (!edited.value) {
+    return;
+  }
+  const file = uploadFile.value;
+  if (!file) {
+    assetNote.value = "Choose a file to upload.";
+    return;
+  }
+  const id = uploadId.value.trim();
+  if (!id) {
+    assetNote.value = "Name the id the registry gives the uploaded asset.";
+    return;
+  }
+  if (assets.value.some((asset) => asset?.id === id)) {
+    assetNote.value = `The document already holds an asset with the id ${id}.`;
+    return;
+  }
+  uploading.value = true;
+  assetNote.value = null;
+  problem.value = null;
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const stored = await request("/assets", { method: "POST", body: form });
+    const type = assetTypeOf(stored?.content_type);
+    if (!type) {
+      assetNote.value = `The server stored the asset ${stored?.id ?? ""} as ${stored?.content_type ?? "another type"}. RenderSpec §7.2 registers only svg, png and jpeg assets, so the registry is unchanged.`;
+      return;
+    }
+    const read = readAsset(
+      {
+        id,
+        type,
+        source: stored.url || `/v1/assets/${encodeURIComponent(stored.id)}/content`,
+      },
+      assets.value,
+    );
+    if (read.note) {
+      assetNote.value = read.note;
+      return;
+    }
+    addAsset(edited.value, read.asset);
+    uploadFile.value = null;
+    uploadId.value = "";
+    if (assetFileInput.value) {
+      assetFileInput.value.value = "";
+    }
+    forgetAnswers();
+    dirty.value = true;
+    assetNote.value = `Uploaded ${stored.name ?? file.name} as ${stored.id} and registered it as ${read.asset.id} (${read.asset.type}). Save stores the document.`;
+  } catch (error) {
+    problem.value = error;
+  } finally {
+    uploading.value = false;
+  }
 }
 
 /**
@@ -3133,5 +3346,61 @@ onBeforeUnmount(() => {
   flex-basis: 100%;
   padding-top: 1rem;
   border-top: 1px solid #d8d8d3;
+}
+
+.editor__assets {
+  margin: 1rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid #d8d8d3;
+}
+
+.editor__assets h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+}
+
+.editor__assets-hint {
+  margin: 0 0 0.5rem;
+  color: #5b5b54;
+}
+
+.editor__asset-list {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+
+.editor__asset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin-bottom: 0.35rem;
+}
+
+.editor__asset-type {
+  font-size: 0.85em;
+  color: #5b5b54;
+}
+
+.editor__asset-source {
+  font-size: 0.85em;
+  color: #5b5b54;
+  overflow-wrap: anywhere;
+}
+
+.editor__asset-add,
+.editor__asset-upload {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  margin-top: 0.75rem;
+}
+
+.editor__asset-note {
+  margin: 0.75rem 0 0;
+  border-left: 3px solid #8a5a00;
+  padding-left: 0.75rem;
 }
 </style>

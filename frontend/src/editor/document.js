@@ -21,8 +21,8 @@ const COMMON_FIELDS = [
 // list of a `polyline` or a `polygon` is read from `x,y` pairs separated by spaces,
 // in the Add form and in the panel alike. A `group` is edited through its children.
 // The `transforms` list §9.1 publishes has its own editor, which the panel shows
-// under these fields. The document's `assets` registry and `fonts` list are not
-// edited on this screen.
+// under these fields. The document's `assets` registry is edited in the Assets
+// section (§7.2); its `fonts` list is not edited on this screen.
 //
 // A field of kind `asset` holds the id of an asset the document registers (§8.3),
 // which the Add form offers as a choice of the ids its registry names.
@@ -392,6 +392,115 @@ export function addTypesFor(document) {
     return [...ADD_TYPES];
   }
   return ADD_TYPES.filter((type) => type !== "image");
+}
+
+/**
+ * RenderSpec §7.2: the types an entry of the document's `assets` registry states,
+ * and the media types API §8.6 permits for an upload of each.
+ */
+export const ASSET_TYPES = ["svg", "png", "jpeg"];
+
+const ASSET_TYPE_BY_MEDIA = {
+  "image/svg+xml": "svg",
+  "image/png": "png",
+  "image/jpeg": "jpeg",
+};
+
+/**
+ * The §7.2 registry type of a stored asset's content type, or null when the media
+ * type is not one RenderSpec registers as an asset.
+ *
+ * API §8.6 permits an upload of a font too, which a `fonts` registry entry rather
+ * than an `assets` entry names, so only the three image types become an asset.
+ */
+export function assetTypeOf(contentType) {
+  const media = String(contentType ?? "")
+    .split(";", 1)[0]
+    .trim()
+    .toLowerCase();
+  return ASSET_TYPE_BY_MEDIA[media] ?? null;
+}
+
+/** The assets the document registers (§7.2), or an empty list when it holds none. */
+export function assetsOf(document) {
+  return Array.isArray(document?.assets) ? document.assets : [];
+}
+
+/**
+ * One `assets` registry entry, read from the values a form names: `{ asset }` for an
+ * entry RenderSpec accepts, or `{ note }` naming the value it would reject.
+ *
+ * §7.2 requires an `id`, a `type` of `svg`, `png` or `jpeg`, and a `source`, and
+ * holds the id as unique in the registry. A `source` is an absolute HTTPS URL, a
+ * local path or a base64 data-URI, so the form refuses an empty one and leaves the
+ * form of the source to the writer and the server's validation.
+ */
+export function readAsset(values, registry = []) {
+  const id = String(values?.id ?? "").trim();
+  if (!id) {
+    return { note: "RenderSpec requires an id for every asset (§7.2)." };
+  }
+  if ((registry ?? []).some((asset) => asset?.id === id)) {
+    return { note: `The document already holds an asset with the id ${id}.` };
+  }
+  const type = String(values?.type ?? "").trim();
+  if (!ASSET_TYPES.includes(type)) {
+    return { note: "RenderSpec holds an asset's type as svg, png or jpeg (§7.2)." };
+  }
+  const source = String(values?.source ?? "").trim();
+  if (!source) {
+    return { note: "RenderSpec requires a source for every asset (§7.2)." };
+  }
+  return { asset: { id, type, source } };
+}
+
+/**
+ * Add one entry to the document's `assets` registry (§7.2).
+ *
+ * A document that holds no `assets` list gets one, because the property is
+ * optional until the first asset joins it. Answers false when there is no
+ * document to change.
+ */
+export function addAsset(document, asset) {
+  if (!document) {
+    return false;
+  }
+  if (!Array.isArray(document.assets)) {
+    document.assets = [];
+  }
+  document.assets.push(asset);
+  return true;
+}
+
+/**
+ * Remove the asset with `id` from the document's registry (§7.2).
+ *
+ * §11 rule 2 requires every `image` object to name an asset the registry holds, so
+ * an asset an image names stays and the note says which objects use it. When the
+ * last asset goes the empty list goes too, because RenderSpec holds the registry
+ * as optional. Answers `{ removed: true }` when it went, or `{ note }` when the
+ * document keeps it.
+ */
+export function removeAsset(document, id) {
+  const assets = Array.isArray(document?.assets) ? document.assets : [];
+  const index = assets.findIndex((asset) => asset?.id === id);
+  if (index < 0) {
+    return { note: `The document holds no asset with the id ${id}.` };
+  }
+  const users = objectsOf(document).filter(
+    (entry) => entry.object?.type === "image" && entry.object.asset_id === id,
+  );
+  if (users.length > 0) {
+    const names = users.map((entry) => entry.object.id).join(", ");
+    return {
+      note: `RenderSpec requires every image to name an asset the registry holds (§11 rule 2), so the editor keeps ${id}: ${names} ${users.length === 1 ? "uses" : "use"} it.`,
+    };
+  }
+  assets.splice(index, 1);
+  if (assets.length === 0) {
+    delete document.assets;
+  }
+  return { removed: true };
 }
 
 /**
