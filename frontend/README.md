@@ -178,8 +178,21 @@ optional property stays absent rather than becoming an empty string. A property
 the RenderSpec schema requires of that type — `content` of a `text`, `width` and
 `height` of a `rect` or `image`, `symbology` of a `barcode`, and the like — is
 marked `(required)`, offers no `Default` choice, and keeps its stored value when
-the field is cleared, with the screen saying why. So a change cannot make a
-document the server must reject.
+the field is cleared, with the screen saying why. Each numeric property carries
+the bounds the RenderSpec schema puts on it (§8.1, §8.2), and the panel checks
+them before it writes. `readFieldNumber()` in `src/editor/document.js` answers the
+number or the reason the value breaks: an object's `opacity` is from 0 to 1, a
+`text`'s `line_spacing` is 0.5 or more, a `circle`'s `r`, an `ellipse`'s `rx` and
+`ry`, a `text`'s `font_size` and `width` and `height`, an `image`'s `width` and
+`height`, a `barcode`'s `width`, `height` and `caption_font_size`, a `qrcode`'s
+`size`, and a `line`'s or `polyline`'s `stroke_width` are above zero, and the
+other stroke widths, a `rect`'s `rx`, `ry`, `width` and `height` and a `barcode`'s
+`caption_gap` are zero or more. A value the schema rejects is refused, the field
+shows the stored number again and the panel's note says why; a value at a bound
+the schema allows, such as a `rect` width of 0 or an opacity of 0, is written. A
+refused value leaves the document as it was and does not mark it unsaved. The Add
+form applies the same bounds to the required numbers it asks for. So a change
+cannot make a document the server must reject.
 
 Start a blank template asks for a New template ID and a Name and stores, through
 `POST /v1/templates` (API §8.3), the blank RenderSpec document `readBlankTemplate()`
@@ -506,7 +519,8 @@ does not author a layout from nothing: it opens a stored template or starts a
 blank one with a page and one empty layer, changes the objects the document holds,
 renders it beside the form and stores a copy of it under a new id. `frontend/tests/editor.test.js` mounts the screen against a mocked
 `fetch` and pins the read, the fields offered per object type, the property
-removed when cleared, the required properties that keep their value, the
+removed when cleared, the required properties that keep their value, the numbers
+the schema bounds kept where a value outside them is refused, the
 validate and save requests, the answers a change clears, the save's own answer,
 the reasons shown on a rejection, the preview (the submitted `document`, the page
 and its file, a fresh job per press, the page dropped on a change, a failed job's

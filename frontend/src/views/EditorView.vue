@@ -883,6 +883,7 @@ import {
   pointsText,
   readAsset,
   readBlankTemplate,
+  readFieldNumber,
   readPoints,
   readSheetField,
   readTransform,
@@ -2438,8 +2439,8 @@ function onFigureClick(shape) {
  * RenderSpec requires a `type`, an id no other object in that layer holds
  * (§8.1, §11 rule 6), and each property the type publishes as required
  * (§8.2). The form asks for all of them, so the object joins the document only
- * with values the schema accepts for them; a value outside a type's range stays
- * the server's to reject, and Validate names it. A `group` also carries
+ * with values the schema accepts for them; a number outside the bounds the
+ * schema states is refused with the reason. A `group` also carries
  * `objects` (§8.2.12), which the form makes empty: the object joins the group
  * by naming the group as its place, so a group is filled one child at a time.
  * The new object is selected, so its properties open beside the outline.
@@ -2491,8 +2492,12 @@ function addObject() {
         addNote.value = `Add needs ${field.name} as a number.`;
         return;
       }
-      if (field.positive && value <= 0) {
-        addNote.value = `RenderSpec requires ${field.name} greater than 0 for a ${addType.value} object.`;
+      if (field.exclusiveMinimum !== undefined && value <= field.exclusiveMinimum) {
+        addNote.value = `RenderSpec requires ${field.name} greater than ${field.exclusiveMinimum} for a ${addType.value} object.`;
+        return;
+      }
+      if (field.minimum !== undefined && value < field.minimum) {
+        addNote.value = `RenderSpec requires ${field.name} ${field.minimum} or more for a ${addType.value} object.`;
         return;
       }
       values[field.name] = value;
@@ -2690,8 +2695,9 @@ function useStock(event) {
  * would describe a document that is no longer on screen.
  *
  * A property the schema requires of this type is not deleted when its field is
- * cleared, because RenderSpec would reject the document. The field keeps the
- * stored value and the screen says why, so a change cannot make a document the
+ * cleared, because RenderSpec would reject the document. A number outside the
+ * bounds the schema states (§8.1, §8.2) is refused the same way: the field keeps
+ * the stored value and the panel says why, so a change cannot make a document the
  * server must reject.
  */
 function change(field, event) {
@@ -2726,7 +2732,15 @@ function change(field, event) {
     }
     delete object[field.name];
   } else if (field.kind === "number") {
-    object[field.name] = Number(raw);
+    const read = readFieldNumber(field, raw);
+    if (read.note) {
+      // The field shows the stored number again, so the panel never shows a value
+      // the document does not hold.
+      event.target.value = object[field.name] ?? "";
+      editNote.value = read.note;
+      return;
+    }
+    object[field.name] = read.value;
   } else if (field.kind === "points") {
     // The schema names the least number of points each shape needs (§8.2.6,
     // §8.2.7), so text that gives fewer, or no number pair at all, leaves the
