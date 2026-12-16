@@ -604,6 +604,11 @@
 
         <div class="editor__canvas">
           <h3>Canvas</h3>
+          <label v-if="sheetFrames.length" class="editor__sheet-view-toggle">
+            <input v-model="sheetView" name="sheet_view" type="checkbox" />
+            Show the whole sheet ({{ sheetFrames.length }}
+            {{ sheetFrames.length === 1 ? "label" : "labels" }})
+          </label>
           <p class="editor__canvas-hint">
             The shapes the document draws, in drawing order: a later object covers
             an earlier one. Click a shape to select its object, and drag it to move
@@ -616,6 +621,7 @@
             makes.
           </p>
           <svg
+            v-if="!showSheet"
             class="editor__page"
             :viewBox="`0 0 ${canvasPage.width} ${canvasPage.height}`"
             role="img"
@@ -699,11 +705,123 @@
               </template>
             </g>
           </svg>
-          <p v-if="canvasPage.stock" class="editor__canvas-note">
-            The canvas shows one label of the stock. The renderer repeats it across
-            the sheet.
+          <!-- RenderSpec §5.2: with a stock the origin is one label, and the
+               renderer repeats the layers across the rows and columns of the
+               grid. The sheet view draws that grid on the page so the writer
+               can check placement, count and overflow before printing. -->
+          <svg
+            v-else
+            class="editor__sheet-view"
+            :viewBox="`0 0 ${sheetPage.width} ${sheetPage.height}`"
+            role="img"
+            :aria-label="`The ${sheetFrames.length} labels of ${edited.name} on its ${sheetPage.width} by ${sheetPage.height} mm page`"
+          >
+            <defs>
+              <clipPath id="editor-label-clip">
+                <rect
+                  x="0"
+                  y="0"
+                  :width="canvasPage.width"
+                  :height="canvasPage.height"
+                />
+              </clipPath>
+            </defs>
+            <rect
+              class="editor__sheet"
+              x="0"
+              y="0"
+              :width="sheetPage.width"
+              :height="sheetPage.height"
+            />
+            <g
+              v-for="frame in sheetFrames"
+              :key="`${frame.row}-${frame.column}`"
+              class="editor__label-frame"
+              :class="{ 'editor__label-frame--outside': frame.outside }"
+              :data-row="frame.row"
+              :data-column="frame.column"
+            >
+              <title>
+                Label {{ frame.index }}: row {{ frame.row + 1 }}, column
+                {{ frame.column + 1 }}, at {{ frame.at }}
+              </title>
+              <rect
+                class="editor__label-box"
+                :x="frame.x"
+                :y="frame.y"
+                :width="frame.width"
+                :height="frame.height"
+                vector-effect="non-scaling-stroke"
+              />
+              <g :transform="`translate(${frame.x} ${frame.y})`">
+                <g clip-path="url(#editor-label-clip)">
+                  <g
+                    v-for="shape in canvasShapes"
+                    :key="shape.path"
+                    class="editor__figure editor__figure--readonly"
+                    :class="{ 'editor__figure--empty': shape.empty }"
+                    :transform="shape.transform || undefined"
+                    :opacity="shape.opacity === 1 ? undefined : shape.opacity"
+                  >
+                    <text v-if="shape.element === 'text'" v-bind="shape.attrs">
+                      {{ shape.text }}
+                    </text>
+                    <circle
+                      v-else-if="shape.element === 'circle'"
+                      v-bind="shape.attrs"
+                    />
+                    <ellipse
+                      v-else-if="shape.element === 'ellipse'"
+                      v-bind="shape.attrs"
+                    />
+                    <line v-else-if="shape.element === 'line'" v-bind="shape.attrs" />
+                    <polyline
+                      v-else-if="shape.element === 'polyline'"
+                      v-bind="shape.attrs"
+                    />
+                    <polygon
+                      v-else-if="shape.element === 'polygon'"
+                      v-bind="shape.attrs"
+                    />
+                    <path v-else-if="shape.element === 'path'" v-bind="shape.attrs" />
+                    <rect v-else v-bind="shape.attrs" />
+                  </g>
+                </g>
+              </g>
+            </g>
+          </svg>
+          <p v-if="showSheet && canvasShapes.length === 0" class="editor__canvas-note">
+            This sheet holds no visible object.
           </p>
-          <p v-else-if="canvasShapes.length === 0" class="editor__canvas-note">
+          <p v-if="showSheet && sheetFrames.length" class="editor__canvas-note">
+            The sheet view draws all {{ sheetFrames.length }}
+            {{ sheetFrames.length === 1 ? "label" : "labels" }} on the
+            {{ sheetPage.width }} × {{ sheetPage.height }} mm page: {{ sheetRows }}
+            {{ sheetRows === 1 ? "row" : "rows" }} by {{ sheetColumns }}
+            {{ sheetColumns === 1 ? "column" : "columns" }}, placed from the left
+            and top margins at the label pitch (§5.2). Each label draws the same
+            objects, clipped to the label frame as the renderer clips them. Turn
+            this off to drag, resize or turn an object on one label.
+          </p>
+          <p
+            v-if="showSheet && sheetOutside"
+            class="editor__canvas-note editor__canvas-note--outside"
+            role="status"
+          >
+            {{ sheetOutside }}
+            {{ sheetOutside === 1 ? "label extends" : "labels extend" }} past the
+            right or bottom edge of the page. Check the rows, columns, pitches and
+            margins in the page and stock form.
+          </p>
+          <p v-if="!showSheet && canvasPage.stock" class="editor__canvas-note">
+            The canvas shows one label of the stock. The renderer repeats it
+            across the sheet; turn on Show the whole sheet to see all
+            {{ sheetFrames.length }} labels on the page.
+          </p>
+          <p
+            v-if="!showSheet && !canvasPage.stock && canvasShapes.length === 0"
+            class="editor__canvas-note"
+          >
             This document holds no visible object.
           </p>
         </div>
@@ -1063,7 +1181,12 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 
 import { request, requestFile } from "../api/client.js";
-import { canvasPageOf, canvasShapesOf, resizeFieldsOf } from "../editor/canvas.js";
+import {
+  canvasPageOf,
+  canvasShapesOf,
+  resizeFieldsOf,
+  sheetFramesOf,
+} from "../editor/canvas.js";
 import {
   ADD_TYPES,
   ASSET_TYPES,
@@ -1207,6 +1330,8 @@ const layerNote = ref(null);
 // The answer the page and stock form leaves after an edit, or the rule a value
 // broke, so a refused size says why the form kept the stored one.
 const sheetNote = ref(null);
+// Whether the canvas draws the whole sheet of a stock, or one label of it.
+const sheetView = ref(false);
 // The stocks the server stores (API §8.4), read when the writer asks for them, and
 // the read in progress, so the button says what it is doing.
 const storedStocks = ref([]);
@@ -1263,6 +1388,23 @@ const entries = computed(() => objectsOf(edited.value));
 /** The plane the canvas draws, and each object's shape on it, in drawing order. */
 const canvasPage = computed(() => canvasPageOf(edited.value));
 const canvasShapes = computed(() => canvasShapesOf(edited.value));
+// RenderSpec §5.2: the label frames a stock lays across the page, in row-major
+// order, and the page they sit on.
+const sheetFrames = computed(() => sheetFramesOf(edited.value));
+const sheetPage = computed(() => ({
+  width: edited.value?.page?.width ?? 0,
+  height: edited.value?.page?.height ?? 0,
+}));
+const sheetRows = computed(() => edited.value?.stock?.rows ?? 0);
+const sheetColumns = computed(() => edited.value?.stock?.columns ?? 0);
+const sheetOutside = computed(
+  () => sheetFrames.value.filter((frame) => frame.outside).length,
+);
+// The sheet view is offered only for a stock with a valid frame list; otherwise
+// the canvas draws the page or one label as it does without the view.
+const showSheet = computed(
+  () => sheetView.value && canvasPage.value.stock && sheetFrames.value.length > 0,
+);
 
 /**
  * The document's layers in drawing order, each with the objects that sit
@@ -3456,6 +3598,7 @@ function resetHistory() {
   undoStack.value = [];
   redoStack.value = [];
   previewRow.value = "";
+  sheetView.value = false;
   documentNote.value = null;
   historyDoc = edited.value ? JSON.stringify(edited.value) : null;
   savedDoc = historyDoc;
@@ -3755,12 +3898,31 @@ onBeforeUnmount(() => {
   flex: 1 1 26rem;
 }
 
-.editor__page {
+.editor__page,
+.editor__sheet-view {
   display: block;
   width: 100%;
   height: auto;
   border: 1px solid #999;
   background: #f4f4f4;
+}
+
+.editor__sheet-view-toggle {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.editor__label-box {
+  fill: #ffffff;
+  stroke: #888888;
+  stroke-width: 0.2;
+  stroke-dasharray: 1 0.6;
+}
+
+.editor__label-frame--outside .editor__label-box {
+  stroke: #b3261e;
 }
 
 .editor__sheet {
@@ -3775,6 +3937,10 @@ onBeforeUnmount(() => {
 
 .editor__figure--dragging {
   cursor: grabbing;
+}
+
+.editor__figure--readonly {
+  cursor: default;
 }
 
 .editor__figure--selected {
@@ -3823,6 +3989,10 @@ onBeforeUnmount(() => {
   margin: 0.35rem 0 0;
   font-size: 0.9rem;
   color: #555;
+}
+
+.editor__canvas-note--outside {
+  color: #a33;
 }
 
 .editor__preview {
