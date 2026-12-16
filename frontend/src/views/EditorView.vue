@@ -778,8 +778,12 @@
         </label>
         <button type="button" :disabled="busy" @click="validate">Validate</button>
         <button type="button" :disabled="busy" @click="save">Save</button>
+        <button type="button" :disabled="busy || !canUndo" @click="undo">Undo</button>
+        <button type="button" :disabled="busy || !canRedo" @click="redo">Redo</button>
         <span v-if="dirty" class="editor__dirty">Unsaved changes.</span>
       </div>
+
+      <p v-if="historyNote" class="editor__history" role="status">{{ historyNote }}</p>
 
       <p v-if="requiredNote" class="editor__required" role="status">{{ requiredNote }}</p>
       <p v-if="checked" class="editor__checked" role="status">
@@ -829,14 +833,16 @@
       <p class="editor__note">
         Preview renders the document as it stands and stores nothing, so an edit that
         is not saved is still the page beside the form. Save keeps the document the
-        server holds, and Create stores it as a new template.
+        server holds, and Create stores it as a new template. Undo and Redo step
+        through the local history of the open document; opening a template or saving
+        clears that history.
       </p>
     </template>
   </section>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 
 import { request, requestFile } from "../api/client.js";
@@ -888,6 +894,10 @@ const POLL_LIMIT = 120;
 // older job's answer stale.
 const LIVE_DELAY_MS = 600;
 
+// Undo and redo keep at most this many steps of the open document, so a long
+// session with many changes stays bounded.
+const HISTORY_LIMIT = 50;
+
 // The smallest size a resize leaves on an object, in millimetres. RenderSpec
 // requires a positive `width`, `height`, `r`, `rx`, `ry` and `size` for the types
 // the canvas resizes, so a resize stops here rather than at zero.
@@ -924,6 +934,16 @@ const previewName = ref(null);
 // Live preview: when this is on, a change to the document renders again after the
 // typing pauses. The manual Preview button stays.
 const live = ref(false);
+// Undo and redo: the local history of the open document. Each entry is a JSON
+// snapshot of the document on screen; `historyDoc` is the snapshot the document
+// matches and `savedDoc` the one the server holds, so an undo back to the saved
+// document is not dirty.
+const undoStack = shallowRef([]);
+const redoStack = shallowRef([]);
+const historyNote = ref(null);
+let historyDoc = null;
+let savedDoc = null;
+let gestureBase = null;
 const addTarget = ref("");
 const addType = ref(ADD_TYPES[0]);
 const addId = ref("");
@@ -1060,6 +1080,10 @@ const assetIds = computed(() => {
 /** The types the open document lets Add make: an `image` needs a registered asset. */
 const addTypes = computed(() => addTypesFor(edited.value));
 
+/** Whether the screen holds a change it can put back, or one it can restore. */
+const canUndo = computed(() => undoStack.value.length > 0);
+const canRedo = computed(() => redoStack.value.length > 0);
+
 function fieldId(field) {
   return `object-${field.name}`;
 }
@@ -1154,6 +1178,7 @@ async function open(id = templateId.value.trim(), discard = false) {
     selected.value = null;
     selectedLayer.value = null;
     dirty.value = false;
+    resetHistory();
     newId.value = "";
     newName.value = `${edited.value.name ?? id} copy`;
     // A new object joins the last layer until the writer names another place.
@@ -1173,6 +1198,7 @@ async function open(id = templateId.value.trim(), discard = false) {
   } catch (error) {
     problem.value = error;
     edited.value = null;
+    resetHistory();
   } finally {
     opening.value = false;
   }
@@ -1266,6 +1292,7 @@ async function writeBlank(document) {
     selected.value = null;
     selectedLayer.value = null;
     dirty.value = false;
+    resetHistory();
     newId.value = "";
     newName.value = `${edited.value.name ?? document.name} copy`;
     const layers = edited.value.layers ?? [];
@@ -1416,6 +1443,7 @@ function forgetAnswers() {
   transformNote.value = null;
   sheetNote.value = null;
   assetNote.value = null;
+  historyNote.value = null;
   discardPreview();
 }
 
@@ -2036,6 +2064,8 @@ function startGesture(ref, shape, event, { when, handle = false, part } = {}) {
   if (!state) {
     return;
   }
+  // A gesture is one undo step: its snapshot waits until the gesture ends.
+  gestureBase = historyDoc;
   ref.value = {
     path: shape.path,
     pointer: event.pointerId,
@@ -2084,6 +2114,13 @@ function stepGesture(ref, event, apply) {
 function endGesture(ref, note) {
   const state = ref.value;
   ref.value = null;
+  if (gestureBase !== null) {
+    const base = gestureBase;
+    gestureBase = null;
+    if (state?.moved && edited.value) {
+      pushHistory(base, JSON.stringify(edited.value));
+    }
+  }
   if (!state?.moved) {
     return;
   }
@@ -2724,6 +2761,7 @@ async function save() {
     selected.value = null;
     selectedLayer.value = null;
     dirty.value = false;
+    resetHistory();
   } catch (error) {
     problem.value = error;
   } finally {
@@ -2765,6 +2803,7 @@ async function create() {
     selected.value = null;
     selectedLayer.value = null;
     dirty.value = false;
+    resetHistory();
     created.value = template;
     newId.value = "";
     newName.value = `${edited.value.name ?? id} copy`;
@@ -2858,6 +2897,99 @@ watch(live, (on) => {
     cancelLive();
   }
 });
+
+// Every change to the document on screen joins the local undo history. A gesture
+// on the canvas holds its snapshot until it ends, so a drag, resize, turn or scale
+// is one step.
+watch(edited, recordHistory, { deep: true });
+
+/**
+ * Forget the local history, because the screen now holds a stored document: one
+ * it just opened, started blank, saved or created. The document on screen is its
+ * own baseline, so undoing back to it is not a change the server has not seen.
+ */
+function resetHistory() {
+  undoStack.value = [];
+  redoStack.value = [];
+  historyDoc = edited.value ? JSON.stringify(edited.value) : null;
+  savedDoc = historyDoc;
+  gestureBase = null;
+}
+
+/** Add one change to the undo history and drop the redo entries a new edit replaces. */
+function pushHistory(previous, current) {
+  if (previous === null || current === previous) {
+    return;
+  }
+  undoStack.value = [...undoStack.value, previous].slice(-HISTORY_LIMIT);
+  redoStack.value = [];
+  historyDoc = current;
+}
+
+/** Record one change to the document on screen as an undo step. */
+function recordHistory(document) {
+  if (!document || gestureBase !== null) {
+    return;
+  }
+  const current = JSON.stringify(document);
+  if (historyDoc === null) {
+    historyDoc = current;
+    return;
+  }
+  pushHistory(historyDoc, current);
+}
+
+/**
+ * Put one snapshot back on the screen for undo or redo.
+ *
+ * The restored document can hold other objects, layers, groups and assets, so no
+ * object stays selected and the Add form starts as it does when a template opens.
+ * Every answer on screen and the page beside the form describe the document the
+ * screen just replaced, so both go. The document is dirty unless it matches the one
+ * the server holds.
+ */
+function applyHistory(serialized) {
+  historyDoc = serialized;
+  edited.value = JSON.parse(serialized);
+  selected.value = null;
+  selectedLayer.value = null;
+  pointsDraft.value = "";
+  const layers = edited.value.layers ?? [];
+  addTarget.value = layers.length ? `layers[${layers.length - 1}]` : "";
+  if (!addTypes.value.includes(addType.value)) {
+    addType.value = addTypes.value[0];
+  }
+  resetAddFields();
+  forgetAnswers();
+  dirty.value = serialized !== savedDoc;
+}
+
+/** Put the document before the last change back on screen. */
+function undo() {
+  if (!undoStack.value.length) {
+    return;
+  }
+  const previous = undoStack.value[undoStack.value.length - 1];
+  const current = historyDoc;
+  undoStack.value = undoStack.value.slice(0, -1);
+  redoStack.value = [...redoStack.value, current];
+  applyHistory(previous);
+  historyNote.value =
+    "Undid the last change. Redo brings it back, and Save stores the restored document.";
+}
+
+/** Put back the change the last undo took away. */
+function redo() {
+  if (!redoStack.value.length) {
+    return;
+  }
+  const next = redoStack.value[redoStack.value.length - 1];
+  const current = historyDoc;
+  redoStack.value = redoStack.value.slice(0, -1);
+  undoStack.value = [...undoStack.value, current].slice(-HISTORY_LIMIT);
+  applyHistory(next);
+  historyNote.value = "Redid the change. Save stores the restored document.";
+}
 
 /** Wait one poll interval, or wake early when the screen stops waiting. */
 function pause() {
@@ -3262,6 +3394,11 @@ onBeforeUnmount(() => {
 
 .editor__dirty {
   color: #8a5a00;
+}
+
+.editor__history {
+  color: #5b5b54;
+  margin: -0.5rem 0 1rem;
 }
 
 .editor__required {
