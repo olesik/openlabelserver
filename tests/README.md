@@ -55,6 +55,14 @@ artifacts with Ghostscript, so the suite needs `gs` on `PATH` or
 `python3 tests/regression/publish.py` after an intentional change. See
 [regression/README.md](regression/README.md).
 
+## Request metrics
+
+[test_metrics.py](test_metrics.py) pins the backend's OpenTelemetry HTTP request
+metrics (`backend/main.py`): the `http.server.request.duration` histogram and the
+`http.server.active_requests` up/down counter, their attributes for a successful
+request and a `404`, a real OTLP export to a local collector configured through the
+standard `OTEL_*` variables, and that no `/metrics` or `/v1/metrics` route is served.
+
 ## Printing peer
 
 [test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing

@@ -158,7 +158,7 @@ item is checked once all of it is implemented, so only the finished ones are che
 ## Operations
 
 - [x] Structured logging: one JSON line per request carrying the §8 operation's published `operationId` and `summary` with the outcome's method, path, status and duration, written at `info`, `warning` or `error` by the status class and thresholded by the existing `OLS_LOG_LEVEL` (`backend/logging.py`, `tests/test_request_logging.py`)
-- [ ] Metrics
+- [x] Metrics (`backend/main.py`, `backend/requirements.txt`, `tests/test_metrics.py`, `backend/README.md`): HTTP request metrics use FastAPI's built-in OpenTelemetry telemetry — the `http.server.request.duration` histogram and the `http.server.active_requests` up/down counter with the standard HTTP attributes and the matched route — and export to an OTLP HTTP/protobuf collector configured by the standard `OTEL_*` variables; `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http` are pinned beside `opentelemetry-api`. No HTTP metrics route is added, because API §8 publishes no metrics operation.
 - [x] `GET /v1/health` returning `200` with `status: "ok"` (`AP-103`)
 
 ## Verification

@@ -11,8 +11,11 @@ collection, status
 and cancellation
 (API §8.8), which selects the calibration profile a job prints with and answers §5.4's
 code for a printer nothing discovered, for a stock that translates into geometry RenderSpec
-rejects, and for a profile selection it cannot order. A stored template names the
-uploaded assets it references by the API asset URIs this host serves (API §9.5). The
+rejects, and for a profile selection it cannot order. HTTP request metrics are recorded
+with FastAPI's built-in OpenTelemetry telemetry when the standard `OTEL_*` variables name
+an OTLP HTTP collector; no metrics route is added, because API §8 publishes none. A stored
+template names the uploaded assets it references by the API asset URIs this host serves
+(API §9.5). The
 printers resource serves the four operations of API §8.9 from the `printers` table:
 discovery asks the CUPS server `CUPS_SERVER` names for its queues and reconciles each
 one with the capabilities it publishes. The
@@ -1845,6 +1848,9 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     the service is the §4.1 implicit administrator.
     The published contract is `specs/api/openapi.yaml`, so FastAPI's own schema and
     documentation routes stay off: they would serve unversioned paths (API §3.1).
+    FastAPI's built-in OpenTelemetry telemetry records HTTP request metrics and reads
+    the standard OTLP environment variables when a deployment configures a collector;
+    it serves no route of its own, because API §8 publishes no metrics operation.
     """
 
     settings = config.Settings.from_environment(database)
@@ -1882,7 +1888,21 @@ def create_app(database: str | Path | None = None) -> FastAPI:
             print_queue.stop()
             render_queue.stop()
 
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app = FastAPI(
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+        # Backend Operations: request metrics through FastAPI's built-in OpenTelemetry
+        # instruments. Only HTTP request metrics are enabled; the OTLP exporter is
+        # configured from the standard OTEL_* environment when an endpoint is set.
+        telemetry={
+            "tracing": False,
+            "logs": False,
+            "metrics": True,
+            "auto_configure": True,
+        },
+    )
     app.state.credentials = settings.credentials
     app.state.catalogs = stores
     app.state.assets = asset_store
