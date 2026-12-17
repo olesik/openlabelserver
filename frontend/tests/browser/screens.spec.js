@@ -11,8 +11,8 @@ import { expect, test } from "@playwright/test";
  * (`stub_backend.py`), and requires every screen to render its heading and the
  * application shell with no uncaught error in the page.
  *
- * The eight paths are the ones `tests/routes.test.js` holds the router to, so a
- * ninth screen fails there until it joins this list.
+ * The paths are the ones `tests/routes.test.js` holds the router to, so a new
+ * screen fails there until it joins this list.
  */
 const screens = [
   { path: "/editor", heading: "Label editor" },
@@ -23,6 +23,7 @@ const screens = [
   { path: "/printers", heading: "Printers" },
   { path: "/calibrations", heading: "Calibration wizard" },
   { path: "/jobs", heading: "Jobs" },
+  { path: "/print-jobs", heading: "Print jobs" },
 ];
 
 async function open(page, path) {
@@ -122,5 +123,16 @@ test("the calibration wizard reads the API through the server that serves the bu
   await expect(
     page.getByText("No calibration profiles yet. Start the calibration wizard to store one."),
   ).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("the print jobs screen reads the API through the server that serves the bundle", async ({
+  page,
+}) => {
+  // The stub stores no print job, and a screen that could not reach
+  // `/v1/print-jobs` shows its problem instead of the empty list.
+  const errors = await open(page, "/print-jobs");
+
+  await expect(page.getByText("No print jobs yet.")).toBeVisible();
   expect(errors).toEqual([]);
 });

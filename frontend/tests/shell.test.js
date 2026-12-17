@@ -22,6 +22,7 @@ describe("the application shell", () => {
       "Printers",
       "Calibration",
       "Jobs",
+      "Print jobs",
     ]);
   });
 
