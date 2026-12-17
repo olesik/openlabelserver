@@ -49,7 +49,7 @@ from typing import Any
 
 import renderer.output
 from backend import jobs as construction
-from backend import storage
+from backend import metrics, storage
 from printing import calibration, cups, ipp
 
 # API §5.5: the error types a failed job carries, drawn from the §5.2 table so a job
@@ -150,9 +150,10 @@ class EffectiveDocument:
 class JobQueue:
     """One job table's queue: its oldest `queued` job at a time, in a background thread."""
 
-    def __init__(self, jobs: storage.JobStore, *, name: str) -> None:
+    def __init__(self, jobs: storage.JobStore, *, name: str, kind: str) -> None:
         self._jobs = jobs
         self._name = name
+        self._kind = kind
         self._wake = threading.Event()
         self._stopping = threading.Event()
         self._thread: threading.Thread | None = None
@@ -229,14 +230,21 @@ class JobQueue:
             )
 
     def _finished(self, job_id: str, status: str, **outcome: Any) -> None:
-        """Store a job's terminal status, unless it was cancelled while it ran."""
+        """Store a job's terminal status, unless it was cancelled while it ran.
+
+        A completed or failed status is the one that records the job's terminal
+        metric, so a job cancelled mid-run — whose transition is refused — is not
+        counted as completed or failed.
+        """
 
         try:
-            self._jobs.transition(job_id, status, **outcome)
+            stored = self._jobs.transition(job_id, status, **outcome)
         except ValueError:
             # A terminal status is final (§8.7, §8.8), so a job cancelled mid-run keeps
             # `cancelled` rather than being completed by the queue that lost it.
-            pass
+            return
+        if stored is not None and stored.completed_at is not None:
+            metrics.job_finished(self._kind, status, stored.created_at, stored.completed_at)
 
 
 class RenderQueue(JobQueue):
@@ -251,7 +259,7 @@ class RenderQueue(JobQueue):
         *,
         render: Callable[..., bytes] = renderer.output.artifact,
     ) -> None:
-        super().__init__(jobs, name="render-queue")
+        super().__init__(jobs, name="render-queue", kind=metrics.RENDER)
         self._documents = EffectiveDocument(templates, stocks, assets)
         self._render = render
 
@@ -298,7 +306,7 @@ class PrintQueue(JobQueue):
         track: Callable[[int], cups.PrinterJob | None] | None = None,
         cancel: Callable[[int], bool] | None = None,
     ) -> None:
-        super().__init__(jobs, name="print-queue")
+        super().__init__(jobs, name="print-queue", kind=metrics.PRINT)
         self._documents = EffectiveDocument(templates, stocks, assets)
         self._calibrations = calibrations
         self._render = render

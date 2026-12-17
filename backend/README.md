@@ -302,7 +302,7 @@ configure the service:
 | `OPENLABEL_AUTH` | unset, so authentication is off (API §4.1) | the JSON principals `backend/auth.py` reads; a principal's `password` is what §4.3's password grant checks |
 | `OLS_LOG_LEVEL` | `info` | the request log's threshold: `debug`, `info`, `warning`, `error` or `critical` |
 | `CUPS_SERVER` | `localhost:631` | the CUPS server §8.9's discovery asks for its queues (`printing/cups.py`); an IPP endpoint as `host[:port]`, read by the printing client rather than by `Settings` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | unset, so no metrics are exported | standard OpenTelemetry OTLP HTTP/protobuf endpoint the request metrics export to; the signal-specific variable wins when both are set |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | unset, so no metrics are exported | standard OpenTelemetry OTLP HTTP/protobuf endpoint the HTTP and job metrics export to; the signal-specific variable wins when both are set |
 | `OTEL_SERVICE_NAME` | OpenTelemetry's default (`unknown_service`) | standard OpenTelemetry service name attached to exported metrics |
 | `OTEL_METRICS_EXPORTER` | `otlp` | standard OpenTelemetry exporter choice; `none` disables export |
 
@@ -343,6 +343,17 @@ the OpenTelemetry HTTP semantic-convention attributes such as
 `http.request.method`, `url.scheme`, `http.route` and
 `http.response.status_code`. A request the router matched carries its path
 pattern as `http.route`; a request no route matched carries none.
+
+The backend also records job metrics on the same meter provider
+(`backend/metrics.py`): the `openlabelserver.jobs.accepted`,
+`openlabelserver.jobs.completed` and `openlabelserver.jobs.failed` counters, each
+carrying `job.type` (`render` or `print`), and the
+`openlabelserver.jobs.duration` histogram in seconds with `job.type` and
+`job.outcome` (`completed` or `failed`). A job is counted as accepted once the
+submission is stored, and a replayed `Idempotency-Key` request counts no second job.
+The duration runs from `created_at` to `completed_at` when the job completes or
+fails. A cancelled job is not counted as completed or failed and records no
+duration.
 
 The REST API publishes no metrics operation — API §8.1 has only `GET /v1/health`
 and `GET /v1/info` — so the backend serves no `/metrics` route. To export the

@@ -6,7 +6,7 @@ deployment configured" rather than an `environ.get` at each use. Three variables
 configure the backend: the database path (B2's SQLite file), the credential
 configuration API §4.1 describes, and the request log's threshold. The standard
 `OTEL_*` variables are not OpenLabelServer settings: FastAPI and the OpenTelemetry
-SDK read them for the request metrics exporter (see `backend/README.md`).
+SDK read them for the HTTP and job metrics exporter (see `backend/README.md`).
 
 The rest of the process configuration belongs to the entrypoint rather than the
 application. `scripts/entrypoints/backend.sh` takes `OLS_PORT` for the port uvicorn

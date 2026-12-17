@@ -62,6 +62,10 @@ metrics (`backend/main.py`): the `http.server.request.duration` histogram and th
 `http.server.active_requests` up/down counter, their attributes for a successful
 request and a `404`, a real OTLP export to a local collector configured through the
 standard `OTEL_*` variables, and that no `/metrics` or `/v1/metrics` route is served.
+It also pins the render and print job metrics (`backend/metrics.py`): the accepted,
+completed and failed counters with `job.type`, the duration histogram in seconds with
+`job.type` and `job.outcome` for completed and failed jobs, and the fact that a
+cancelled job records neither.
 
 ## Printing peer
 

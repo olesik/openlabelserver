@@ -1,15 +1,18 @@
-"""Tests for the backend's OpenTelemetry request metrics (Backend — Operations).
+"""Tests for the backend's OpenTelemetry request and job metrics (Backend — Operations).
 
 API §8 publishes no metrics operation, so the backend adds no HTTP route. It records
 the standard OpenTelemetry HTTP server metrics through FastAPI's built-in telemetry,
-and a deployment exports them to an OTLP collector by configuring the standard `OTEL_*`
-environment variables. These tests install an in-memory meter provider so the recorded
-instruments and attributes are observed without a collector.
+and accepted, completed, failed and duration metrics for render and print jobs
+(`backend/metrics.py`), and a deployment exports them to an OTLP collector by
+configuring the standard `OTEL_*` environment variables. These tests install an
+in-memory meter provider so the recorded instruments and attributes are observed
+without a collector.
 """
 
 from __future__ import annotations
 
 import http.server
+import json
 import os
 import subprocess
 import sys
@@ -27,7 +30,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend import main  # noqa: E402
+from backend import main, metrics  # noqa: E402
+
+RENDER_DOCUMENT = (
+    ROOT / "tests" / "conformance" / "fixtures" / "renderspec" / "valid" / "minimal_valid.json"
+)
+PRINTER_ID = "metrics-printer"
 
 
 @pytest.fixture()
@@ -59,6 +67,28 @@ def _metric(reader: InMemoryMetricReader, name: str) -> Any:
     }
     assert name in metrics_by_name, f"missing {name!r}; got {sorted(metrics_by_name)}"
     return metrics_by_name[name]
+
+
+def _points(reader: InMemoryMetricReader, name: str) -> list[Any]:
+    """The data points the reader holds for `name`, or an empty list when it has none."""
+
+    data = reader.get_metrics_data()
+    if data is None:
+        return []
+    for resource_metrics in data.resource_metrics:
+        for scope_metrics in resource_metrics.scope_metrics:
+            for metric in scope_metrics.metrics:
+                if metric.name == name:
+                    return list(metric.data.data_points)
+    return []
+
+
+def _document(template_id: str = "metrics-render") -> dict[str, Any]:
+    """A published valid RenderSpec under the identity a test stores."""
+
+    document = json.loads(RENDER_DOCUMENT.read_text(encoding="utf-8"))
+    document["id"] = template_id
+    return document
 
 
 def test_a_request_records_the_http_server_duration_metric(
@@ -180,3 +210,150 @@ def test_standard_otel_environment_exports_metrics_to_an_otlp_collector() -> Non
     assert any(path == "/v1/metrics" for path, _ in received)
     assert any(b"http.server.request.duration" in body for _, body in received)
     assert any(b"openlabelserver-backend" in body for _, body in received)
+
+
+def test_a_completed_render_job_records_accepted_completed_and_duration(
+    metric_reader: InMemoryMetricReader,
+) -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        assert client.post("/v1/templates", json=_document()).status_code == 201
+        response = client.post("/v1/render-jobs", json={"template_id": "metrics-render"})
+        assert response.status_code == 202
+        assert app.state.render_queue.run_once() is True
+
+    accepted = _points(metric_reader, metrics.ACCEPTED)
+    assert len(accepted) == 1
+    assert accepted[0].value == 1
+    assert dict(accepted[0].attributes) == {metrics.JOB_TYPE: metrics.RENDER}
+    completed = _points(metric_reader, metrics.COMPLETED)
+    assert len(completed) == 1
+    assert completed[0].value == 1
+    assert dict(completed[0].attributes) == {metrics.JOB_TYPE: metrics.RENDER}
+    assert _points(metric_reader, metrics.FAILED) == []
+    duration = _metric(metric_reader, metrics.DURATION)
+    assert duration.unit == "s"
+    assert len(duration.data.data_points) == 1
+    point = duration.data.data_points[0]
+    assert point.count == 1
+    assert point.sum >= 0
+    assert dict(point.attributes) == {
+        metrics.JOB_TYPE: metrics.RENDER,
+        metrics.JOB_OUTCOME: "completed",
+    }
+
+
+def test_a_failed_render_job_records_failed_and_duration(
+    metric_reader: InMemoryMetricReader,
+) -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        response = client.post("/v1/render-jobs", json={"template_id": "metrics-missing"})
+        assert response.status_code == 202
+        assert app.state.render_queue.run_once() is True
+
+    accepted = _points(metric_reader, metrics.ACCEPTED)
+    assert len(accepted) == 1
+    assert accepted[0].value == 1
+    failed = _points(metric_reader, metrics.FAILED)
+    assert len(failed) == 1
+    assert failed[0].value == 1
+    assert dict(failed[0].attributes) == {metrics.JOB_TYPE: metrics.RENDER}
+    assert _points(metric_reader, metrics.COMPLETED) == []
+    duration = _metric(metric_reader, metrics.DURATION)
+    point = duration.data.data_points[0]
+    assert point.count == 1
+    assert point.sum >= 0
+    assert dict(point.attributes) == {
+        metrics.JOB_TYPE: metrics.RENDER,
+        metrics.JOB_OUTCOME: "failed",
+    }
+
+
+def test_a_completed_print_job_records_accepted_completed_and_duration(
+    metric_reader: InMemoryMetricReader,
+) -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        app.state.print_queue.stop()
+        app.state.printers.insert(PRINTER_ID, "Metrics printer", "idle")
+        app.state.print_queue._render = lambda document, **options: b"%PDF-1.4\n"
+        app.state.print_queue._submit = lambda *args, **options: None
+        response = client.post(
+            "/v1/print-jobs",
+            json={"document": _document(), "printer_id": PRINTER_ID},
+        )
+        assert response.status_code == 202
+        assert app.state.print_queue.run_once() is True
+
+    accepted = _points(metric_reader, metrics.ACCEPTED)
+    assert len(accepted) == 1
+    assert accepted[0].value == 1
+    assert dict(accepted[0].attributes) == {metrics.JOB_TYPE: metrics.PRINT}
+    completed = _points(metric_reader, metrics.COMPLETED)
+    assert len(completed) == 1
+    assert completed[0].value == 1
+    assert dict(completed[0].attributes) == {metrics.JOB_TYPE: metrics.PRINT}
+    assert _points(metric_reader, metrics.FAILED) == []
+    duration = _metric(metric_reader, metrics.DURATION)
+    point = duration.data.data_points[0]
+    assert point.count == 1
+    assert point.sum >= 0
+    assert dict(point.attributes) == {
+        metrics.JOB_TYPE: metrics.PRINT,
+        metrics.JOB_OUTCOME: "completed",
+    }
+
+
+def test_a_failed_print_job_records_failed_and_duration(
+    metric_reader: InMemoryMetricReader,
+) -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        app.state.print_queue.stop()
+        app.state.printers.insert(PRINTER_ID, "Metrics printer", "idle")
+        response = client.post(
+            "/v1/print-jobs",
+            json={"template_id": "metrics-missing", "printer_id": PRINTER_ID},
+        )
+        assert response.status_code == 202
+        assert app.state.print_queue.run_once() is True
+
+    accepted = _points(metric_reader, metrics.ACCEPTED)
+    assert len(accepted) == 1
+    assert accepted[0].value == 1
+    failed = _points(metric_reader, metrics.FAILED)
+    assert len(failed) == 1
+    assert failed[0].value == 1
+    assert dict(failed[0].attributes) == {metrics.JOB_TYPE: metrics.PRINT}
+    assert _points(metric_reader, metrics.COMPLETED) == []
+    duration = _metric(metric_reader, metrics.DURATION)
+    point = duration.data.data_points[0]
+    assert point.count == 1
+    assert point.sum >= 0
+    assert dict(point.attributes) == {
+        metrics.JOB_TYPE: metrics.PRINT,
+        metrics.JOB_OUTCOME: "failed",
+    }
+
+
+def test_a_cancelled_job_is_not_counted_completed_or_failed(
+    metric_reader: InMemoryMetricReader,
+) -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        assert client.post("/v1/templates", json=_document("metrics-cancelled")).status_code == 201
+        job = client.post("/v1/render-jobs", json={"template_id": "metrics-cancelled"}).json()
+        assert client.delete(f"/v1/render-jobs/{job['id']}").status_code == 200
+
+    accepted = _points(metric_reader, metrics.ACCEPTED)
+    assert len(accepted) == 1
+    assert accepted[0].value == 1
+    assert _points(metric_reader, metrics.COMPLETED) == []
+    assert _points(metric_reader, metrics.FAILED) == []
+    assert _points(metric_reader, metrics.DURATION) == []

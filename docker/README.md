@@ -94,7 +94,7 @@ The frontend `app` target serves its bundle and forwards `/v1` to the backend in
 `OLS_API_URL` (Compose sets `http://backend:8000`), so the browser and the API
 share one origin and no cross-origin rule applies.
 
-The backend exports OpenTelemetry HTTP request metrics when
+The backend exports OpenTelemetry HTTP request and job metrics when
 `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`) names an
 OTLP HTTP/protobuf collector; set `OTEL_SERVICE_NAME=openlabelserver-backend` to
 name the service. It serves no `/metrics` route, because API §8 publishes no
