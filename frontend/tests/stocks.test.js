@@ -104,9 +104,18 @@ async function deleteRow(wrapper) {
 /** Fill the create form and store the stock, as the reader does. */
 async function store(wrapper, fields) {
   for (const [name, value] of Object.entries(fields)) {
-    await wrapper.find(`input[name='${name}']`).setValue(value);
+    await wrapper.find(`.stocks__document [name='${name}']`).setValue(value);
   }
   await wrapper.find(".stocks__create").trigger("submit");
+  await flushPromises();
+}
+
+/** Fill fields of the document form (store or replace) and submit it. */
+async function sendDocumentForm(wrapper, fields) {
+  for (const [name, value] of Object.entries(fields)) {
+    await wrapper.find(`.stocks__document [name='${name}']`).setValue(value);
+  }
+  await wrapper.find(".stocks__document").trigger("submit");
   await flushPromises();
 }
 
@@ -585,5 +594,279 @@ describe("the stocks screen", () => {
     expect(cells[2]).toBe("—");
     expect(cells[3]).toBe("—");
     expect(cells[4]).toBe("—");
+  });
+
+  it("stores a stock with the optional metadata and geometry the form states", async () => {
+    const fetch = fetches(
+      answer({ body: page([]) }),
+      answer({ status: 201, body: stock() }),
+      answer({ body: page([stock()]) }),
+    );
+    const wrapper = await mounted();
+
+    await store(wrapper, {
+      ...AVERY_FIELDS,
+      stock_description: "30-up letter sheet",
+      stock_manufacturer: "Avery",
+      stock_part_number: "5160",
+      stock_tags: " address, mailing , , letter ",
+      page_format: "letter",
+      stock_shape: "rounded-rectangle",
+      stock_corner_radius: "1.5",
+      stock_margin_right: "4.9",
+      stock_margin_bottom: "12.7",
+      stock_printable_left: "1.5",
+      stock_printable_top: "1.5",
+      stock_printable_right: "1.5",
+      stock_printable_bottom: "1.5",
+    });
+
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      stockspec: "1.0",
+      metadata: {
+        id: "avery_5160",
+        name: "Avery 5160",
+        description: "30-up letter sheet",
+        manufacturer: "Avery",
+        part_number: "5160",
+        tags: ["address", "mailing", "letter"],
+      },
+      page: { width: 216, height: 279, format: "letter" },
+      label: { width: 66.7, height: 25.4, shape: "rounded-rectangle", corner_radius: 1.5 },
+      grid: { rows: 10, columns: 3 },
+      margins: { left: 4.8, top: 12.7, right: 4.9, bottom: 12.7 },
+      pitch: { horizontal: 69.9, vertical: 25.4 },
+      printable_area: { left: 1.5, top: 1.5, right: 1.5, bottom: 1.5 },
+    });
+    // The form is empty again, optional fields included.
+    expect(wrapper.find("input[name='stock_manufacturer']").element.value).toBe("");
+    expect(wrapper.find("input[name='stock_tags']").element.value).toBe("");
+    expect(wrapper.find("select[name='page_format']").element.value).toBe("");
+    expect(wrapper.find("select[name='stock_shape']").element.value).toBe("");
+    expect(wrapper.find("input[name='stock_printable_left']").element.value).toBe("");
+  });
+
+  it("refuses a corner radius without the rounded-rectangle shape and an invalid optional number", async () => {
+    const fetch = fetches(answer({ body: page([]) }));
+    const wrapper = await mounted();
+
+    await store(wrapper, { ...AVERY_FIELDS, stock_corner_radius: "1.5" });
+    expect(wrapper.find(".stocks__create-note").text()).toContain(
+      "StockSpec allows a corner radius only when the label shape is rounded-rectangle",
+    );
+
+    await store(wrapper, {
+      ...AVERY_FIELDS,
+      stock_shape: "rounded-rectangle",
+      stock_corner_radius: "1.5",
+      stock_printable_left: "-1",
+    });
+    expect(wrapper.find(".stocks__create-note").text()).toContain(
+      "The printable left must be 0 or more.",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("replaces a stock's whole document through PUT, keeping its id and timestamps", async () => {
+    const full = stock({
+      document: {
+        stockspec: "1.0",
+        metadata: {
+          id: "avery_5160",
+          name: "Avery 5160",
+          description: "Old description",
+          manufacturer: "Avery",
+          part_number: "5160",
+          tags: ["address", "mailing"],
+          created_at: "2026-06-26T10:00:00Z",
+          updated_at: "2026-06-26T10:00:00Z",
+        },
+        page: { width: 215.9, height: 279.4, format: "letter" },
+        label: { width: 66.675, height: 25.4, shape: "rounded-rectangle", corner_radius: 1.5 },
+        grid: { rows: 10, columns: 3 },
+        margins: { left: 4.76, top: 12.7, right: 4.76, bottom: 12.7 },
+        pitch: { horizontal: 69.85, vertical: 25.4 },
+        printable_area: { left: 1.5, top: 1.5, right: 1.5, bottom: 1.5 },
+      },
+    });
+    const replaced = stock({
+      document: {
+        ...full.document,
+        metadata: { ...full.document.metadata, name: "Avery 5160 v2", tags: ["address", "updated"] },
+        grid: { rows: 5, columns: 3 },
+      },
+    });
+    const fetch = fetches(
+      answer({ body: page([full]) }),
+      answer({ body: replaced }),
+      answer({ body: page([replaced]) }),
+    );
+    const wrapper = await mounted();
+
+    await rowButton(wrapper, "Replace").trigger("click");
+
+    expect(wrapper.find(".stocks__document h2").text()).toBe("Replace the stock avery_5160");
+    expect(wrapper.find(".stocks__document [name='stock_id']").exists()).toBe(false);
+    expect(wrapper.find(".stocks__document [name='stock_name']").element.value).toBe("Avery 5160");
+    expect(wrapper.find(".stocks__document [name='stock_manufacturer']").element.value).toBe("Avery");
+    expect(wrapper.find(".stocks__document [name='stock_tags']").element.value).toBe("address, mailing");
+    expect(wrapper.find(".stocks__document [name='page_format']").element.value).toBe("letter");
+    expect(wrapper.find(".stocks__document [name='stock_shape']").element.value).toBe("rounded-rectangle");
+    expect(wrapper.find(".stocks__document [name='stock_corner_radius']").element.value).toBe("1.5");
+    expect(wrapper.find(".stocks__document [name='stock_margin_right']").element.value).toBe("4.76");
+    expect(wrapper.find(".stocks__document [name='stock_printable_left']").element.value).toBe("1.5");
+
+    await sendDocumentForm(wrapper, {
+      stock_name: "Avery 5160 v2",
+      stock_tags: "address, updated",
+      stock_rows: "5",
+      stock_printable_left: "",
+      stock_printable_top: "",
+      stock_printable_right: "",
+      stock_printable_bottom: "",
+    });
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/stocks/avery_5160");
+    expect(fetch.mock.calls[1][1].method).toBe("PUT");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      stockspec: "1.0",
+      metadata: {
+        id: "avery_5160",
+        name: "Avery 5160 v2",
+        description: "Old description",
+        manufacturer: "Avery",
+        part_number: "5160",
+        tags: ["address", "updated"],
+        created_at: "2026-06-26T10:00:00Z",
+        updated_at: "2026-06-26T10:00:00Z",
+      },
+      page: { width: 215.9, height: 279.4, format: "letter" },
+      label: { width: 66.675, height: 25.4, shape: "rounded-rectangle", corner_radius: 1.5 },
+      grid: { rows: 5, columns: 3 },
+      margins: { left: 4.76, top: 12.7, right: 4.76, bottom: 12.7 },
+      pitch: { horizontal: 69.85, vertical: 25.4 },
+    });
+    expect(fetch.mock.calls[2][0]).toBe("/v1/stocks?page=1");
+    expect(wrapper.find(".stocks__done").text()).toContain(
+      "Replaced the stock Avery 5160 v2 with the id avery_5160.",
+    );
+    expect(wrapper.find(".stocks__document h2").text()).toBe("Store a stock");
+    expect(wrapper.find(".stocks__document [name='stock_id']").exists()).toBe(true);
+  });
+
+  it("replaces a stock with optional fields added from the form", async () => {
+    const fetch = fetches(
+      answer({ body: page([stock()]) }),
+      answer({ body: stock() }),
+      answer({ body: page([stock()]) }),
+    );
+    const wrapper = await mounted();
+
+    await rowButton(wrapper, "Replace").trigger("click");
+    expect(wrapper.find(".stocks__document [name='stock_manufacturer']").element.value).toBe("");
+    await sendDocumentForm(wrapper, {
+      stock_description: "30-up letter sheet",
+      stock_manufacturer: "Avery",
+      stock_part_number: "5160",
+      stock_tags: "address, letter",
+      page_format: "letter",
+      stock_shape: "rounded-rectangle",
+      stock_corner_radius: "2",
+      stock_margin_right: "4.9",
+      stock_margin_bottom: "12.7",
+      stock_printable_left: "1",
+      stock_printable_top: "1",
+      stock_printable_right: "1",
+      stock_printable_bottom: "1",
+    });
+
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.metadata).toEqual({
+      id: "avery_5160",
+      name: "Avery 5160",
+      description: "30-up letter sheet",
+      manufacturer: "Avery",
+      part_number: "5160",
+      tags: ["address", "letter"],
+    });
+    expect(sent.page).toEqual({ width: 216, height: 279, format: "letter" });
+    expect(sent.label).toEqual({
+      width: 66.7,
+      height: 25.4,
+      shape: "rounded-rectangle",
+      corner_radius: 2,
+    });
+    expect(sent.margins).toEqual({ left: 4.8, top: 12.7, right: 4.9, bottom: 12.7 });
+    expect(sent.printable_area).toEqual({ left: 1, top: 1, right: 1, bottom: 1 });
+  });
+
+  it("refuses a replacement with no name, and sends nothing", async () => {
+    const fetch = fetches(answer({ body: page([stock()]) }));
+    const wrapper = await mounted();
+
+    await rowButton(wrapper, "Replace").trigger("click");
+    await sendDocumentForm(wrapper, { stock_name: "  " });
+
+    expect(wrapper.find(".stocks__create-note").text()).toContain(
+      "StockSpec requires a name for every stock (§5.1).",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.find(".stocks__document h2").text()).toBe("Replace the stock avery_5160");
+  });
+
+  it("shows the server's reason when it refuses the replacement, and keeps the form values", async () => {
+    fetches(
+      answer({ body: page([stock()]) }),
+      answer({
+        status: 422,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/validation-error",
+          title: "Validation Error",
+          status: 422,
+          detail: "The stock document failed schema validation.",
+          errors: [{ field: "pitch.horizontal", message: "must be greater than 0" }],
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await rowButton(wrapper, "Replace").trigger("click");
+    await sendDocumentForm(wrapper, { stock_name: "Avery 5160 v2" });
+
+    expect(wrapper.find("[role='alert']").text()).toContain(
+      "The stock document failed schema validation.",
+    );
+    expect(wrapper.find("[role='alert']").text()).toContain("pitch.horizontal");
+    expect(wrapper.find(".stocks__document h2").text()).toBe("Replace the stock avery_5160");
+    expect(wrapper.find(".stocks__document [name='stock_name']").element.value).toBe(
+      "Avery 5160 v2",
+    );
+    expect(wrapper.find(".stocks__done").exists()).toBe(false);
+  });
+
+  it("closes a replacement with Cancel, and when the change form or delete question opens", async () => {
+    fetches(answer({ body: page([stock()]) }));
+    const wrapper = await mounted();
+
+    await rowButton(wrapper, "Replace").trigger("click");
+    expect(wrapper.find(".stocks__document h2").text()).toBe("Replace the stock avery_5160");
+    await wrapper.find(".stocks__document button[type='button']").trigger("click");
+    expect(wrapper.find(".stocks__document h2").text()).toBe("Store a stock");
+    expect(wrapper.find(".stocks__document [name='stock_id']").exists()).toBe(true);
+    expect(wrapper.find(".stocks__document [name='stock_name']").element.value).toBe("");
+
+    // The change form closes a replacement, and a replacement closes it.
+    await rowButton(wrapper, "Replace").trigger("click");
+    await changeButton(wrapper).trigger("click");
+    expect(wrapper.find(".stocks__document h2").text()).toBe("Store a stock");
+    expect(wrapper.find("form.stocks__change").exists()).toBe(true);
+    await rowButton(wrapper, "Replace").trigger("click");
+    expect(wrapper.find("form.stocks__change").exists()).toBe(false);
+
+    // The delete question closes a replacement too.
+    await deleteButton(wrapper).trigger("click");
+    expect(wrapper.find(".stocks__document h2").text()).toBe("Store a stock");
+    expect(wrapper.find(".stocks__confirm").exists()).toBe(true);
   });
 });

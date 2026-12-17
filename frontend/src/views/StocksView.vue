@@ -88,6 +88,7 @@
                 <template v-else>
                   <RouterLink :to="editorPath(stock)">Open</RouterLink>
                   <button type="button" @click="edit(stock)">Change</button>
+                  <button type="button" @click="startReplace(stock)">Replace</button>
                   <button type="button" @click="askDelete(stock)">Delete</button>
                 </template>
               </td>
@@ -140,20 +141,36 @@
       </p>
     </form>
 
-    <!-- API §8.4 stores a StockSpec document, and §9.3 makes its id the
-         metadata.id the document states, so the catalog grows from this form. -->
-    <form class="stocks__create" @submit.prevent="create">
-      <h2>Store a stock</h2>
+    <!-- API §8.4 stores a StockSpec document with POST, and replaces the whole
+         document with PUT under the stock's own id. The form serves both: the store
+         form grows the catalog, and a row's Replace action fills it with the stored
+         document to send as a replacement. -->
+    <form class="stocks__create stocks__document" @submit.prevent="submitStock">
+      <h2>{{ replacing ? `Replace the stock ${replacing.id}` : "Store a stock" }}</h2>
       <p class="stocks__create-hint">
-        The form states the sections StockSpec requires (§4) and the optional
-        description (§5.1). Its id is the stock's own metadata.id, so a stock the
-        catalog already holds is refused (§9.3), and the server's reason stays on
-        screen.
+        <template v-if="replacing">
+          A replacement states the whole StockSpec document (§4) under the stock's
+          own id, through PUT /v1/stocks/{{ replacing.id }} (API §8.4). An optional
+          field left empty is left out of the document, and the metadata timestamps
+          the stored document states stay as they are. The server's reason stays on
+          screen when it refuses the document.
+        </template>
+        <template v-else>
+          The form states the sections StockSpec requires (§4) and the optional
+          metadata (§5.1) and geometry (§5.2, §5.3, §5.5, §5.7). A field left empty
+          is left out of the document. Its id is the stock's own metadata.id, so a
+          stock the catalog already holds is refused (§9.3), and the server's reason
+          stays on screen.
+        </template>
       </p>
-      <label class="stocks__field">
+      <label v-if="!replacing" class="stocks__field">
         ID
         <input v-model="values.id" name="stock_id" required />
       </label>
+      <p v-else class="stocks__field">
+        ID
+        <strong>{{ replacing.id }}</strong>
+      </p>
       <label class="stocks__field">
         Name
         <input v-model="values.name" name="stock_name" required />
@@ -161,6 +178,18 @@
       <label class="stocks__field">
         Description
         <input v-model="values.description" name="stock_description" />
+      </label>
+      <label class="stocks__field">
+        Manufacturer
+        <input v-model="values.manufacturer" name="stock_manufacturer" />
+      </label>
+      <label class="stocks__field">
+        Part number
+        <input v-model="values.part_number" name="stock_part_number" />
+      </label>
+      <label class="stocks__field">
+        Tags, separated by commas
+        <input v-model="values.tags" name="stock_tags" />
       </label>
       <label
         v-for="field in PAGE_FIELDS"
@@ -175,6 +204,15 @@
           step="any"
         />
       </label>
+      <label class="stocks__field">
+        Page format
+        <select v-model="values.page_format" name="page_format">
+          <option value="">Default</option>
+          <option v-for="format in STOCK_PAGE_FORMATS" :key="format" :value="format">
+            {{ format }}
+          </option>
+        </select>
+      </label>
       <label v-for="field in STOCK_FIELDS" :key="field.name" class="stocks__field">
         {{ field.label }}
         <input
@@ -184,10 +222,65 @@
           step="any"
         />
       </label>
-      <button type="submit" :disabled="creating">
-        {{ creating ? "Storing…" : "Store" }}
+      <label class="stocks__field">
+        Label shape
+        <select v-model="values.shape" name="stock_shape">
+          <option value="">Default (rectangle)</option>
+          <option
+            v-for="shapeOption in STOCK_LABEL_SHAPES"
+            :key="shapeOption"
+            :value="shapeOption"
+          >
+            {{ shapeOption }}
+          </option>
+        </select>
+      </label>
+      <label class="stocks__field">
+        Corner radius (mm)
+        <input
+          v-model="values.corner_radius"
+          name="stock_corner_radius"
+          type="number"
+          step="any"
+        />
+      </label>
+      <label v-for="field in MARGIN_EDGE_FIELDS" :key="field.name" class="stocks__field">
+        {{ field.label }}
+        <input
+          v-model="values[field.name]"
+          :name="`stock_${field.name}`"
+          type="number"
+          step="any"
+        />
+      </label>
+      <label
+        v-for="field in PRINTABLE_AREA_FIELDS"
+        :key="field.name"
+        class="stocks__field"
+      >
+        {{ field.label }}
+        <input
+          v-model="values[field.name]"
+          :name="`stock_${field.name}`"
+          type="number"
+          step="any"
+        />
+      </label>
+      <button type="submit" :disabled="creating || replacingBusy">
+        <template v-if="replacing">
+          {{ replacingBusy ? "Replacing…" : "Replace" }}
+        </template>
+        <template v-else>{{ creating ? "Storing…" : "Store" }}</template>
       </button>
-      <p v-if="createNote" class="stocks__create-note" role="alert">{{ createNote }}</p>
+      <button
+        v-if="replacing"
+        type="button"
+        :disabled="replacingBusy"
+        @click="cancelReplace"
+      >
+        Cancel
+      </button>
+      <p v-if="formNote" class="stocks__create-note" role="alert">{{ formNote }}</p>
       <p v-if="stored" class="stocks__stored" role="status">{{ stored }}</p>
     </form>
   </section>
@@ -198,10 +291,15 @@ import { onMounted, ref } from "vue";
 
 import { request } from "../api/client.js";
 import {
+  MARGIN_EDGE_FIELDS,
   PAGE_FIELDS,
+  PRINTABLE_AREA_FIELDS,
   STOCK_FIELDS,
+  STOCK_LABEL_SHAPES,
+  STOCK_PAGE_FORMATS,
   readStock,
   readStockChange,
+  readStockReplace,
 } from "../editor/document.js";
 
 const stocks = ref([]);
@@ -210,11 +308,15 @@ const stocks = ref([]);
 const pagination = ref({ page: 1, total_items: 0, total_pages: 0 });
 const loading = ref(false);
 const problem = ref(null);
-// The values the create form holds, and what its last attempt said.
-const values = ref({ id: "", name: "", description: "" });
+// The values the document form holds, and what its last attempt said.
+const values = ref(emptyStockValues());
 const creating = ref(false);
-const createNote = ref(null);
+const formNote = ref(null);
 const stored = ref(null);
+// The stock the document form replaces, when it replaces one, and whether that
+// request is on its way.
+const replacing = ref(null);
+const replacingBusy = ref(false);
 // The stock a delete is removing, and the line the last delete or change left.
 const deleting = ref(null);
 const done = ref(null);
@@ -229,6 +331,81 @@ const changeNote = ref(null);
 // The name the writer looks for, sent as the §6.1 `filter` §8.4 matches against the
 // stock's `metadata.name`.
 const filter = ref("");
+
+/** The values a blank stock document form starts from. */
+function emptyStockValues() {
+  return {
+    id: "",
+    name: "",
+    description: "",
+    manufacturer: "",
+    part_number: "",
+    tags: "",
+    page_width: "",
+    page_height: "",
+    page_format: "",
+    width: "",
+    height: "",
+    shape: "",
+    corner_radius: "",
+    rows: "",
+    columns: "",
+    margin_left: "",
+    margin_top: "",
+    margin_right: "",
+    margin_bottom: "",
+    horizontal_pitch: "",
+    vertical_pitch: "",
+    printable_left: "",
+    printable_top: "",
+    printable_right: "",
+    printable_bottom: "",
+  };
+}
+
+/** One document value as the text its form field holds. */
+function textOf(value) {
+  return value === undefined || value === null ? "" : String(value);
+}
+
+/** The form values of one stored stock's whole document, for a replacement. */
+function formValuesOf(stock) {
+  const document = stock.document ?? {};
+  const metadata = document.metadata ?? {};
+  const page = document.page ?? {};
+  const label = document.label ?? {};
+  const grid = document.grid ?? {};
+  const margins = document.margins ?? {};
+  const pitch = document.pitch ?? {};
+  const printable = document.printable_area ?? {};
+  return {
+    id: stock.id,
+    name: textOf(metadata.name),
+    description: textOf(metadata.description),
+    manufacturer: textOf(metadata.manufacturer),
+    part_number: textOf(metadata.part_number),
+    tags: Array.isArray(metadata.tags) ? metadata.tags.join(", ") : "",
+    page_width: textOf(page.width),
+    page_height: textOf(page.height),
+    page_format: textOf(page.format),
+    width: textOf(label.width),
+    height: textOf(label.height),
+    shape: textOf(label.shape),
+    corner_radius: textOf(label.corner_radius),
+    rows: textOf(grid.rows),
+    columns: textOf(grid.columns),
+    margin_left: textOf(margins.left),
+    margin_top: textOf(margins.top),
+    margin_right: textOf(margins.right),
+    margin_bottom: textOf(margins.bottom),
+    horizontal_pitch: textOf(pitch.horizontal),
+    vertical_pitch: textOf(pitch.vertical),
+    printable_left: textOf(printable.left),
+    printable_top: textOf(printable.top),
+    printable_right: textOf(printable.right),
+    printable_bottom: textOf(printable.bottom),
+  };
+}
 
 /**
  * One page of the stored stocks (API §8.4), of those whose name matches the text on
@@ -277,23 +454,95 @@ async function load(page = pagination.value.page) {
 async function create() {
   const read = readStock(values.value);
   if (read.note) {
-    createNote.value = read.note;
+    formNote.value = read.note;
     stored.value = null;
     return;
   }
   creating.value = true;
-  createNote.value = null;
+  formNote.value = null;
   stored.value = null;
   problem.value = null;
   try {
     const stock = await request("/stocks", { method: "POST", body: read.document });
     stored.value = `Stored the stock ${nameOf(stock)} with the id ${stock.id}.`;
-    values.value = { id: "", name: "", description: "" };
+    values.value = emptyStockValues();
     await load();
   } catch (error) {
     problem.value = error;
   } finally {
     creating.value = false;
+  }
+}
+
+/** Store a stock, or replace the one the form was opened for. */
+function submitStock() {
+  return replacing.value ? replaceStock() : create();
+}
+
+/**
+ * Fill the document form with the stock a row names, so the writer replaces its
+ * whole StockSpec document through `PUT /v1/stocks/{stock_id}` (API §8.4). The
+ * delete question and the change form are other tasks, so opening a replacement
+ * closes them.
+ */
+function startReplace(stock) {
+  confirming.value = null;
+  editing.value = null;
+  replacing.value = stock;
+  values.value = formValuesOf(stock);
+  formNote.value = null;
+  stored.value = null;
+  problem.value = null;
+  done.value = null;
+}
+
+/** Close a replacement without sending it and return the form to a new stock. */
+function cancelReplace() {
+  replacing.value = null;
+  values.value = emptyStockValues();
+  formNote.value = null;
+}
+
+/**
+ * Send the whole StockSpec document the form states to `PUT /v1/stocks/{stock_id}`
+ * (API §8.4), keeping the stock's id and the metadata timestamps the stored
+ * document states, then read the page again because a new name moves the row in a
+ * catalog the server sorts by name.
+ *
+ * The replacement replaces the whole document, so a field the form leaves empty
+ * is left out. The server answers the replaced resource, the §5.2 `404` for a
+ * stock another writer removed, or the §5.3 errors of a document it rejects; a
+ * refusal keeps the server's reason on screen and the form keeps the values still
+ * to send.
+ */
+async function replaceStock() {
+  const stock = replacing.value;
+  if (!stock) {
+    return;
+  }
+  const read = readStockReplace(values.value, stock);
+  if (read.note) {
+    formNote.value = read.note;
+    return;
+  }
+  replacingBusy.value = true;
+  formNote.value = null;
+  problem.value = null;
+  stored.value = null;
+  done.value = null;
+  try {
+    const changed = await request(`/stocks/${encodeURIComponent(stock.id)}`, {
+      method: "PUT",
+      body: read.document,
+    });
+    done.value = `Replaced the stock ${nameOf(changed)} with the id ${changed.id}.`;
+    replacing.value = null;
+    values.value = emptyStockValues();
+    await load();
+  } catch (error) {
+    problem.value = error;
+  } finally {
+    replacingBusy.value = false;
   }
 }
 
@@ -321,6 +570,9 @@ function find() {
 function askDelete(stock) {
   confirming.value = stock.id;
   editing.value = null;
+  if (replacing.value) {
+    cancelReplace();
+  }
   done.value = null;
   problem.value = null;
 }
@@ -347,6 +599,9 @@ async function deleteStock(stock) {
  */
 function edit(stock) {
   confirming.value = null;
+  if (replacing.value) {
+    cancelReplace();
+  }
   editing.value = stock;
   changeValues.value = {
     name: stock.document?.metadata?.name ?? "",
