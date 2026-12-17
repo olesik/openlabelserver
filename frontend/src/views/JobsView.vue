@@ -212,6 +212,7 @@ async function load(page = pagination.value.page) {
 
 /** Read page one of the status the filter names. */
 function applyFilter() {
+  accepted.value = null;
   cancelled.value = null;
   load(1);
 }
@@ -254,6 +255,7 @@ function canCancel(job) {
 async function cancel(job) {
   cancelling.value = job.id;
   problem.value = null;
+  accepted.value = null;
   cancelled.value = null;
   try {
     cancelled.value = await request(`/render-jobs/${encodeURIComponent(job.id)}`, {

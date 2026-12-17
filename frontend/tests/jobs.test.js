@@ -246,6 +246,41 @@ describe("the jobs screen", () => {
     expect(wrapper.text()).toContain("1 render job with the status completed");
   });
 
+  it("clears the submission notice when the filter changes or a job is cancelled", async () => {
+    const accepted = job({ id: "rnd_submitted" });
+    const cancelled = { ...accepted, status: "cancelled" };
+    const fetch = fetches(
+      answer({ body: page([]) }),
+      answer({ status: 202, body: accepted }),
+      answer({ body: page([accepted]) }),
+      answer({ body: page([]) }),
+      answer({ body: page([accepted]) }),
+      answer({ body: cancelled }),
+      answer({ body: page([cancelled]) }),
+    );
+    const wrapper = await mounted();
+
+    await wrapper.find("input[name='template_id']").setValue("shipping-label");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).toContain(`Submitted ${accepted.id} with status queued.`);
+
+    await wrapper.find("select[name='status']").setValue("completed");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Submitted");
+
+    await wrapper.find("select[name='status']").setValue("");
+    await flushPromises();
+    await wrapper.find("tbody button").trigger("click");
+    await flushPromises();
+
+    expect(fetch.mock.calls[4][0]).toBe("/v1/render-jobs?page=1");
+    expect(wrapper.text()).toContain(
+      `Cancelled ${accepted.id}. The server now reports cancelled.`,
+    );
+    expect(wrapper.text()).not.toContain("Submitted");
+  });
+
   it("says when no job holds the status the filter names", async () => {
     fetches(answer({ body: page([job()]) }), answer({ body: page([], { count: 0, pages: 0 }) }));
     const wrapper = await mounted();
