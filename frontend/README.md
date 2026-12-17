@@ -18,7 +18,8 @@ is in place: Vite, Vue 3, Vue Router and the header navigation. The jobs screen
 lists render jobs, submits one, links a completed job's output and opens each
 job on its own page, and the preview screen submits one and shows the file it
 rendered. The library screen
-lists the stored templates and opens one in the editor, the assets screen lists,
+lists the stored templates, opens one in the editor, exports one as JSON and
+imports a JSON document, the assets screen lists,
 uploads, downloads and deletes the stored assets, the printers screen lists
 the discovered printer queues, reads their capabilities and refreshes discovery,
 the calibration wizard screen lists the stored calibration profiles and walks
@@ -168,10 +169,32 @@ catalog says so, and a read the server rejected shows the problem document's
 
 Each row links to the editor at `/editor?template=<id>`. The editor reads that
 query when the screen opens and reads that template, so a stored template is
-reached from this screen rather than by copying an id. The link is a route of
-this application; `GET /v1/templates` is the only request this screen makes. It
-stores nothing, offers no create or delete, and does not offer the `filter` and
-`sort` parameters the operation publishes.
+reached from this screen rather than by copying an id.
+
+Export JSON reads the row's template through `GET /v1/templates/{template_id}`
+(API §8.3) and saves its `document` as `<id>.json`. The file holds the RenderSpec
+document, formatted with two-space indentation, so it can be imported again or
+sent to `POST /v1/templates` as it is. A refused read shows the server's problem
+and downloads nothing.
+
+The Import a template form reads the chosen JSON file as a RenderSpec object and
+sends it as the body of `POST /v1/templates` (API §8.3). The server validates
+the document and stores it under its own id. On success the form shows
+`Imported <name> as <id>.`, clears the chosen file and reads page one again so
+the imported row is on screen. A file that is not valid JSON or does not hold a
+JSON object is refused before a request is sent. A refusal from the server
+shows the problem document's `detail` and `errors` and keeps the chosen file.
+The screen offers no update or delete, and does not offer the `filter` and
+`sort` parameters the list operation publishes.
+
+`frontend/tests/library.test.js` mounts the screen against a mocked `fetch` and
+pins the table and editor link, the empty catalog, the pager, a rejected list
+read and Refresh, a document without a page, an export read and its download,
+a refused export, an import through `POST /v1/templates` with the page one read
+that follows, the server's validation reasons with the chosen file kept, and
+the local checks for a missing file, invalid JSON and a non-object JSON value.
+The browser smoke test opens `/library` against the stub API, which answers an
+empty template list.
 
 ## Assets
 
