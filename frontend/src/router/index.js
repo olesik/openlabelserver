@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 
 import AssetsView from "../views/AssetsView.vue";
+import CalibrationsView from "../views/CalibrationsView.vue";
 import EditorView from "../views/EditorView.vue";
 import JobsView from "../views/JobsView.vue";
 import LibraryView from "../views/LibraryView.vue";
@@ -45,6 +46,12 @@ export const routes = [
     name: "printers",
     component: PrintersView,
     meta: { title: "Printers" },
+  },
+  {
+    path: "/calibrations",
+    name: "calibrations",
+    component: CalibrationsView,
+    meta: { title: "Calibration" },
   },
   {
     path: "/jobs",

@@ -5,7 +5,7 @@ Vue 3 web interface for OpenLabelServer.
 ## Responsibilities
 
 - Label editor and live preview
-- Asset, stock, and printer management
+- Asset, stock, printer and calibration profile management
 - Calibration wizard
 - Print job management
 
@@ -18,8 +18,10 @@ is in place: Vite, Vue 3, Vue Router and the header navigation. The jobs screen
 lists render jobs, submits one and links a completed job's output, and the
 preview screen submits one and shows the file it rendered. The library screen
 lists the stored templates and opens one in the editor, the assets screen lists,
-uploads, downloads and deletes the stored assets, and the printers screen lists
-the discovered printer queues, reads their capabilities and refreshes discovery.
+uploads, downloads and deletes the stored assets, the printers screen lists
+the discovered printer queues, reads their capabilities and refreshes discovery,
+and the calibration wizard screen lists the stored calibration profiles and walks
+through storing or replacing one.
 
 ## Development
 
@@ -27,7 +29,7 @@ the discovered printer queues, reads their capabilities and refreshes discovery.
 cd frontend
 npm install
 npm run dev      # http://127.0.0.1:5173
-npm test         # shell, route, API client, jobs, preview, library, assets, stocks, printers and editor screen tests
+npm test         # shell, route, API client, jobs, preview, library, assets, stocks, printers, calibrations and editor screen tests
 npm run build    # dist/
 npm run test:browser   # every screen in the built bundle, in Chromium (see below)
 ```
@@ -250,6 +252,64 @@ reason on screen and the form keeps the values still to send; a replacement name
 stock it replaced, closes the form and reads the page again, because a new name moves
 the row in a catalog the server sorts by name. Cancel closes the replacement and turns
 the form back to a new stock.
+
+## Calibration
+
+`src/views/CalibrationsView.vue` is the calibration wizard screen. It reads one
+page of `GET /v1/calibrations` at a time (API §8.5) with the same §6.2 pager the
+jobs, library, assets, stocks and printers screens use, and filters through the
+`printer_id` query parameter OpenAPI publishes for the collection. The table
+states each profile's name, id, printer identifier, target, offset, scale,
+rotation, scope, enabled flag and update time; a value the document leaves out
+shows a dash, except `scope` and `enabled`, whose defaults `page` and `true` come
+from CalibrationSpec §5 and §6. An empty catalog says so, and a rejected read
+shows the problem document's `detail` and `errors` until Refresh reads the page
+again.
+
+**Start the calibration wizard** opens a four-step form that walks the sections
+CalibrationSpec §6 publishes and builds the document in `src/calibration.js`. The
+steps are **Printer and target**, **Correction transform**, **Profile details**
+and **Review**. Step one reads one page each of the stored printers and stocks so
+the writer can fill a printer's identifier, model and connection and a stock's
+target id and page format from a choice, or type them; the target is optional,
+and an empty target is left out of the document. Step two asks for the scope,
+offset in millimetres, either a uniform scale or separate X and Y scales (the
+schema forbids both together, §9.3), rotation angle and optional origin. Step
+three asks for the profile id, name, description, comma-separated tags,
+`calibrated_by`, `calibration_method` (default `wizard`) and `enabled`. The review
+step shows the whole CalibrationSpec JSON document and lists warnings for values
+outside the §9.6 recommended ranges without blocking the store.
+
+`readCalibration()` and its step readers refuse a value the schema or
+CalibrationSpec would reject before anything is sent: a bad id or printer
+identifier, a scale of zero or less, a non-numeric transform value, or an empty
+name. **Store profile** sends `POST /v1/calibrations` (API §8.5); a row's
+**Replace** action opens the same wizard prefilled with that profile's document
+and sends `PUT /v1/calibrations/{calibration_id}`, keeping the profile's own id
+and the stored `metadata.created_at` and `metadata.updated_at` timestamps. A
+refusal keeps the wizard open with its values and shows the server's problem
+document, including the §5.3 field errors.
+
+Each row also has **Change**, **Replace** and **Delete** actions. Change sends
+`PATCH /v1/calibrations/{calibration_id}` (API §8.5) with only the changed fields
+of `name`, `description` and `enabled`, because `CalibrationPatch` publishes
+those three and leaves omitted fields alone; a form with no change sends nothing,
+and an empty name is refused (§6.1). Delete first asks "Delete the calibration
+profile <name>? There is no undo." and only **Delete it** sends `DELETE
+/v1/calibrations/{calibration_id}`, then reads the page again; a refused delete
+keeps the server's reason and the row. Opening the wizard, change or delete
+closes the other task, so the screen holds one at a time. `readCalibrationChange()`
+in `src/calibration.js` builds the patch.
+
+`tests/calibrations.test.js` mounts the screen against a mocked `fetch` and pins
+the list table with its transform and metadata, defaults and dashes, the empty
+catalog, paging, the `printer_id` filter, the four-step store with stored printer
+and stock choices, each refused value, the §9.6 warnings on review, replacement
+with kept id and timestamps, change with only changed fields and its no-change
+and empty-name cases, delete behind its question, and refused delete, change and
+store requests. The browser smoke test opens the screen against the stub API,
+which answers an empty calibration list. No live browser run has exercised the
+wizard against a real backend.
 
 ## Printers
 
@@ -896,11 +956,11 @@ see a bundle that builds but does not run: a router path the server answers with
 a 404, a module that throws as it loads, a component that fails to mount in
 Chromium. The smoke test loads the built `dist/` through
 `scripts/frontend_server.py` — the server the `app` image runs — with `/v1`
-forwarded to `tests/browser/stub_backend.py`, and requires each of the seven
+forwarded to `tests/browser/stub_backend.py`, and requires each of the eight
 screens to render its heading and the shell with no uncaught error in the page.
-Five more cases cover the root redirect and the jobs, stocks, library, assets and
-printers lists, which must show the empty catalog the stub answered, so a bundle
-that cannot reach `/v1` fails too.
+Seven more cases cover the root redirect and the jobs, stocks, library, assets,
+printers and calibration lists, which must show the empty catalog the stub
+answered, so a bundle that cannot reach `/v1` fails too.
 
 ```bash
 npx playwright install chromium   # once per machine
@@ -909,8 +969,9 @@ npm run test:browser
 ```
 
 The stub API answers `/v1/health` and the collection lists (`/v1/render-jobs`,
-`/v1/templates`, `/v1/stocks`, `/v1/assets` and `/v1/printers`) with the §6.2
-envelope and serves nothing else; it stores nothing and is not the backend.
+`/v1/templates`, `/v1/stocks`, `/v1/calibrations`, `/v1/assets` and `/v1/printers`)
+with the §6.2 envelope and serves nothing else; it stores nothing and is not the
+backend.
 
 `build.assetsDir` in `vite.config.js` names `/static` for the bundle's hashed JS
 and CSS instead of Vite's default `assets/`, because the Assets screen lives at

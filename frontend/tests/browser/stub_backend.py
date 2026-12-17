@@ -3,9 +3,10 @@
 The smoke test loads the built bundle, so the screens call the API through the
 server that serves `dist/` and forwards `/v1` (`scripts/frontend_server.py`).
 This stub answers the requests a mounted screen makes — the health probe, the
-render job list, the template list, the stock list, the asset list and the printer
-list — with the shapes API Spec §6.2, §8.3, §8.4, §8.6, §8.7 and §8.9 publish, so a screen asks for
-data and receives it rather than a connection error.
+render job list, the template list, the stock list, the calibration list, the asset
+list and the printer list — with the shapes API Spec §6.2, §8.3, §8.4, §8.5, §8.6,
+§8.7 and §8.9 publish, so a screen asks for data and receives it rather than a
+connection error.
 
 It stores nothing and serves no other operation: it exists so the smoke test can
 say what the jobs screen shows for an empty catalog, not to stand in for the
@@ -53,6 +54,7 @@ class StubHandler(BaseHTTPRequestHandler):
             "/v1/render-jobs",
             "/v1/templates",
             "/v1/stocks",
+            "/v1/calibrations",
             "/v1/assets",
             "/v1/printers",
         ):

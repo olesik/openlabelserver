@@ -12,6 +12,7 @@ const screens = [
   { path: "/assets", heading: "Assets" },
   { path: "/stocks", heading: "Stocks" },
   { path: "/printers", heading: "Printers" },
+  { path: "/calibrations", heading: "Calibration wizard" },
   { path: "/jobs", heading: "Jobs" },
 ];
 
@@ -19,7 +20,7 @@ function memoryRouter() {
   return createRouter({ history: createMemoryHistory(), routes });
 }
 
-describe("the seven screens", () => {
+describe("the eight screens", () => {
   it("lists exactly the routes the router declares", () => {
     const titled = routes.filter((route) => route.meta?.title);
     expect(screens.map((screen) => screen.path)).toEqual(
