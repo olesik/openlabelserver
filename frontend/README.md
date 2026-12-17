@@ -184,27 +184,30 @@ publishes, which §8.4 matches as a case-insensitive part of the stock's
 page, so Previous, Next and Refresh keep the search. A text that matches nothing says
 so rather than reporting an empty catalog.
 
-A form under the table stores a stock, through `POST /v1/stocks` (API §8.4). It
-states the sections StockSpec §4 requires — `metadata.id` and `metadata.name`, the
-page, the label (§5.3), the grid (§5.4), the margins (§5.5) and the pitch (§5.6) —
-and the optional `metadata.description` (§5.1), which the document states only when
-the field holds text, so a stock stored without one carries no empty description.
-`readStock()` in `src/editor/document.js` reads each number with the bounds §6.1
-states, refuses an id that is not a slug (§5.1) or an empty name, and answers the
-document to post. The resource id is that document's `metadata.id` (§9.3), so a
-stock the catalog already holds is a `409`, and the server's reason stays on screen.
-After a store the screen reads the page again, so the table shows what the server
-holds rather than an assumption that the store worked. The other optional sections —
-`page.format`, `label.shape` and `corner_radius`, `printable_area`, and the right and
-bottom margins — are not asked for. The `sort` parameter the operation publishes is
-not offered either.
+The document form under the table stores a stock, through `POST /v1/stocks` (API
+§8.4). It states the sections StockSpec §4 requires — `metadata.id` and
+`metadata.name`, the page, the label (§5.3), the grid (§5.4), the margins (§5.5) and
+the pitch (§5.6) — and the optional fields the schema publishes: the metadata
+`description`, `manufacturer`, `part_number` and `tags` (written as a
+comma-separated list, §5.1), `page.format` (§5.2), `label.shape` and `corner_radius`
+(§5.3), `margins.right` and `margins.bottom` (§5.5), and `printable_area` (§5.7). An
+optional field left empty is left out of the document, so a stock without one
+carries no empty property. `readStock()` in `src/editor/document.js` reads each
+number with the bounds §6.1 states, refuses an id that is not a slug (§5.1) or an
+empty name, and refuses a corner radius unless the shape is `rounded-rectangle`, as
+the schema requires (§6.6). The resource id is that document's `metadata.id` (§9.3),
+so a stock the catalog already holds is a `409`, and the server's reason stays on
+screen. After a store the screen reads the page again and empties the form, so the
+table shows what the server holds rather than an assumption that the store worked.
+The `sort` parameter the operation publishes is not offered.
 
 Each row ends in an Actions cell that holds the link to the editor and the buttons
-that change and delete that stock. Delete first asks, naming the stock and saying there
+that change, replace and delete that stock. Delete first asks, naming the stock and saying there
 is no undo, and only the Delete it button that replaces it sends
 `DELETE /v1/stocks/{stock_id}` (API §8.4), so one mistyped click cannot remove a stock;
 Cancel keeps it. The question takes the row's Actions cell until the writer answers,
-and asking closes a change form that is open, so the screen holds one task at a time.
+and asking closes a change or replace form that is open, so the screen holds one task
+at a time.
 After the delete the screen
 reads the page again, so the table shows what the server holds rather than
 an assumption that the delete worked. The operation answers `204`, or the §5.2 `404`
@@ -222,7 +225,23 @@ form with neither value changed sends nothing and says so. After a change the sc
 reads the page again, because a new name moves the row in a catalog the server sorts by
 name. The operation answers the changed resource, the §5.2 `404`, or the §5.3 errors of
 a document it rejects, so a refusal keeps the server's reason on screen and the form
-keeps the values still to send.
+keeps the values still to send. Opening Change closes a replacement or a delete
+question, so the screen holds one task at a time.
+
+Replace fills the same document form with the stock's whole StockSpec document and
+sends `PUT /v1/stocks/{stock_id}` (API §8.4). The form hides the ID field and keeps
+the stock's own id as `metadata.id`, because the operation answers `409` when the
+document names another stock (§9.3). The stored document's `metadata.created_at` and
+`metadata.updated_at` are kept because the form does not edit them, and every other
+field the form holds is sent as it stands: a replacement replaces the whole document,
+so clearing an optional field removes it. `readStockReplace()` in
+`src/editor/document.js` reads the document with the same checks as a store, and the
+server answers the replaced resource, the §5.2 `404` for a stock another writer
+removed, or the §5.3 errors of a document it rejects. A refusal keeps the server's
+reason on screen and the form keeps the values still to send; a replacement names the
+stock it replaced, closes the form and reads the page again, because a new name moves
+the row in a catalog the server sorts by name. Cancel closes the replacement and turns
+the form back to a new stock.
 
 ## Printers
 

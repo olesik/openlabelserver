@@ -1323,32 +1323,85 @@ export function readStockChange(values, metadata = {}) {
   return { patch };
 }
 
+/** StockSpec §5.2: the page formats `page.format` may state. */
+export const STOCK_PAGE_FORMATS = ["letter", "a4", "legal", "a5", "roll", "custom"];
+
+/** StockSpec §5.3: the label shapes `label.shape` may state. */
+export const STOCK_LABEL_SHAPES = ["rectangle", "rounded-rectangle", "round", "oval"];
+
 /**
- * The StockSpec document the create form states, from the values it holds
- * (StockSpec §4 and §5).
+ * StockSpec §5.5: the optional right and bottom margins the stock form states.
+ * `property` is the name the field writes inside `margins`.
+ */
+export const MARGIN_EDGE_FIELDS = [
+  { name: "margin_right", property: "right", label: "Right margin (mm)", say: "right margin", minimum: 0 },
+  { name: "margin_bottom", property: "bottom", label: "Bottom margin (mm)", say: "bottom margin", minimum: 0 },
+];
+
+/**
+ * StockSpec §5.7: the optional insets of `printable_area`. `property` is the name
+ * the field writes inside that object.
+ */
+export const PRINTABLE_AREA_FIELDS = [
+  { name: "printable_left", property: "left", label: "Printable left (mm)", say: "printable left", minimum: 0 },
+  { name: "printable_top", property: "top", label: "Printable top (mm)", say: "printable top", minimum: 0 },
+  { name: "printable_right", property: "right", label: "Printable right (mm)", say: "printable right", minimum: 0 },
+  { name: "printable_bottom", property: "bottom", label: "Printable bottom (mm)", say: "printable bottom", minimum: 0 },
+];
+
+/** One optional number of the stock form: `{ value: undefined }` when it is blank. */
+function readOptionalStockNumber(field, raw) {
+  if (String(raw ?? "").trim() === "") {
+    return { value: undefined };
+  }
+  return readSheetField(field, raw);
+}
+
+/**
+ * The StockSpec document the form states, from the values it holds (StockSpec §4
+ * and §5), under the `id` the operation gives it.
  *
- * The form asks for every section StockSpec requires — `metadata.id` and
- * `metadata.name`, the page, the label, the grid, the margins and the pitch — and
- * reads each number with the bounds §6.1 states, so a stock the schema would
- * reject is not sent. It also asks for the optional `metadata.description` (§5.1)
- * and states it only when the writer gave one, so a stock without one carries no
- * empty description. The other optional sections (`page.format`, `label.shape` and
- * `corner_radius`, `printable_area`, and the right and bottom margins) are left to
- * the documents a file or another server holds.
+ * Every section StockSpec requires is read through the bounds §6.1 states, and
+ * each optional field joins the document only when the writer gave it a value, so
+ * a stock without one carries no empty property. The optional metadata (§5.1),
+ * page format (§5.2), label shape and corner radius (§5.3), right and bottom
+ * margins (§5.5) and printable area (§5.7) are read with the values the schema
+ * publishes, so a stock the schema would reject is not sent. The metadata
+ * timestamps are catalog values the form does not edit, so a replacement keeps
+ * them from `priorMetadata`.
  *
  * Answers the document to store, or the note naming the value the schema would
  * reject.
  */
-export function readStock(values) {
-  const id = String(values?.id ?? "").trim();
-  if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
-    return {
-      note: "StockSpec requires an id of letters, numbers, underscores and hyphens (§5.1).",
-    };
-  }
+function readStockDocument(values, id, priorMetadata = {}) {
   const name = String(values?.name ?? "").trim();
   if (!name) {
     return { note: "StockSpec requires a name for every stock (§5.1)." };
+  }
+  const metadata = { id, name };
+  const description = String(values?.description ?? "");
+  if (description) {
+    metadata.description = description;
+  }
+  const manufacturer = String(values?.manufacturer ?? "");
+  if (manufacturer) {
+    metadata.manufacturer = manufacturer;
+  }
+  const partNumber = String(values?.part_number ?? "");
+  if (partNumber) {
+    metadata.part_number = partNumber;
+  }
+  const tags = String(values?.tags ?? "")
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+  if (tags.length > 0) {
+    metadata.tags = tags;
+  }
+  for (const stamp of ["created_at", "updated_at"]) {
+    if (priorMetadata[stamp] !== undefined) {
+      metadata[stamp] = priorMetadata[stamp];
+    }
   }
   const page = {};
   for (const field of PAGE_FIELDS) {
@@ -1358,10 +1411,14 @@ export function readStock(values) {
     }
     page[field.name] = read.value;
   }
-  const metadata = { id, name };
-  const description = String(values?.description ?? "");
-  if (description) {
-    metadata.description = description;
+  const format = String(values?.page_format ?? "").trim();
+  if (format) {
+    if (!STOCK_PAGE_FORMATS.includes(format)) {
+      return {
+        note: `StockSpec holds a page format as one of ${STOCK_PAGE_FORMATS.join(", ")} (§5.2).`,
+      };
+    }
+    page.format = format;
   }
   const document = { stockspec: "1.0", metadata, page };
   for (const section of ["label", "grid", "margins", "pitch"]) {
@@ -1375,7 +1432,91 @@ export function readStock(values) {
     const [section, property] = STOCK_SOURCES[field.name];
     document[section][property] = read.value;
   }
+  const shape = String(values?.shape ?? "").trim();
+  if (shape) {
+    if (!STOCK_LABEL_SHAPES.includes(shape)) {
+      return {
+        note: `StockSpec holds a label shape as one of ${STOCK_LABEL_SHAPES.join(", ")} (§5.3).`,
+      };
+    }
+    document.label.shape = shape;
+  }
+  const radius = readOptionalStockNumber({ say: "corner radius", minimum: 0 }, values?.corner_radius);
+  if (radius.note) {
+    return radius;
+  }
+  if (radius.value !== undefined) {
+    // The schema allows a corner radius only for a rounded rectangle (§6.6).
+    if (shape !== "rounded-rectangle") {
+      return {
+        note: "StockSpec allows a corner radius only when the label shape is rounded-rectangle (§5.3, §6.6).",
+      };
+    }
+    document.label.corner_radius = radius.value;
+  }
+  for (const field of MARGIN_EDGE_FIELDS) {
+    const read = readOptionalStockNumber(field, values?.[field.name]);
+    if (read.note) {
+      return read;
+    }
+    if (read.value !== undefined) {
+      document.margins[field.property] = read.value;
+    }
+  }
+  const printable = {};
+  for (const field of PRINTABLE_AREA_FIELDS) {
+    const read = readOptionalStockNumber(field, values?.[field.name]);
+    if (read.note) {
+      return read;
+    }
+    if (read.value !== undefined) {
+      printable[field.property] = read.value;
+    }
+  }
+  if (Object.keys(printable).length > 0) {
+    document.printable_area = printable;
+  }
   return { document };
+}
+
+/**
+ * The StockSpec document the create form states (StockSpec §4 and §5), with the
+ * id the form names.
+ *
+ * Answers the document to store, or the note naming the value the schema would
+ * reject.
+ */
+export function readStock(values) {
+  const id = String(values?.id ?? "").trim();
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+    return {
+      note: "StockSpec requires an id of letters, numbers, underscores and hyphens (§5.1).",
+    };
+  }
+  return readStockDocument(values, id, {});
+}
+
+/**
+ * The StockSpec document the replace form states for one stored stock (API §8.4).
+ *
+ * A replacement keeps the stock's own identity: `metadata.id` stays the stock's
+ * id, because `PUT /v1/stocks/{stock_id}` answers `409` when the document names
+ * another one (§9.3). The metadata timestamps the stored document states are kept
+ * because the form does not edit them, and an optional field the form leaves empty
+ * is left out of the document, which replaces the whole stored one.
+ *
+ * Answers the document to send, or the note naming the value the schema would
+ * reject.
+ */
+export function readStockReplace(values, stock) {
+  const document = stock?.document ?? {};
+  const id = String(stock?.id ?? document?.metadata?.id ?? "").trim();
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+    return {
+      note: "StockSpec requires an id of letters, numbers, underscores and hyphens (§5.1).",
+    };
+  }
+  return readStockDocument(values, id, document.metadata ?? {});
 }
 
 /**
