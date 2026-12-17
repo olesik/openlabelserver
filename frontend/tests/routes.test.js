@@ -36,4 +36,22 @@ describe("the seven screens", () => {
     expect(headings).toHaveLength(1);
     expect(headings[0].text()).toBe(heading);
   });
+
+  it("uses input patterns the browser accepts on every screen", async () => {
+    for (const { path } of screens) {
+      const router = memoryRouter();
+      await router.push(path);
+      await router.isReady();
+      const wrapper = mount(App, { global: { plugins: [router] } });
+      for (const input of wrapper.findAll("main input[pattern]")) {
+        const pattern = input.attributes("pattern");
+        // HTML compiles `pattern` with the `v` flag; an invalid pattern is
+        // ignored and a console error is logged instead of refusing the field.
+        expect(
+          () => new RegExp(`^(?:${pattern})$`, "v"),
+          `${path} input ${input.attributes("name")} pattern ${pattern}`,
+        ).not.toThrow();
+      }
+    }
+  });
 });
