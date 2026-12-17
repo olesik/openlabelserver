@@ -1,9 +1,12 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App.vue";
 import { routes } from "../src/router/index.js";
+
+// The poll interval the per-job page waits on, as `RenderJobView.vue` sets it.
+const POLL_MS = 1000;
 
 function job(overrides = {}) {
   return {
@@ -60,7 +63,19 @@ function cancelButton(wrapper) {
   return wrapper.findAll("button").find((button) => button.text() === "Cancel");
 }
 
+async function advance(ms = POLL_MS) {
+  await vi.advanceTimersByTimeAsync(ms);
+  await flushPromises();
+}
+
+beforeEach(() => {
+  // `setImmediate` stays real, so `flushPromises` still settles while the
+  // page's poll interval is the only faked timer.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -282,5 +297,101 @@ describe("the per-job render job page", () => {
     ]);
     expect(wrapper.find("[role='alert']").exists()).toBe(false);
     expect(fields(wrapper).Status).toBe("completed");
+  });
+
+  it("reads a pending job again until it finishes and then stops", async () => {
+    const fetch = fetches(
+      answer({ body: job({ status: "queued", progress: 0 }) }),
+      answer({ body: job({ status: "processing", progress: 45 }) }),
+      answer({
+        body: job({
+          status: "completed",
+          progress: 100,
+          completed_at: "2026-06-26T10:00:05Z",
+        }),
+      }),
+    );
+    const wrapper = await mounted();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fields(wrapper).Status).toBe("queued");
+
+    await advance();
+    expect(fetch.mock.calls[1][0]).toBe("/v1/render-jobs/rnd_7f3a9b2c");
+    expect(fields(wrapper).Status).toBe("processing");
+    expect(fields(wrapper).Progress).toBe("45%");
+    expect(cancelButton(wrapper)).toBeDefined();
+
+    await advance();
+    expect(fetch.mock.calls[2][0]).toBe("/v1/render-jobs/rnd_7f3a9b2c");
+    expect(fields(wrapper).Status).toBe("completed");
+    expect(fields(wrapper).Progress).toBe("100%");
+    expect(fields(wrapper).Completed).toBe("2026-06-26T10:00:05Z");
+    expect(cancelButton(wrapper)).toBeUndefined();
+
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the fields on screen while an automatic read is on its way", async () => {
+    let finish;
+    const fetch = vi.fn();
+    fetch.mockResolvedValueOnce(answer({ body: job({ status: "processing", progress: 20 }) }));
+    fetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const wrapper = await mounted();
+
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fields(wrapper).Status).toBe("processing");
+    expect(wrapper.text()).not.toContain("Reading the render job…");
+
+    finish(answer({ body: job({ status: "completed", progress: 100 }) }));
+    await flushPromises();
+    expect(fields(wrapper).Status).toBe("completed");
+  });
+
+  it("stops reading a pending job when the page is left", async () => {
+    const fetch = fetches(
+      answer({ body: job() }),
+      answer({ body: job({ status: "processing" }) }),
+    );
+    const wrapper = await mounted();
+
+    wrapper.unmount();
+    await advance();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops automatic reads when a pending read fails and shows the reason", async () => {
+    const detail = "The render queue is not running.";
+    const fetch = fetches(
+      answer({ body: job({ status: "processing", progress: 30 }) }),
+      answer({
+        status: 503,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/service-unavailable",
+          title: "Service Unavailable",
+          status: 503,
+          detail,
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("[role='alert']").text()).toContain(detail);
+    expect(wrapper.find(".render-job__fields").exists()).toBe(false);
+
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
