@@ -1,6 +1,8 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { routes } from "../src/router/index.js";
 import JobsView from "../src/views/JobsView.vue";
 
 function page(jobs, { index = 1, count = jobs.length, pages = 1 } = {}) {
@@ -53,7 +55,10 @@ function fetches(...responses) {
 }
 
 async function mounted() {
-  const wrapper = mount(JobsView);
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push("/jobs");
+  await router.isReady();
+  const wrapper = mount(JobsView, { global: { plugins: [router] } });
   await flushPromises();
   return wrapper;
 }
@@ -84,11 +89,16 @@ describe("the jobs screen", () => {
     expect(rows[0].text()).toContain("rnd_7f3a9b2c");
     expect(rows[0].text()).toContain("queued");
     expect(rows[0].text()).toContain("None yet");
-    expect(rows[0].find("a").exists()).toBe(false);
+    const jobLink = rows[0].find("a");
+    expect(jobLink.text()).toBe("rnd_7f3a9b2c");
+    expect(jobLink.attributes("href")).toBe("/jobs/rnd_7f3a9b2c");
+    expect(rows[0].findAll("a")).toHaveLength(1);
 
     expect(rows[1].text()).toContain("completed");
     expect(rows[1].text()).toContain("postscript");
-    const link = rows[1].find("a");
+    const links = rows[1].findAll("a");
+    expect(links[0].attributes("href")).toBe("/jobs/rnd_7f3a9b2d");
+    const link = links.find((candidate) => candidate.text() === "Download");
     expect(link.attributes("href")).toBe("/v1/render-jobs/rnd_7f3a9b2d/output");
     expect(link.attributes("download")).toBe("rnd_7f3a9b2d.ps");
     expect(wrapper.text()).toContain("2 render jobs");
@@ -97,7 +107,7 @@ describe("the jobs screen", () => {
   it("downloads a completed job through the operation §8.7 publishes when no output_url is given", async () => {
     fetches(answer({ body: page([job({ id: "rnd_9", status: "completed" })]) }));
     const wrapper = await mounted();
-    const link = wrapper.find("tbody a");
+    const link = wrapper.findAll("tbody a").find((candidate) => candidate.text() === "Download");
     expect(link.attributes("href")).toBe("/v1/render-jobs/rnd_9/output");
     expect(link.attributes("download")).toBe("rnd_9.pdf");
   });
@@ -136,9 +146,10 @@ describe("the jobs screen", () => {
     expect(fetch.mock.calls[2][0]).toBe("/v1/render-jobs?page=1");
     expect(wrapper.text()).toContain(`Submitted ${accepted.id} with status queued.`);
     expect(wrapper.find("tbody tr").text()).toContain("completed");
-    expect(wrapper.find("tbody a").attributes("href")).toBe(
-      `/v1/render-jobs/${accepted.id}/output`,
-    );
+    const download = wrapper
+      .findAll("tbody a")
+      .find((candidate) => candidate.text() === "Download");
+    expect(download.attributes("href")).toBe(`/v1/render-jobs/${accepted.id}/output`);
   });
 
   it("shows the reasons the server gave when the submission is rejected", async () => {

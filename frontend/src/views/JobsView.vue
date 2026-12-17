@@ -83,7 +83,9 @@
           </thead>
           <tbody>
             <tr v-for="job in jobs" :key="job.id">
-              <td>{{ job.id }}</td>
+              <td>
+                <RouterLink :to="jobPath(job)">{{ job.id }}</RouterLink>
+              </td>
               <td>{{ job.status }}</td>
               <td>{{ job.output?.format ?? "pdf" }}</td>
               <td>{{ job.created_at }}</td>
@@ -245,6 +247,11 @@ async function submit() {
 
 function canCancel(job) {
   return cancellable.has(job.status);
+}
+
+/** The per-job page for this row's render job. */
+function jobPath(job) {
+  return { name: "render-job", params: { job_id: job.id } };
 }
 
 /**

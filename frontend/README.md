@@ -15,8 +15,9 @@ The UI must not contain printer-specific rendering logic. All layout is defined 
 
 Wave 6 (Frontend) per [MILESTONES.md](../MILESTONES.md). The application shell
 is in place: Vite, Vue 3, Vue Router and the header navigation. The jobs screen
-lists render jobs, submits one and links a completed job's output, and the
-preview screen submits one and shows the file it rendered. The library screen
+lists render jobs, submits one, links a completed job's output and opens each
+job on its own page, and the preview screen submits one and shows the file it
+rendered. The library screen
 lists the stored templates and opens one in the editor, the assets screen lists,
 uploads, downloads and deletes the stored assets, the printers screen lists
 the discovered printer queues, reads their capabilities and refreshes discovery,
@@ -30,7 +31,7 @@ submits one, reads one job's details and cancels a pending job.
 cd frontend
 npm install
 npm run dev      # http://127.0.0.1:5173
-npm test         # shell, route, API client, jobs, print jobs, preview, library, assets, stocks, printers, calibrations and editor screen tests
+npm test         # shell, route, API client, jobs, render job, print jobs, preview, library, assets, stocks, printers, calibrations and editor screen tests
 npm run build    # dist/
 npm run test:browser   # every screen in the built bundle, in Chromium (see below)
 ```
@@ -63,7 +64,8 @@ and those messages; do not replace them with a generic failure.
 
 `src/views/JobsView.vue` is the jobs screen. It reads one page of
 `GET /v1/render-jobs` at a time and tables each job's id, status, output format
-and creation time. The form submits `POST /v1/render-jobs` with the template id
+and creation time; the job id links to that job's page at `/jobs/<job_id>`. The
+form submits `POST /v1/render-jobs` with the template id
 and output format it names, then reads page one again, so the row on screen is
 the one the server stored. A rejected request shows the problem document's
 `detail` and its `errors`.
@@ -87,6 +89,26 @@ the server rendered and not a second render, and the file name is the job id and
 its format's usual extension. The link needs the dev proxy above, like every
 other API call. The backend's job resource publishes no `output_url` today — the
 contract makes the field optional — so the screen falls back to the operation.
+
+`src/views/RenderJobView.vue` is the per-job page at `/jobs/<job_id>`. It reads
+`GET /v1/render-jobs/{job_id}` (API §8.7) and shows the job's id, status,
+progress, template, stock, output format and DPI, creation, update and completion
+times, failure and output SHA-256; a field the resource omits shows a dash. A
+completed job, or one with `output_url`, links Download to the output operation
+or `output_url` with the same file name rule the jobs list uses, and the page
+shows `None yet` otherwise. A `queued` or `processing` job has a Cancel button
+that sends `DELETE /v1/render-jobs/{job_id}`, shows
+`Cancelled <id>. The server now reports <status>.` and displays the job the
+server answered with; a refused cancel shows its `409` detail and keeps the job.
+Refresh reads the job again, a failed read shows the problem document's `detail`
+and `errors`, and leaving the page ignores an answer still on its way.
+
+`tests/renderJob.test.js` mounts the page at `/jobs/<id>` and pins every field,
+the dashes for omitted fields, the PostScript download through §8.7, Cancel for
+`queued` and `processing` only, a failed job's error, a refused cancel, and a
+failed read read again on Refresh. `tests/jobs.test.js` pins the job link from
+the jobs list. The browser smoke test opens `/jobs/rnd_missing` against the stub
+API, which answers the `404` problem.
 
 ## Print jobs
 
@@ -1003,11 +1025,12 @@ see a bundle that builds but does not run: a router path the server answers with
 a 404, a module that throws as it loads, a component that fails to mount in
 Chromium. The smoke test loads the built `dist/` through
 `scripts/frontend_server.py` — the server the `app` image runs — with `/v1`
-forwarded to `tests/browser/stub_backend.py`, and requires each of the eight
+forwarded to `tests/browser/stub_backend.py`, and requires each of the nine
 screens to render its heading and the shell with no uncaught error in the page.
-Seven more cases cover the root redirect and the jobs, stocks, library, assets,
-printers and calibration lists, which must show the empty catalog the stub
-answered, so a bundle that cannot reach `/v1` fails too.
+Nine more cases cover the root redirect, the jobs, stocks, library, assets,
+printers, calibration and print jobs lists, which must show the empty catalog
+the stub answered, and the per-job render job page, which shows the stub's `404`
+problem, so a bundle that cannot reach `/v1` fails too.
 
 ```bash
 npx playwright install chromium   # once per machine
@@ -1016,9 +1039,9 @@ npm run test:browser
 ```
 
 The stub API answers `/v1/health` and the collection lists (`/v1/render-jobs`,
-`/v1/templates`, `/v1/stocks`, `/v1/calibrations`, `/v1/assets` and `/v1/printers`)
-with the §6.2 envelope and serves nothing else; it stores nothing and is not the
-backend.
+`/v1/templates`, `/v1/stocks`, `/v1/calibrations`, `/v1/assets`, `/v1/print-jobs`
+and `/v1/printers`) with the §6.2 envelope and serves nothing else; it stores
+nothing and is not the backend.
 
 `build.assetsDir` in `vite.config.js` names `/static` for the bundle's hashed JS
 and CSS instead of Vite's default `assets/`, because the Assets screen lives at
