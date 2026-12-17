@@ -60,7 +60,7 @@ else
 fi
 
 echo "==> Checking the published claim against the runner and the report"
-python3 -m pytest -q tests/test_claim_docs.py
+python3 -m pytest -q tests/test_claim_docs.py tests/test_release.py
 if [ -n "${CONFORMANCE_REPORT:-}" ]; then
   python3 scripts/check_claim.py --report "${CONFORMANCE_REPORT}"
 else

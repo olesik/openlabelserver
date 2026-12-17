@@ -124,8 +124,8 @@ LIMITATION_LABEL = re.compile(r"\*\*(.+?)\*\*")
 # the files its governance row calls complete, the specification each published
 # row names, the directories its implementation row names, the frontend state
 # both that row and the phase line state, and the release pipeline its Docker/CI
-# row calls pending. A row the gate does not know fails, so a new status row
-# cannot join the table unchecked.
+# row names. A row the gate does not know fails, so a new status row cannot join
+# the table unchecked.
 STATUS_END = "## Guiding Priorities"
 PHASE_LINE = re.compile(r"^\*\*Phase:\*\*\s*(.+)$", re.MULTILINE)
 STATUS_CELLS = re.compile(r"^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*$", re.MULTILINE)
@@ -153,6 +153,7 @@ PLATFORM_FILES = (
     "docker/docker-compose.prod.yml",
     ".github/workflows/lint.yml",
     ".github/workflows/test.yml",
+    ".github/workflows/release.yml",
 )
 REFERENCE_DIRECTORIES = ("renderer", "backend", "printing")
 SPEC_DIRECTORIES = {
@@ -536,9 +537,9 @@ def check_status_rows(
 
     Each row states a fact about files: governance complete, specifications
     published at a version, the renderer and services in place, the frontend not
-    started, platform scaffolding complete and the release pipeline pending. Each
-    is read back from the tree, and a row the gate does not recognise fails rather
-    than sitting in the table unchecked.
+    started, platform scaffolding complete and the release pipeline named or
+    pending. Each is read back from the tree, and a row the gate does not
+    recognise fails rather than sitting in the table unchecked.
     """
 
     problems: list[str] = []
@@ -585,6 +586,10 @@ def check_status_rows(
                 problems.append(
                     "ROADMAP.md says the release pipeline is pending and a workflow "
                     "publishes releases"
+                )
+            if "release workflow" in status and not release_pipeline(root):
+                problems.append(
+                    "ROADMAP.md names a release workflow and no workflow publishes releases"
                 )
         else:
             problems.append(

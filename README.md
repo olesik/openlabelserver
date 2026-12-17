@@ -238,6 +238,33 @@ See [ROADMAP.md](ROADMAP.md) for current status and milestone tracking.
 
 ---
 
+## Releases
+
+Releases use Semantic Versioning tags of the form `vMAJOR.MINOR.PATCH`, such as
+`v0.1.0`. Before you push the tag, move the `[Unreleased]` entries in
+[CHANGELOG.md](CHANGELOG.md) into a new section headed
+`## [MAJOR.MINOR.PATCH] - YYYY-MM-DD` and leave `[Unreleased]` for later work.
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The **Release** workflow at `.github/workflows/release.yml` runs on the pushed
+tag. It checks that the tag has the `vMAJOR.MINOR.PATCH` form and that
+`CHANGELOG.md` has a non-empty section for that version. It reads the API version
+from `API_VERSION` in `backend/main.py` (API §8.1). It builds the `app` target of
+the `backend`, `frontend`, `renderer` and `printing` Dockerfiles and pushes each
+image to GitHub Container Registry as
+`ghcr.io/<owner>/<repository>/<service>:<version>` and `:latest`. It then creates
+a GitHub release titled `OpenLabelServer v<version>` whose notes state the API
+version and carry the changelog section. The workflow uses the automatic
+`GITHUB_TOKEN` with `packages: write` for the images and `contents: write` for
+the release; no other repository secret is needed. See
+[docker/README.md](docker/README.md) for the image names and tags.
+
+---
+
 ## Project Status
 
 🚧 **Early Development — Wave 0 (Foundation) and Wave 1 (Specifications)**

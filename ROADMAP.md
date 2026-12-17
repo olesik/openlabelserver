@@ -22,7 +22,7 @@ OpenLabelServer is in early development. The public specifications are published
 | Conformance specification | Published (v1.0 draft) |
 | Conformance suite | Six profiles executed and claimed — `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND` and `CP-API`; see [CONFORMANCE.md](CONFORMANCE.md). `CP-PIPE` needs a printer and `CP-CLI` needs a client |
 | Reference implementation | Renderer implemented for text, shapes, images, barcodes, QR codes and SVG artwork (`renderer/`); backend serves API §8 and executes render and print jobs (`backend/`); printing discovers CUPS queues, applies calibration profiles and submits and reads back jobs over IPP (`printing/`); frontend shell in place (`frontend/`: Vue 3, Vue Router, nine screens — the jobs, print jobs, preview, editor, library, assets, stocks, printers and calibration wizard screens read the API — and a per-job render job page) |
-| Docker / CI | Platform scaffolding complete; release pipeline pending |
+| Docker / CI | Platform scaffolding complete; release workflow publishes tagged container images and GitHub releases |
 
 See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 
@@ -203,7 +203,7 @@ are recorded here so they are not lost, and each names what would schedule it.
 ## How This Document Changes
 
 - **CONFORMANCE.md** — The published claim; its claimed table, results table and counts, its Environments section and its Limitations section are checked by `scripts/check_claim.py` — the Environments claims against `.github/workflows/test.yml` and the Limitations claims against the reason tables — so a workflow job, runner or artifact it describes that changed, or a limitation whose requirement gained a case, fails CI
-- **ROADMAP.md** — High-level direction and milestone status (this file); its conformance status row, its v1.0 milestone, its deferred table and the attribute list of its harness row are checked against the suite by `scripts/check_claim.py`, and its phase line and Current Status table are checked against the repository — the governance files, each published specification's title and schema, the implementation directories, the unstarted frontend, the compose files and workflows, and the absent release pipeline they name, so a profile it calls pending after the suite claimed it, or an attribute list a new mutation has outgrown, fails CI
+- **ROADMAP.md** — High-level direction and milestone status (this file); its conformance status row, its v1.0 milestone, its deferred table and the attribute list of its harness row are checked against the suite by `scripts/check_claim.py`, and its phase line and Current Status table are checked against the repository — the governance files, each published specification's title and schema, the implementation directories, the unstarted frontend, the compose files and workflows, and the release workflow the Docker/CI row names, so a profile it calls pending after the suite claimed it, a release pipeline called pending after a workflow appears, a release workflow named without one, or an attribute list a new mutation has outgrown, fails CI
 - **MILESTONES.md** — Wave definitions and subsystem ownership
 - **CHECKLIST.md** — Granular completion tracking; the profiles and counts its Conformance section restates are checked against the runner and both reason tables by `scripts/check_claim.py`
 - **CHANGELOG.md** — What shipped in each release
