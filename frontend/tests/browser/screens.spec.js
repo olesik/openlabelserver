@@ -136,3 +136,14 @@ test("the print jobs screen reads the API through the server that serves the bun
   await expect(page.getByText("No print jobs yet.")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("the per-job render job page renders in the browser", async ({ page }) => {
+  // The stub holds no single job, so its 404 problem is what the page reads;
+  // the heading and the link back to the jobs list prove the route mounted.
+  const errors = await open(page, "/jobs/rnd_missing");
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Render job");
+  await expect(page.getByRole("link", { name: "Back to jobs" })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("The smoke-test stub serves no operation");
+  expect(errors).toEqual([]);
+});

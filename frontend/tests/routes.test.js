@@ -39,6 +39,16 @@ describe("the nine screens", () => {
     expect(headings[0].text()).toBe(heading);
   });
 
+  it("opens the per-job render job page at /jobs/:job_id", async () => {
+    const router = memoryRouter();
+    await router.push("/jobs/rnd_7f3a9b2c");
+    await router.isReady();
+    const wrapper = mount(App, { global: { plugins: [router] } });
+    const headings = wrapper.findAll("main h1");
+    expect(headings).toHaveLength(1);
+    expect(headings[0].text()).toBe("Render job");
+  });
+
   it("uses input patterns the browser accepts on every screen", async () => {
     for (const { path } of screens) {
       const router = memoryRouter();

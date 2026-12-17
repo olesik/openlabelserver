@@ -83,7 +83,9 @@
           </thead>
           <tbody>
             <tr v-for="job in jobs" :key="job.id">
-              <td>{{ job.id }}</td>
+              <td>
+                <RouterLink :to="jobPath(job)">{{ job.id }}</RouterLink>
+              </td>
               <td>{{ job.status }}</td>
               <td>{{ job.output?.format ?? "pdf" }}</td>
               <td>{{ job.created_at }}</td>
@@ -212,6 +214,7 @@ async function load(page = pagination.value.page) {
 
 /** Read page one of the status the filter names. */
 function applyFilter() {
+  accepted.value = null;
   cancelled.value = null;
   load(1);
 }
@@ -246,6 +249,11 @@ function canCancel(job) {
   return cancellable.has(job.status);
 }
 
+/** The per-job page for this row's render job. */
+function jobPath(job) {
+  return { name: "render-job", params: { job_id: job.id } };
+}
+
 /**
  * Cancel a pending job (API §8.7), then read the page again so the
  * status on screen is the one the server recorded rather than an assumption
@@ -254,6 +262,7 @@ function canCancel(job) {
 async function cancel(job) {
   cancelling.value = job.id;
   problem.value = null;
+  accepted.value = null;
   cancelled.value = null;
   try {
     cancelled.value = await request(`/render-jobs/${encodeURIComponent(job.id)}`, {
