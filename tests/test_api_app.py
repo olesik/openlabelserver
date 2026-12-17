@@ -547,6 +547,82 @@ def test_create_rejects_an_invalid_stock_and_stores_nothing(client: TestClient) 
     assert client.get("/v1/stocks/generic-3x7").status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("change", "field", "code"),
+    [
+        (lambda d: d["pitch"].update(horizontal=60.0), "pitch.horizontal", "SS-105"),
+        (lambda d: d["pitch"].update(vertical=30.0), "pitch.vertical", "SS-105"),
+        (lambda d: d["grid"].update(columns=4), "grid.columns", "SS-106"),
+        (lambda d: d["grid"].update(rows=8), "grid.rows", "SS-106"),
+        (lambda d: d["margins"].update(right=8.7), "margins.right", "SS-107"),
+        (lambda d: d["margins"].update(bottom=9.0), "margins.bottom", "SS-107"),
+        (lambda d: d["label"].update(corner_radius=19.2), "label.corner_radius", "SS-109"),
+        (
+            lambda d: d["printable_area"].update(left=30.0, right=33.5),
+            "printable_area",
+            "SS-110",
+        ),
+        (
+            lambda d: d["printable_area"].update(top=19.0, bottom=19.1),
+            "printable_area",
+            "SS-110",
+        ),
+    ],
+)
+def test_create_rejects_a_stock_that_breaks_stock_geometry(
+    client: TestClient, change: Any, field: str, code: str
+) -> None:
+    document = _stock_document()
+    change(document)
+    response = client.post("/v1/stocks", json=document)
+
+    assert response.status_code == 422
+    assert response.headers["content-type"] == PROBLEM
+    body = response.json()
+    assert body["type"] == "https://openlabelserver.org/errors/validation-error"
+    # API §5.3: the field names the value and the code names the rule §6 states.
+    assert any(error["field"] == field and error["code"] == code for error in body["errors"])
+    assert client.get("/v1/stocks/generic-3x7").status_code == 404
+
+
+def test_create_accepts_a_stock_at_the_stock_geometry_bounds(client: TestClient) -> None:
+    document = _stock_document("bounds-stock")
+    document["page"] = {"width": 10.0, "height": 10.0}
+    document["label"] = {
+        "width": 10.0,
+        "height": 10.0,
+        "shape": "rounded-rectangle",
+        "corner_radius": 5.0,
+    }
+    document["grid"] = {"rows": 1, "columns": 1}
+    document["margins"] = {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}
+    document["pitch"] = {"horizontal": 10.0, "vertical": 10.0}
+    document.pop("printable_area")
+
+    assert client.post("/v1/stocks", json=document).status_code == 201
+
+    # §6.5 allows ±0.1 mm, so a 0.05 mm difference is valid.
+    tolerant = _stock_document("tolerance-stock")
+    tolerant["margins"].update(right=8.55, bottom=8.75)
+    assert client.post("/v1/stocks", json=tolerant).status_code == 201
+
+
+def test_replace_rejects_a_stock_that_breaks_stock_geometry(client: TestClient) -> None:
+    created = client.post("/v1/stocks", json=_stock_document()).json()
+    replacement = _stock_document()
+    replacement["pitch"]["horizontal"] = 60.0
+
+    response = client.put("/v1/stocks/generic-3x7", json=replacement)
+
+    assert response.status_code == 422
+    assert response.headers["content-type"] == PROBLEM
+    assert any(
+        error["field"] == "pitch.horizontal" and error["code"] == "SS-105"
+        for error in response.json()["errors"]
+    )
+    assert client.get("/v1/stocks/generic-3x7").json() == created
+
+
 def test_replace_requires_the_stock_metadata_id_to_match_the_path(client: TestClient) -> None:
     created = client.post("/v1/stocks", json=_stock_document()).json()
     response = client.put("/v1/stocks/other-stock", json=_stock_document())
@@ -562,6 +638,9 @@ def test_replace_updates_the_stored_stock(client: TestClient) -> None:
     created = client.post("/v1/stocks", json=_stock_document()).json()
     replacement = _stock_document()
     replacement["grid"]["rows"] = 6
+    # §6.5: the new bottom row leaves more sheet below it, so the stored bottom
+    # margin would no longer match; the replacement leaves that optional margin out.
+    del replacement["margins"]["bottom"]
     response = client.put("/v1/stocks/generic-3x7", json=replacement)
 
     assert response.status_code == 200

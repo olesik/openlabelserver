@@ -195,7 +195,15 @@ optional field left empty is left out of the document, so a stock without one
 carries no empty property. `readStock()` in `src/editor/document.js` reads each
 number with the bounds §6.1 states, refuses an id that is not a slug (§5.1) or an
 empty name, and refuses a corner radius unless the shape is `rounded-rectangle`, as
-the schema requires (§6.6). The resource id is that document's `metadata.id` (§9.3),
+the schema requires (§6.6). Both the store and replace forms then check the StockSpec
+§6 geometry rules before sending: pitch at least the label size (§6.3), every label
+inside the page (§6.4), explicit right and bottom margins within 0.1 mm of the space
+the grid leaves (§6.5), a corner radius at most half the smaller label side (§6.6)
+and a printable area inside the label (§6.7). `stockGeometryNote()` applies these
+checks; a form that breaks one shows the rule and section in its note and sends
+nothing, so a replacement whose new grid makes a stored outer margin inconsistent
+must change or clear that margin first. The server checks the same rules on store
+and replace. The resource id is that document's `metadata.id` (§9.3),
 so a stock the catalog already holds is a `409`, and the server's reason stays on
 screen. After a store the screen reads the page again and empties the form, so the
 table shows what the server holds rather than an assumption that the store worked.
