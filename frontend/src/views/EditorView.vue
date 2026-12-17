@@ -19,7 +19,7 @@
           v-model="templateId"
           name="template_id"
           required
-          pattern="[a-zA-Z0-9_-]+"
+          pattern="[a-zA-Z0-9_\-]+"
         />
       </label>
       <button type="submit" :disabled="opening">
@@ -42,7 +42,7 @@
           v-model="blankId"
           name="blank_id"
           required
-          pattern="[a-zA-Z0-9_-]+"
+          pattern="[a-zA-Z0-9_\-]+"
         />
       </label>
       <label class="editor__field">
@@ -569,7 +569,7 @@
             </label>
             <label class="editor__field">
               ID
-              <input v-model="addId" name="add_object_id" pattern="[a-zA-Z0-9_-]+" />
+              <input v-model="addId" name="add_object_id" pattern="[a-zA-Z0-9_\-]+" />
             </label>
             <label class="editor__field">
               X (mm)
@@ -1172,7 +1172,7 @@
             v-model="newId"
             name="new_id"
             required
-            pattern="[a-zA-Z0-9_-]+"
+            pattern="[a-zA-Z0-9_\-]+"
           />
         </label>
         <label class="editor__field">

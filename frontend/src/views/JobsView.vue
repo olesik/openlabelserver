@@ -14,7 +14,7 @@
           v-model="templateId"
           name="template_id"
           required
-          pattern="[a-zA-Z0-9_-]+"
+          pattern="[a-zA-Z0-9_\-]+"
         />
       </label>
       <label class="jobs__field">

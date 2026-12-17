@@ -2877,6 +2877,25 @@ describe("the label editor", () => {
     expect(wrapper.text()).not.toContain("The server accepts this document.");
     expect(wrapper.find(".editor__edit-note").text()).toContain("Moved title to x 10,");
   });
+
+  it("uses ID patterns the browser accepts and refuses an id outside them", async () => {
+    fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+
+    const patterns = wrapper
+      .findAll("input[pattern]")
+      .map((input) => input.attributes("pattern"));
+    expect(patterns).toHaveLength(4);
+    for (const pattern of patterns) {
+      // HTML compiles `pattern` with the `v` flag; an invalid pattern is ignored
+      // and a console error is logged instead of refusing the field.
+      const check = new RegExp(`^(?:${pattern})$`, "v");
+      expect(check.test("shipping-label")).toBe(true);
+      expect(check.test("shipping label!")).toBe(false);
+    }
+  });
 });
 
 describe("the label editor's transforms", () => {

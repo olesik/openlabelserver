@@ -159,8 +159,8 @@ fields, the missing-file refusal, the server's refusal and form values kept, the
 delete question and Cancel, the delete and the page read again, the step back
 from an emptied page, a refused delete's reason and a failed read with Refresh.
 The browser smoke test opens the screen against the stub API, which answers an
-empty asset list. No browser has exercised the upload, download or delete
-against a live backend.
+empty asset list. A live browser run on the built bundle against a real backend
+exercised upload, the content type filter, download and delete.
 
 ## Stocks
 
@@ -326,7 +326,11 @@ names, a 100 × 60 mm page and one layer named Layer 1 with no object. RenderSpe
 at least one layer, so the stored document is valid before the writer adds
 anything; the page and stock form and Add then work on it as on an opened template.
 The form refuses an id that is not letters, numbers, underscores and hyphens (§4)
-or an empty name, with the reason under the form and nothing sent. On `201` the
+or an empty name, with the reason under the form and nothing sent. The ID fields
+carry `pattern="[a-zA-Z0-9_\-]+"`, with the hyphen escaped because browsers
+compile `pattern` with the `v` flag, where an unescaped hyphen in a character
+class makes the whole pattern invalid, so the browser ignores it and logs an
+error. On `201` the
 screen holds the stored template and edits it as Open edits one. A refused store
 keeps the server's reason above the form, the typed id and name, and the template
 on screen as it was. Starting a blank template while the document on screen has
@@ -823,10 +827,19 @@ label: a layer renamed to `Entered` kept its five objects on the canvas, hiding
 `Border Layer` left only the five text shapes, an opacity of 0.5 drew every text
 shape at 0.5 while the border layer stayed at 1, the field refused 1.5 and kept
 0.5, the layer moved back drew first, and Add a layer made a third layer above
-the other two. No browser has shown the preview, the live preview, the undo
-history, the duplicate button, the Delete button, the order buttons, the Assets
-section, the Data rows section, the Document and output form, the sheet view,
-the draft autosave prompt or the assets screen against a live backend.
+the other two. The Assets section and Preview were exercised in Chromium against
+a live backend on a blank 100 × 60 mm template: an asset `hand` was added by hand
+as a base64 PNG data URI, `mark.png` was uploaded through the upload form and
+registered as `mark` with the content URL the server answered, the Add form
+offered `image` with both registry ids, an `image` naming `mark` was added,
+Validate answered that it accepts the document, Save stored the registry and the
+image, and Preview's job reached `completed` with a PDF that paints the uploaded
+image at 10, 10 mm in a 20 × 10 mm box. Opening the stored template again showed
+both registry entries and previewed the same page, and the browser logged no
+error after the `pattern` fix. No browser has shown the live preview, the undo
+history, the duplicate button, the Delete button, the order buttons, the Data
+rows section, the Document and output form, the sheet view or the draft autosave
+prompt against a live backend.
 
 ## Preview
 
