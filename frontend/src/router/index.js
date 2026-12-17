@@ -6,6 +6,7 @@ import EditorView from "../views/EditorView.vue";
 import JobsView from "../views/JobsView.vue";
 import LibraryView from "../views/LibraryView.vue";
 import PreviewView from "../views/PreviewView.vue";
+import PrintJobsView from "../views/PrintJobsView.vue";
 import PrintersView from "../views/PrintersView.vue";
 import StocksView from "../views/StocksView.vue";
 
@@ -58,6 +59,12 @@ export const routes = [
     name: "jobs",
     component: JobsView,
     meta: { title: "Jobs" },
+  },
+  {
+    path: "/print-jobs",
+    name: "print-jobs",
+    component: PrintJobsView,
+    meta: { title: "Print jobs" },
   },
 ];
 

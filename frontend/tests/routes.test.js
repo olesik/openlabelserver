@@ -14,13 +14,14 @@ const screens = [
   { path: "/printers", heading: "Printers" },
   { path: "/calibrations", heading: "Calibration wizard" },
   { path: "/jobs", heading: "Jobs" },
+  { path: "/print-jobs", heading: "Print jobs" },
 ];
 
 function memoryRouter() {
   return createRouter({ history: createMemoryHistory(), routes });
 }
 
-describe("the eight screens", () => {
+describe("the nine screens", () => {
   it("lists exactly the routes the router declares", () => {
     const titled = routes.filter((route) => route.meta?.title);
     expect(screens.map((screen) => screen.path)).toEqual(

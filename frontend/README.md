@@ -20,8 +20,9 @@ preview screen submits one and shows the file it rendered. The library screen
 lists the stored templates and opens one in the editor, the assets screen lists,
 uploads, downloads and deletes the stored assets, the printers screen lists
 the discovered printer queues, reads their capabilities and refreshes discovery,
-and the calibration wizard screen lists the stored calibration profiles and walks
-through storing or replacing one.
+the calibration wizard screen lists the stored calibration profiles and walks
+through storing or replacing one, and the print jobs screen lists print jobs,
+submits one, reads one job's details and cancels a pending job.
 
 ## Development
 
@@ -29,7 +30,7 @@ through storing or replacing one.
 cd frontend
 npm install
 npm run dev      # http://127.0.0.1:5173
-npm test         # shell, route, API client, jobs, preview, library, assets, stocks, printers, calibrations and editor screen tests
+npm test         # shell, route, API client, jobs, print jobs, preview, library, assets, stocks, printers, calibrations and editor screen tests
 npm run build    # dist/
 npm run test:browser   # every screen in the built bundle, in Chromium (see below)
 ```
@@ -86,6 +87,52 @@ the server rendered and not a second render, and the file name is the job id and
 its format's usual extension. The link needs the dev proxy above, like every
 other API call. The backend's job resource publishes no `output_url` today — the
 contract makes the field optional — so the screen falls back to the operation.
+
+## Print jobs
+
+`src/views/PrintJobsView.vue` is the Print Management screen at `/print-jobs`,
+linked from the header as **Print jobs**. It reads one page of
+`GET /v1/print-jobs` at a time (API §8.8) with the same §6.2 pager the jobs
+screen uses and tables each job's id, status, printer id, template id, stock id,
+calibration id, copies, progress, failure, creation time and actions. A field
+the resource omits shows a dash rather than a guess. The Status choice offers
+the six print job statuses — `queued`, `rendering`, `printing`, `completed`,
+`failed` and `cancelled` — and reads page one of the status chosen; a status
+that matches nothing says so. An empty catalog says so, and a rejected read
+shows the problem document's `detail` and `errors` until Refresh reads the page
+again.
+
+The submission form states the fields of `PrintJobCreateRequest` (API §8.8):
+`template_id` and `printer_id` are required, `stock_id` and `calibration_id` are
+optional, and `copies` is a whole number of at least 1 that defaults to 1. It
+refuses an empty or patterned id the schema does not accept and copies outside
+that bound before sending anything, and leaves an empty optional id out of the
+body so the server selects or uses no profile. The screen submits a stored
+template and offers no inline `document` or `data` list. On `202` it shows
+`Submitted <id> with status <status>.` and reads page one again, where the server
+lists the job. A refused submission shows the problem's `detail`, each `errors`
+entry with its `code` when present, and, for `ambiguous-calibration-profile`
+(API §5.4), the tied ids from `context.profiles` as `Tied profiles: ...`.
+
+Each row has a Details button, which reads `GET /v1/print-jobs/{job_id}`
+(API §8.8) and shows the status, progress, printer, template, stock, calibration,
+copies, creation time, update time, completion time and failure under the table.
+Close closes the panel, and a newer press or Close ignores an older answer still
+on its way. A refused read shows the server's problem. A job that is `queued`,
+`rendering` or `printing` also has a Cancel button, which sends
+`DELETE /v1/print-jobs/{job_id}` and shows `Cancelled <id>. The server now reports
+<status>.`, then reads the current page again; a page that came back empty while
+earlier pages hold jobs is read from the page before it. A finished job offers no
+Cancel, and a refused cancel shows the server's `409` detail.
+
+`tests/printJobs.test.js` mounts the screen against a mocked `fetch` and pins the
+table columns and dashes, the empty catalog, paging, the step back from an empty
+page, the status filter and its six statuses, the full and minimal submissions,
+the copies and id refusals, the refused submission with its code and tied
+profiles, the Details panel and its stale-answer guard, a refused Details read,
+Cancel for the three pending statuses, a refused cancel, the step back after a
+cancel empties the page, and a failed read with Refresh. The browser smoke test
+opens `/print-jobs` against the stub API, which answers an empty print job list.
 
 ## Library
 
