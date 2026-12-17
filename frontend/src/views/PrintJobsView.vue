@@ -3,8 +3,9 @@
     <h1>Print jobs</h1>
     <p>
       The print jobs the server holds, one page at a time, newest first, as the
-      PrintJob resource API §8.8 publishes. Each status is the one the server last
-      recorded; press Refresh to read it again.
+      PrintJob resource API §8.8 publishes. An open Details panel reads a pending
+      job again once a second after each answer until it finishes; press Refresh
+      to read the list again.
     </p>
 
     <form class="print-jobs__form" @submit.prevent="submit">
@@ -197,9 +198,12 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 
 import { request } from "../api/client.js";
+
+// An open pending detail reads itself again one second after each answer.
+const POLL_MS = 1000;
 
 // API Spec §8.8: the statuses a print job holds, which `status` filters on.
 const statuses = ["queued", "rendering", "printing", "completed", "failed", "cancelled"];
@@ -241,6 +245,40 @@ const active = ref(null);
 const detail = ref(null);
 const detailLoading = ref(false);
 let detailRequest = 0;
+let pollTimer = null;
+let screenActive = true;
+
+/** Stop the automatic details read this screen scheduled, if any. */
+function clearDetailPoll() {
+  if (pollTimer !== null) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
+/**
+ * Read the open job's details again after one interval while the job is
+ * pending. A finished detail stops without another request.
+ */
+function scheduleDetailPoll() {
+  clearDetailPoll();
+  if (!screenActive || !active.value || !detail.value || !canCancel(detail.value)) {
+    return;
+  }
+  const requestId = detailRequest;
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    if (
+      requestId === detailRequest &&
+      screenActive &&
+      active.value &&
+      detail.value &&
+      canCancel(detail.value)
+    ) {
+      readJob(active.value, { quiet: true });
+    }
+  }, POLL_MS);
+}
 
 /**
  * Keep what one page of the §6.2 envelope says, so the pager and the counts on
@@ -412,24 +450,33 @@ async function cancel(job) {
 
 /**
  * Read one job through `GET /v1/print-jobs/{job_id}` (API §8.8) and show what
- * the server states, including the §5.5 error of a failed job.
+ * the server states, including the §5.5 error of a failed job. An automatic
+ * read keeps the open details on screen and schedules the next read while the
+ * job is still pending.
  */
-async function readJob(job) {
+async function readJob(job, { quiet = false } = {}) {
+  clearDetailPoll();
   const requestId = ++detailRequest;
-  active.value = job;
-  detail.value = null;
-  detailLoading.value = true;
-  problem.value = null;
-  accepted.value = null;
-  cancelled.value = null;
+  if (!quiet) {
+    active.value = job;
+    detail.value = null;
+    detailLoading.value = true;
+    problem.value = null;
+    accepted.value = null;
+    cancelled.value = null;
+  }
   try {
     const answer = await request(`/print-jobs/${encodeURIComponent(job.id)}`);
     if (requestId === detailRequest) {
       detail.value = answer;
+      problem.value = null;
+      scheduleDetailPoll();
     }
   } catch (error) {
     if (requestId === detailRequest) {
+      clearDetailPoll();
       problem.value = error;
+      detail.value = null;
     }
   } finally {
     if (requestId === detailRequest) {
@@ -440,6 +487,7 @@ async function readJob(job) {
 
 /** Close the detail panel and ignore any answer still on its way. */
 function closeDetail() {
+  clearDetailPoll();
   detailRequest += 1;
   active.value = null;
   detail.value = null;
@@ -461,6 +509,11 @@ function failureOf(job) {
 }
 
 onMounted(load);
+
+onBeforeUnmount(() => {
+  screenActive = false;
+  closeDetail();
+});
 </script>
 
 <style scoped>

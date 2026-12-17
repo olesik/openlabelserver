@@ -1,7 +1,10 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PrintJobsView from "../src/views/PrintJobsView.vue";
+
+// The poll interval the details panel waits on, as `PrintJobsView.vue` sets it.
+const POLL_MS = 1000;
 
 function page(jobs, { index = 1, count = jobs.length, pages = 1 } = {}) {
   return {
@@ -66,7 +69,19 @@ function button(wrapper, name) {
   return wrapper.findAll("button").find((candidate) => candidate.text() === name);
 }
 
+async function advance(ms = POLL_MS) {
+  await vi.advanceTimersByTimeAsync(ms);
+  await flushPromises();
+}
+
+beforeEach(() => {
+  // `setImmediate` stays real, so `flushPromises` still settles while the
+  // details panel's poll interval is the only faked timer.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -625,5 +640,123 @@ describe("the print jobs screen", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(wrapper.find("[role='alert']").exists()).toBe(false);
     expect(wrapper.find("tbody tr").text()).toContain("queued");
+  });
+
+  it("reads a pending job's details again until it finishes and then stops", async () => {
+    const listed = job({ id: "prt_pending" });
+    const fetch = fetches(
+      answer({ body: page([listed]) }),
+      answer({ body: job({ id: "prt_pending", status: "queued", progress: 0 }) }),
+      answer({ body: job({ id: "prt_pending", status: "rendering", progress: 30 }) }),
+      answer({ body: job({ id: "prt_pending", status: "printing", progress: 70 }) }),
+      answer({ body: job({ id: "prt_pending", status: "completed", progress: 100 }) }),
+    );
+    const wrapper = await mounted();
+
+    await button(wrapper, "Details").trigger("click");
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.find(".print-jobs__detail").text()).toContain("queued");
+
+    await advance();
+    expect(fetch.mock.calls[2][0]).toBe("/v1/print-jobs/prt_pending");
+    expect(wrapper.find(".print-jobs__detail").text()).toContain("rendering");
+    expect(wrapper.find(".print-jobs__detail").text()).toContain("30%");
+
+    await advance();
+    expect(fetch.mock.calls[3][0]).toBe("/v1/print-jobs/prt_pending");
+    expect(wrapper.find(".print-jobs__detail").text()).toContain("printing");
+
+    await advance();
+    expect(fetch.mock.calls[4][0]).toBe("/v1/print-jobs/prt_pending");
+    expect(wrapper.find(".print-jobs__detail").text()).toContain("completed");
+    expect(wrapper.find(".print-jobs__detail").text()).toContain("100%");
+
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it("keeps the open details on screen while an automatic read is on its way", async () => {
+    let finish;
+    const fetch = vi.fn();
+    fetch.mockResolvedValueOnce(answer({ body: page([job({ id: "prt_pending" })]) }));
+    fetch.mockResolvedValueOnce(
+      answer({ body: job({ id: "prt_pending", status: "queued", progress: 0 }) }),
+    );
+    fetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const wrapper = await mounted();
+
+    await button(wrapper, "Details").trigger("click");
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(wrapper.find(".print-jobs__detail").text()).toContain("queued");
+    expect(wrapper.text()).not.toContain("Reading the print job…");
+
+    finish(answer({ body: job({ id: "prt_pending", status: "completed", progress: 100 }) }));
+    await flushPromises();
+    expect(wrapper.find(".print-jobs__detail").text()).toContain("completed");
+  });
+
+  it("stops reading pending details after Close and when the screen is left", async () => {
+    const fetch = fetches(
+      answer({ body: page([job({ id: "prt_pending" })]) }),
+      answer({ body: job({ id: "prt_pending", status: "queued" }) }),
+      answer({ body: job({ id: "prt_pending", status: "rendering" }) }),
+    );
+    const wrapper = await mounted();
+
+    await button(wrapper, "Details").trigger("click");
+    await flushPromises();
+    await button(wrapper, "Close").trigger("click");
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.find(".print-jobs__detail").exists()).toBe(false);
+
+    const secondFetch = fetches(
+      answer({ body: page([job({ id: "prt_pending" })]) }),
+      answer({ body: job({ id: "prt_pending", status: "queued" }) }),
+    );
+    const second = await mounted();
+    await button(second, "Details").trigger("click");
+    await flushPromises();
+    second.unmount();
+    await advance();
+    expect(secondFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops automatic details reads when a pending read fails and shows the reason", async () => {
+    const detail = "The print queue is not running.";
+    const fetch = fetches(
+      answer({ body: page([job({ id: "prt_pending" })]) }),
+      answer({ body: job({ id: "prt_pending", status: "queued" }) }),
+      answer({
+        status: 503,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/service-unavailable",
+          title: "Service Unavailable",
+          status: 503,
+          detail,
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await button(wrapper, "Details").trigger("click");
+    await flushPromises();
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(wrapper.find("[role='alert']").text()).toContain(detail);
+    expect(wrapper.find(".print-jobs__detail dd").exists()).toBe(false);
+
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 });
