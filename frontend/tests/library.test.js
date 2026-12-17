@@ -86,6 +86,18 @@ function fetches(...responses) {
   return fetch;
 }
 
+/** Choose a file in the import form, as the reader does. */
+async function chooseTemplateFile(wrapper, file) {
+  const input = wrapper.find("input[name='template_file']");
+  Object.defineProperty(input.element, "files", { value: [file], configurable: true });
+  await input.trigger("change");
+}
+
+/** One button of the only row on screen, found by the words on it. */
+function rowButton(wrapper, text) {
+  return wrapper.find("tbody tr").findAll("button").find((button) => button.text() === text);
+}
+
 async function mounted() {
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push("/library");
@@ -97,6 +109,9 @@ async function mounted() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  delete URL.createObjectURL;
+  delete URL.revokeObjectURL;
 });
 
 describe("the library screen", () => {
@@ -198,5 +213,170 @@ describe("the library screen", () => {
     const wrapper = await mounted();
 
     expect(wrapper.find("tbody tr").text()).toContain("—");
+  });
+
+  it("exports a stored template's document as JSON through GET /v1/templates/{id}", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:template");
+    URL.revokeObjectURL = vi.fn();
+    const opened = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+      opened.push({ href: this.getAttribute("href"), download: this.download });
+    });
+    const fetch = fetches(answer({ body: page([template()]) }), answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await rowButton(wrapper, "Export JSON").trigger("click");
+    await flushPromises();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(fetch.mock.calls[1][0]).toBe("/v1/templates/shipping-label");
+    expect(fetch.mock.calls[1][1].method).toBe("GET");
+    expect(opened).toEqual([{ href: "blob:template", download: "shipping-label.json" }]);
+
+    const blob = URL.createObjectURL.mock.calls[0][0];
+    expect(blob.type).toBe("application/json");
+    const text = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+    expect(text.endsWith("\n")).toBe(true);
+    expect(JSON.parse(text)).toEqual(document());
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:template");
+    expect(wrapper.find(".library__problem").exists()).toBe(false);
+  });
+
+  it("shows the server's reason when an export read fails and downloads nothing", async () => {
+    URL.createObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const fetch = fetches(
+      answer({ body: page([template()]) }),
+      answer({
+        status: 404,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/not-found",
+          title: "Not Found",
+          status: 404,
+          detail: "The template shipping-label is not stored.",
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await rowButton(wrapper, "Export JSON").trigger("click");
+    await flushPromises();
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.find(".library__problem").text()).toContain(
+      "The template shipping-label is not stored.",
+    );
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(wrapper.find("tbody tr").text()).toContain("Shipping label");
+  });
+
+  it("imports a JSON document through POST /v1/templates and reads page one again", async () => {
+    const importedDocument = document({ id: "imported-label", name: "Imported label" });
+    const stored = template({ id: "imported-label", document: importedDocument });
+    const fetch = fetches(
+      answer({ body: page([]) }),
+      answer({ status: 201, body: stored }),
+      answer({ body: page([stored]) }),
+    );
+    const wrapper = await mounted();
+
+    const file = new File([JSON.stringify(importedDocument)], "imported-label.json", {
+      type: "application/json",
+    });
+    await chooseTemplateFile(wrapper, file);
+    await wrapper.find(".library__import").trigger("submit");
+    await flushPromises();
+
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[1][0]).toBe("/v1/templates");
+    expect(fetch.mock.calls[1][1].method).toBe("POST");
+    expect(fetch.mock.calls[1][1].headers["content-type"]).toBe("application/json");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual(importedDocument);
+    expect(fetch.mock.calls[2][0]).toBe("/v1/templates?page=1");
+    expect(fetch.mock.calls[2][1].method).toBe("GET");
+    expect(wrapper.find(".library__imported").text()).toBe(
+      "Imported Imported label as imported-label.",
+    );
+    expect(wrapper.find("tbody tr").text()).toContain("Imported label");
+
+    // The chosen file is cleared, so a second press asks for a file and sends nothing.
+    await wrapper.find(".library__import").trigger("submit");
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(wrapper.find(".library__import-note").text()).toBe(
+      "Choose a template JSON file to import.",
+    );
+  });
+
+  it("shows the server's validation reasons and keeps the chosen file", async () => {
+    const invalid = { renderspec: "1.0", id: "bad id" };
+    const fetch = fetches(
+      answer({ body: page([]) }),
+      answer({
+        status: 422,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/validation-error",
+          title: "Validation Error",
+          status: 422,
+          detail: "The RenderSpec document is not valid.",
+          errors: [{ field: "id", message: "must match the published pattern" }],
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    const file = new File([JSON.stringify(invalid)], "bad.json", { type: "application/json" });
+    await chooseTemplateFile(wrapper, file);
+    await wrapper.find(".library__import").trigger("submit");
+    await flushPromises();
+
+    const problem = wrapper.find(".library__problem");
+    expect(problem.text()).toContain("The RenderSpec document is not valid.");
+    expect(problem.text()).toContain("id: must match the published pattern");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toBe("/v1/templates");
+    expect(wrapper.find("input[name='template_file']").element.files[0]).toBe(file);
+    expect(wrapper.find(".library__imported").exists()).toBe(false);
+  });
+
+  it("asks for a JSON file and refuses a file that is not a JSON object", async () => {
+    const fetch = fetches(answer({ body: page([]) }));
+    const wrapper = await mounted();
+
+    await wrapper.find(".library__import").trigger("submit");
+    await flushPromises();
+    expect(wrapper.find(".library__import-note").text()).toBe(
+      "Choose a template JSON file to import.",
+    );
+
+    await chooseTemplateFile(
+      wrapper,
+      new File(["{not json"], "bad.json", { type: "application/json" }),
+    );
+    await wrapper.find(".library__import").trigger("submit");
+    await flushPromises();
+    expect(wrapper.find(".library__import-note").text()).toBe(
+      "The chosen file is not valid JSON.",
+    );
+
+    await chooseTemplateFile(
+      wrapper,
+      new File(["[1, 2]"], "list.json", { type: "application/json" }),
+    );
+    await wrapper.find(".library__import").trigger("submit");
+    await flushPromises();
+    expect(wrapper.find(".library__import-note").text()).toBe(
+      "The chosen file must hold a JSON object.",
+    );
+
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
