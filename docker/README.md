@@ -74,6 +74,26 @@ The stack builds the `app` target for the backend and the frontend, so the
 production stack serves the built Vue bundle and the API it forwards `/v1` to.
 Set `BUILD_TARGET=stub` in the environment to build the placeholders instead.
 
+## Releases
+
+On a pushed `vMAJOR.MINOR.PATCH` tag, the **Release** workflow
+(`.github/workflows/release.yml`) builds the `app` target of the `backend`,
+`frontend`, `renderer` and `printing` Dockerfiles and pushes four images to
+GitHub Container Registry:
+
+```text
+ghcr.io/<owner>/<repository>/backend:<version>
+ghcr.io/<owner>/<repository>/frontend:<version>
+ghcr.io/<owner>/<repository>/renderer:<version>
+ghcr.io/<owner>/<repository>/printing:<version>
+```
+
+Each image gets the version without its leading `v` (tag `v0.1.0` gives
+`0.1.0`) and the `latest` tag. The workflow also publishes a GitHub release with
+the API version and the changelog section for that version. See the Releases
+section of the root [README](../README.md#releases) for the tag and changelog
+steps.
+
 ## Services
 
 | Service | Port (dev) | Description |

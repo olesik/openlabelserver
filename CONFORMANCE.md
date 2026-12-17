@@ -94,8 +94,10 @@ row must find the files it calls complete, each published row the specification
 whose title states the version it names and a schema beside it, the implementation
 row the directories it names and a frontend that counts as started only when
 `frontend/` holds a source tree or a manifest that declares one, and the Docker/CI
-row the compose files and workflows it calls complete and no release workflow while
-it calls the release pipeline pending. A phase line that names a claimed profile,
+row the compose files and workflows it calls complete, with a release workflow
+when the row names one. A row that calls the release pipeline pending after a
+workflow appears, or names a release workflow when none exists, fails too. A phase
+line that names a claimed profile,
 promises a printer while a claimed `PH-*` requirement exists, or calls the frontend
 unstarted after it started fails too, and a status row the gate does not recognise
 fails rather than joining the table unchecked. The wave range (*Waves 0–5 complete*)

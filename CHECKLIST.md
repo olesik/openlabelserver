@@ -100,7 +100,7 @@ These principles may only change through the RFC process.
 - [x] GitHub Actions
 - [x] Linting
 - [x] Automated Tests
-- [ ] Release Pipeline
+- [x] Release Pipeline (`.github/workflows/release.yml` runs on `vMAJOR.MINOR.PATCH` tags, checks the tag and a non-empty matching `CHANGELOG.md` section through `scripts/release_metadata.py`, reads the API version from `backend/main.py`, builds the `app` target of the `backend`, `frontend`, `renderer` and `printing` Dockerfiles and pushes them to GitHub Container Registry with the version and `latest` tags, then publishes a GitHub release whose notes state the API version and carry the changelog section; `tests/test_release.py` pins the tag, changelog, API version, note and workflow rules, and `README.md` and `docker/README.md` document the release steps and images)
 
 ---
 
