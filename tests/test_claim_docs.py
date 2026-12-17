@@ -480,7 +480,7 @@ def test_a_frontend_that_started_is_caught_in_the_row_and_the_phase_line(
 ) -> None:
     (tmp_path / "frontend" / "src").mkdir(parents=True)
     stale = ROADMAP.replace("frontend shell in place", "frontend not started").replace(
-        "Wave 6 (Frontend) has started with the Vue 3 application shell",
+        "Wave 6 (Frontend) is complete with the Vue 3 application shell",
         "Wave 6 (Frontend) has not started",
     )
     problems = " ".join(check_claim.check_status_rows(stale, list(PROFILE_REQUIREMENTS), PROFILE_REQUIREMENTS, tmp_path))
