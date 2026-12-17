@@ -20,6 +20,7 @@ describe("the application shell", () => {
       "Assets",
       "Stocks",
       "Printers",
+      "Calibration",
       "Jobs",
     ]);
   });
