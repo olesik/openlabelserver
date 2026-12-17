@@ -20,7 +20,9 @@ function page(stocks, { index = 1, count = stocks.length, pages = 1 } = {}) {
   };
 }
 
-// The published Avery 5160 stock (StockSpec §8), as the stocks resource carries it.
+// An Avery 5160-shaped stock, as the stocks resource carries it. Its outer margins
+// match the sheet space the grid leaves (§6.5): page 216 × 279, label 66.7 × 25.4,
+// 10 × 3 at pitch 69.9 × 25.4 leaves 4.7 right and 12.3 bottom.
 function stock(overrides = {}) {
   return {
     id: "avery_5160",
@@ -32,7 +34,7 @@ function stock(overrides = {}) {
       page: { width: 216, height: 279 },
       label: { width: 66.7, height: 25.4, shape: "rounded-rectangle", corner_radius: 2 },
       grid: { rows: 10, columns: 3 },
-      margins: { left: 4.8, top: 12.7, right: 4.9, bottom: 12.7 },
+      margins: { left: 4.8, top: 12.7, right: 4.7, bottom: 12.3 },
       pitch: { horizontal: 69.9, vertical: 25.4 },
     },
     ...overrides,
@@ -613,8 +615,8 @@ describe("the stocks screen", () => {
       page_format: "letter",
       stock_shape: "rounded-rectangle",
       stock_corner_radius: "1.5",
-      stock_margin_right: "4.9",
-      stock_margin_bottom: "12.7",
+      stock_margin_right: "4.7",
+      stock_margin_bottom: "12.3",
       stock_printable_left: "1.5",
       stock_printable_top: "1.5",
       stock_printable_right: "1.5",
@@ -634,7 +636,7 @@ describe("the stocks screen", () => {
       page: { width: 216, height: 279, format: "letter" },
       label: { width: 66.7, height: 25.4, shape: "rounded-rectangle", corner_radius: 1.5 },
       grid: { rows: 10, columns: 3 },
-      margins: { left: 4.8, top: 12.7, right: 4.9, bottom: 12.7 },
+      margins: { left: 4.8, top: 12.7, right: 4.7, bottom: 12.3 },
       pitch: { horizontal: 69.9, vertical: 25.4 },
       printable_area: { left: 1.5, top: 1.5, right: 1.5, bottom: 1.5 },
     });
@@ -667,6 +669,54 @@ describe("the stocks screen", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses geometry that breaks StockSpec §6 and sends nothing", async () => {
+    const cases = [
+      [{ stock_horizontal_pitch: "60" }, "horizontal pitch", "§6.3"],
+      [{ stock_vertical_pitch: "20" }, "vertical pitch", "§6.3"],
+      [{ stock_columns: "4" }, "right edge", "§6.4"],
+      [{ stock_rows: "11" }, "bottom edge", "§6.4"],
+      [{ stock_margin_right: "4.9" }, "right margin", "§6.5"],
+      [{ stock_margin_bottom: "12.7" }, "bottom margin", "§6.5"],
+      [{ stock_shape: "rounded-rectangle", stock_corner_radius: "13" }, "corner radius", "§6.6"],
+      [{ stock_printable_left: "40", stock_printable_right: "40" }, "left and right insets", "§6.7"],
+      [{ stock_printable_top: "15", stock_printable_bottom: "15" }, "top and bottom insets", "§6.7"],
+    ];
+    for (const [fields, phrase, section] of cases) {
+      const fetch = fetches(answer({ body: page([]) }));
+      const wrapper = await mounted();
+
+      await store(wrapper, { ...AVERY_FIELDS, ...fields });
+
+      const note = wrapper.find(".stocks__create-note").text();
+      expect(note, JSON.stringify(fields)).toContain(phrase);
+      expect(note, JSON.stringify(fields)).toContain(section);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    }
+  });
+
+  it("accepts outer margins within 0.1 mm and a corner radius at half the smaller side", async () => {
+    const fetch = fetches(
+      answer({ body: page([]) }),
+      answer({ status: 201, body: stock() }),
+      answer({ body: page([stock()]) }),
+    );
+    const wrapper = await mounted();
+
+    await store(wrapper, {
+      ...AVERY_FIELDS,
+      stock_shape: "rounded-rectangle",
+      stock_corner_radius: "12.7",
+      stock_margin_right: "4.75",
+      stock_margin_bottom: "12.35",
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.margins).toEqual({ left: 4.8, top: 12.7, right: 4.75, bottom: 12.35 });
+    expect(sent.label.corner_radius).toBe(12.7);
+  });
+
   it("replaces a stock's whole document through PUT, keeping its id and timestamps", async () => {
     const full = stock({
       document: {
@@ -694,6 +744,7 @@ describe("the stocks screen", () => {
         ...full.document,
         metadata: { ...full.document.metadata, name: "Avery 5160 v2", tags: ["address", "updated"] },
         grid: { rows: 5, columns: 3 },
+        margins: { left: 4.76, top: 12.7, right: 4.76 },
       },
     });
     const fetch = fetches(
@@ -720,6 +771,7 @@ describe("the stocks screen", () => {
       stock_name: "Avery 5160 v2",
       stock_tags: "address, updated",
       stock_rows: "5",
+      stock_margin_bottom: "",
       stock_printable_left: "",
       stock_printable_top: "",
       stock_printable_right: "",
@@ -743,7 +795,7 @@ describe("the stocks screen", () => {
       page: { width: 215.9, height: 279.4, format: "letter" },
       label: { width: 66.675, height: 25.4, shape: "rounded-rectangle", corner_radius: 1.5 },
       grid: { rows: 5, columns: 3 },
-      margins: { left: 4.76, top: 12.7, right: 4.76, bottom: 12.7 },
+      margins: { left: 4.76, top: 12.7, right: 4.76 },
       pitch: { horizontal: 69.85, vertical: 25.4 },
     });
     expect(fetch.mock.calls[2][0]).toBe("/v1/stocks?page=1");
@@ -772,8 +824,8 @@ describe("the stocks screen", () => {
       page_format: "letter",
       stock_shape: "rounded-rectangle",
       stock_corner_radius: "2",
-      stock_margin_right: "4.9",
-      stock_margin_bottom: "12.7",
+      stock_margin_right: "4.7",
+      stock_margin_bottom: "12.3",
       stock_printable_left: "1",
       stock_printable_top: "1",
       stock_printable_right: "1",
@@ -796,8 +848,39 @@ describe("the stocks screen", () => {
       shape: "rounded-rectangle",
       corner_radius: 2,
     });
-    expect(sent.margins).toEqual({ left: 4.8, top: 12.7, right: 4.9, bottom: 12.7 });
+    expect(sent.margins).toEqual({ left: 4.8, top: 12.7, right: 4.7, bottom: 12.3 });
     expect(sent.printable_area).toEqual({ left: 1, top: 1, right: 1, bottom: 1 });
+  });
+
+  it("refuses a replacement whose new grid leaves an inconsistent outer margin", async () => {
+    const replaced = stock({
+      document: {
+        ...stock().document,
+        grid: { rows: 5, columns: 3 },
+        margins: { left: 4.8, top: 12.7, right: 4.7 },
+      },
+    });
+    const fetch = fetches(
+      answer({ body: page([stock()]) }),
+      answer({ body: replaced }),
+      answer({ body: page([replaced]) }),
+    );
+    const wrapper = await mounted();
+
+    await rowButton(wrapper, "Replace").trigger("click");
+    await sendDocumentForm(wrapper, { stock_rows: "5" });
+
+    expect(wrapper.find(".stocks__create-note").text()).toContain("bottom margin");
+    expect(wrapper.find(".stocks__create-note").text()).toContain("§6.5");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.find(".stocks__document h2").text()).toBe("Replace the stock avery_5160");
+
+    await sendDocumentForm(wrapper, { stock_margin_bottom: "" });
+
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.grid).toEqual({ rows: 5, columns: 3 });
+    expect(sent.margins).toEqual({ left: 4.8, top: 12.7, right: 4.7 });
   });
 
   it("refuses a replacement with no name, and sends nothing", async () => {

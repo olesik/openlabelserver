@@ -94,9 +94,18 @@ already in the catalog is a `409 Conflict`, and a replace whose document names
 another id is the `409` before the `404` an unknown path id earns. `PATCH` edits what
 OpenAPI publishes for each patch body — `name`, `description` and `tags` inside
 StockSpec `metadata`, and `name`, `description` and the root `enabled` flag for a
-CalibrationSpec profile. The stocks collection's `filter` matches a case-insensitive
-substring of `metadata.name`, and the calibrations collection's `printer_id` keeps
-the profiles whose `printer.identifier` is that printer.
+CalibrationSpec profile. A StockSpec document is also checked against the §6 geometry
+rules the schema cannot express: pitch at least the label size
+(`pitch.horizontal`/`pitch.vertical`, `SS-105`), every label inside the page
+(`grid.columns`/`grid.rows`, `SS-106`), explicit right and bottom margins within
+0.1 mm of the sheet space the grid leaves (`margins.right`/`margins.bottom`,
+`SS-107`), a corner radius at most half the smaller label side
+(`label.corner_radius`, `SS-109`) and a printable area inside the label
+(`printable_area`, `SS-110`). `POST /v1/stocks` and `PUT /v1/stocks/{stock_id}` answer
+the §5.3 `422` with those field names and rule codes and store nothing. The stocks
+collection's `filter` matches a case-insensitive substring of `metadata.name`, and
+the calibrations collection's `printer_id` keeps the profiles whose
+`printer.identifier` is that printer.
 
 Assets are files rather than documents (API §8.6, `AR-105`). `POST /v1/assets` reads
 the required `multipart/form-data` `file` field and answers `201` with the `Asset`

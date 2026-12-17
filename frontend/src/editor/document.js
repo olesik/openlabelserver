@@ -1357,6 +1357,74 @@ function readOptionalStockNumber(field, raw) {
   return readSheetField(field, raw);
 }
 
+// StockSpec §6: the geometry inequalities the schema cannot express. The form
+// checks them before it sends anything, and backend/validation.py applies the same
+// rules when the server stores or replaces a stock.
+const GEOMETRY_EPSILON = 1e-9;
+const OUTER_MARGIN_TOLERANCE = 0.1;
+
+/** A computed millimetre value with at most three decimal places for a note. */
+function geometryMm(value) {
+  return Number(value.toFixed(3)).toString();
+}
+
+/**
+ * The first StockSpec §6 geometry rule the document breaks, or null when it holds
+ * every one: pitch at least the label size (§6.3), the grid inside the page
+ * (§6.4), explicit outer margins within 0.1 mm of the remaining space (§6.5), a
+ * corner radius at most half the smaller label side (§6.6) and a printable area
+ * inside the label (§6.7).
+ */
+function stockGeometryNote(document) {
+  const { page, label, grid, margins, pitch } = document;
+  if (pitch.horizontal < label.width) {
+    return `StockSpec requires the horizontal pitch (${pitch.horizontal} mm) to be at least the label width (${label.width} mm) (§6.3).`;
+  }
+  if (pitch.vertical < label.height) {
+    return `StockSpec requires the vertical pitch (${pitch.vertical} mm) to be at least the label height (${label.height} mm) (§6.3).`;
+  }
+  const rightEdge =
+    margins.left + (grid.columns - 1) * pitch.horizontal + label.width;
+  const bottomEdge =
+    margins.top + (grid.rows - 1) * pitch.vertical + label.height;
+  if (rightEdge > page.width + GEOMETRY_EPSILON) {
+    return `StockSpec requires the grid's right edge (${geometryMm(rightEdge)} mm) to be inside the page width (${page.width} mm) (§6.4).`;
+  }
+  if (bottomEdge > page.height + GEOMETRY_EPSILON) {
+    return `StockSpec requires the grid's bottom edge (${geometryMm(bottomEdge)} mm) to be inside the page height (${page.height} mm) (§6.4).`;
+  }
+  if (margins.right !== undefined) {
+    const remaining = page.width - rightEdge;
+    if (Math.abs(margins.right - remaining) > OUTER_MARGIN_TOLERANCE + GEOMETRY_EPSILON) {
+      return `StockSpec requires the right margin (${margins.right} mm) to match the ${geometryMm(remaining)} mm left by the grid within 0.1 mm (§6.5).`;
+    }
+  }
+  if (margins.bottom !== undefined) {
+    const remaining = page.height - bottomEdge;
+    if (Math.abs(margins.bottom - remaining) > OUTER_MARGIN_TOLERANCE + GEOMETRY_EPSILON) {
+      return `StockSpec requires the bottom margin (${margins.bottom} mm) to match the ${geometryMm(remaining)} mm left by the grid within 0.1 mm (§6.5).`;
+    }
+  }
+  if (label.corner_radius !== undefined) {
+    const limit = Math.min(label.width, label.height) / 2;
+    if (label.corner_radius > limit + GEOMETRY_EPSILON) {
+      return `StockSpec requires the corner radius (${label.corner_radius} mm) to be at most half the smaller label side (${geometryMm(limit)} mm) (§6.6).`;
+    }
+  }
+  const printable = document.printable_area;
+  if (printable) {
+    const horizontal = (printable.left ?? 0) + (printable.right ?? 0);
+    if (horizontal >= label.width) {
+      return `StockSpec requires the printable area's left and right insets (${geometryMm(horizontal)} mm) to be smaller than the label width (${label.width} mm) (§6.7).`;
+    }
+    const vertical = (printable.top ?? 0) + (printable.bottom ?? 0);
+    if (vertical >= label.height) {
+      return `StockSpec requires the printable area's top and bottom insets (${geometryMm(vertical)} mm) to be smaller than the label height (${label.height} mm) (§6.7).`;
+    }
+  }
+  return null;
+}
+
 /**
  * The StockSpec document the form states, from the values it holds (StockSpec §4
  * and §5), under the `id` the operation gives it.
@@ -1366,12 +1434,13 @@ function readOptionalStockNumber(field, raw) {
  * a stock without one carries no empty property. The optional metadata (§5.1),
  * page format (§5.2), label shape and corner radius (§5.3), right and bottom
  * margins (§5.5) and printable area (§5.7) are read with the values the schema
- * publishes, so a stock the schema would reject is not sent. The metadata
- * timestamps are catalog values the form does not edit, so a replacement keeps
- * them from `priorMetadata`.
+ * publishes, and `stockGeometryNote()` then checks the StockSpec §6 geometry
+ * rules, so a stock the schema or those rules would reject is not sent. The
+ * metadata timestamps are catalog values the form does not edit, so a replacement
+ * keeps them from `priorMetadata`.
  *
- * Answers the document to store, or the note naming the value the schema would
- * reject.
+ * Answers the document to store, or the note naming the value or geometry rule
+ * the document breaks.
  */
 function readStockDocument(values, id, priorMetadata = {}) {
   const name = String(values?.name ?? "").trim();
@@ -1475,6 +1544,10 @@ function readStockDocument(values, id, priorMetadata = {}) {
   }
   if (Object.keys(printable).length > 0) {
     document.printable_area = printable;
+  }
+  const geometryNote = stockGeometryNote(document);
+  if (geometryNote) {
+    return { note: geometryNote };
   }
   return { document };
 }
