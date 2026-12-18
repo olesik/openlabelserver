@@ -376,7 +376,9 @@ export OTEL_SERVICE_NAME=openlabelserver-backend
 Use `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` for a metrics-only URL, set
 `OTEL_METRICS_EXPORTER=none` to turn export off, and set
 `OTEL_METRIC_EXPORT_INTERVAL` (milliseconds) to change the export period. Without
-an endpoint the instrumentation is a no-op and nothing is exported. The
+an endpoint the instrumentation is a no-op and nothing is exported. On shutdown
+the queues stop after the job they hold, then FastAPI flushes its OTLP exporters, so
+the last job metrics are exported before the process exits. The
 OpenTelemetry SDK and OTLP HTTP exporter are pinned in
 [backend/requirements.txt](requirements.txt); tests install an in-memory reader
 in [tests/test_metrics.py](../tests/test_metrics.py).

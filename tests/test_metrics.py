@@ -11,12 +11,14 @@ without a collector.
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import json
 import os
 import subprocess
 import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -154,7 +156,10 @@ def test_metrics_add_no_public_http_operation() -> None:
         assert client.get("/metrics").status_code == 404
 
 
-def test_standard_otel_environment_exports_metrics_to_an_otlp_collector() -> None:
+@contextlib.contextmanager
+def _otlp_collector() -> Iterator[tuple[str, list[tuple[str, bytes]]]]:
+    """A local OTLP HTTP collector; yields its endpoint and the requests it receives."""
+
     received: list[tuple[str, bytes]] = []
     exported = threading.Event()
 
@@ -175,62 +180,107 @@ def test_standard_otel_environment_exports_metrics_to_an_otlp_collector() -> Non
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        port = server.server_address[1]
-        environment = {
-            name: value
-            for name, value in os.environ.items()
-            if not name.startswith("OTEL_")
-        }
-        environment.update(
-            OTEL_EXPORTER_OTLP_ENDPOINT=f"http://127.0.0.1:{port}",
-            OTEL_SERVICE_NAME="openlabelserver-backend",
-            OTEL_METRIC_EXPORT_INTERVAL="100",
-        )
-        script = (
-            "import json, time\n"
-            "from pathlib import Path\n"
-            "from fastapi.testclient import TestClient\n"
-            "from backend import main\n"
-            "document = json.loads(Path('tests/conformance/fixtures/renderspec/valid/minimal_valid.json').read_text(encoding='utf-8'))\n"
-            "document['id'] = 'metrics-render'\n"
-            "app = main.create_app()\n"
-            "with TestClient(app) as client:\n"
-            "    app.state.render_queue.stop()\n"
-            "    assert client.get('/v1/health').status_code == 200\n"
-            "    assert client.post('/v1/templates', json=document).status_code == 201\n"
-            "    assert client.post('/v1/render-jobs', json={'template_id': 'metrics-render'}).status_code == 202\n"
-            "    assert client.post('/v1/render-jobs', json={'template_id': 'metrics-missing'}).status_code == 202\n"
-            "    assert app.state.render_queue.run_once() is True\n"
-            "    assert app.state.render_queue.run_once() is True\n"
-            "    time.sleep(0.5)\n"
-        )
-        completed = subprocess.run(
-            [sys.executable, "-c", script],
-            cwd=ROOT,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert completed.returncode == 0, completed.stderr
-        assert exported.wait(5), "no OTLP export reached the collector"
+        yield f"http://127.0.0.1:{server.server_address[1]}", received
     finally:
         server.shutdown()
         server.server_close()
 
+
+def _otlp_environment(endpoint: str, **extra: str) -> dict[str, str]:
+    """The process environment with `OTEL_*` reset to one test collector."""
+
+    environment = {
+        name: value for name, value in os.environ.items() if not name.startswith("OTEL_")
+    }
+    environment.update(
+        OTEL_EXPORTER_OTLP_ENDPOINT=endpoint,
+        OTEL_SERVICE_NAME="openlabelserver-backend",
+    )
+    environment.update(extra)
+    return environment
+
+
+def _run_metrics_script(environment: dict[str, str], script: str) -> None:
+    """Run `script` in a fresh interpreter with `environment` and require success."""
+
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
+def _exported_body(received: list[tuple[str, bytes]]) -> bytes:
+    """The metrics requests the collector received, joined, after requiring some."""
+
     assert any(path == "/v1/metrics" for path, _ in received)
-    exported_body = b"".join(body for path, body in received if path == "/v1/metrics")
+    return b"".join(body for path, body in received if path == "/v1/metrics")
+
+
+JOB_METRICS = (
+    metrics.ACCEPTED,
+    metrics.COMPLETED,
+    metrics.FAILED,
+    metrics.DURATION,
+    metrics.QUEUE_DEPTH,
+    metrics.RUNNING,
+)
+
+def _render_job_script(*, pause: bool = False) -> str:
+    """A fresh interpreter script that runs one completed and one failed render job."""
+
+    lines = [
+        "import json" + (", time" if pause else ""),
+        "from pathlib import Path",
+        "from fastapi.testclient import TestClient",
+        "from backend import main",
+        "document = json.loads(Path('tests/conformance/fixtures/renderspec/valid/minimal_valid.json').read_text(encoding='utf-8'))",
+        "document['id'] = 'metrics-render'",
+        "app = main.create_app()",
+        "with TestClient(app) as client:",
+        "    app.state.render_queue.stop()",
+        "    assert client.get('/v1/health').status_code == 200",
+        "    assert client.post('/v1/templates', json=document).status_code == 201",
+        "    assert client.post('/v1/render-jobs', json={'template_id': 'metrics-render'}).status_code == 202",
+        "    assert client.post('/v1/render-jobs', json={'template_id': 'metrics-missing'}).status_code == 202",
+        "    assert app.state.render_queue.run_once() is True",
+        "    assert app.state.render_queue.run_once() is True",
+    ]
+    if pause:
+        lines.append("    time.sleep(0.5)")
+    return "\n".join(lines) + "\n"
+
+
+def test_standard_otel_environment_exports_metrics_to_an_otlp_collector() -> None:
+    with _otlp_collector() as (endpoint, received):
+        _run_metrics_script(
+            _otlp_environment(endpoint, OTEL_METRIC_EXPORT_INTERVAL="100"),
+            _render_job_script(pause=True),
+        )
+        exported_body = _exported_body(received)
+
     assert b"http.server.request.duration" in exported_body
     assert b"openlabelserver-backend" in exported_body
-    for name in (
-        metrics.ACCEPTED,
-        metrics.COMPLETED,
-        metrics.FAILED,
-        metrics.DURATION,
-        metrics.QUEUE_DEPTH,
-        metrics.RUNNING,
-    ):
+    for name in JOB_METRICS:
         assert name.encode() in exported_body, f"missing {name!r} in the OTLP export"
+
+
+def test_job_metrics_flush_to_the_collector_when_the_backend_shuts_down() -> None:
+    with _otlp_collector() as (endpoint, received):
+        # A long export interval keeps the periodic exporter quiet, so only the
+        # shutdown flush can deliver the job metrics before the process exits.
+        _run_metrics_script(
+            _otlp_environment(endpoint, OTEL_METRIC_EXPORT_INTERVAL="600000"),
+            _render_job_script(),
+        )
+        exported_body = _exported_body(received)
+
+    for name in JOB_METRICS:
+        assert name.encode() in exported_body, f"missing {name!r} in the shutdown export"
 
 
 def _gauge(reader: InMemoryMetricReader, name: str, job_type: str) -> Any:

@@ -64,7 +64,10 @@ request and a `404`, a real OTLP export to a local collector configured through 
 standard `OTEL_*` variables, and that no `/metrics` or `/v1/metrics` route is served.
 The OTLP export test runs one completed and one failed render job and checks that the
 HTTP metric, the job counters, the duration histogram and both gauges reach the local
-collector. It also pins the render and print job metrics (`backend/metrics.py`): the accepted,
+collector. A second subprocess test keeps the periodic exporter quiet with a long
+export interval and checks that the job counters, duration histogram and gauges still
+reach the collector when the backend shuts down. It also pins the render and print job
+metrics (`backend/metrics.py`): the accepted,
 completed and failed counters with `job.type`, the duration histogram in seconds with
 `job.type` and `job.outcome` for completed and failed jobs, the fact that a cancelled
 job records neither, and the queue depth and running job gauges with `job.type` as a
