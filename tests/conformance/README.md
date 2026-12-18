@@ -25,7 +25,7 @@ express, so a specification change that weakens a rule breaks the suite.
 | Calibration engine (`CP-CE`) | `CS-113`–`CS-117`, `CS-119`, `CS-122`, against `printing/calibration.py` | Covered |
 | Report format | `CR-1`–`CR-7` | Covered |
 | REST API (`AP`, `AR`, `AQ`) | `AP-101`–`AP-112`, `AP-115`, `AR-101`–`AR-114`, `AR-115`, `AR-116`, `AJ-101`, `AJ-102`, `AJ-104`–`AJ-108`, `AQ-101`–`AQ-104`, against `backend/` | Claimed; the service has the two system endpoints, a credential layer when `OPENLABEL_AUTH` configures one, the stored templates, stocks, calibrations and assets resources, the render job resource, the print job resource, the stateless validate operation and, when `OPENLABEL_AUTH` configures credentials, the §4.3 token and §4.4 API-key operations under `/v1/auth`, so `CP-API` is claimed ([CONFORMANCE.md](../../CONFORMANCE.md)); `AP-114` is reported not-applicable with its reason and `AJ-103` is the claim's recorded limitation, while `AP-113` binds a client, belongs to `CP-CLI` (RFC-0007) and is in no claimed profile. `AP-101` runs the requirement's published verification — `GET /v1/templates` succeeds under the prefix and no unversioned `/templates` does — and `AP-105` asserts the `type` URI of all six statuses its verification names — `400`, `401`, `403`, `404`, `409` and `422`. `AR-101` exercises all seven template operations against the SQLite-backed catalog; `AR-102` requires `409` for a replace whose document names another identity, `AR-103` for a duplicate create, and `AR-106` for a schema-invalid body, which must leave the catalog unchanged. `AQ-101` requires validate to answer `200` for the document's own id and `409 conflict` for another, to create nothing, and to leave a template stored at the path id unread and unmodified. `AP-110` seeds 127 templates and checks the collection's arithmetic where it can be wrong — `page=3&page_size=50` is 27 items on page 3 of 3 with no next page, the defaults are 20 items over 7 pages, every page reports its own neighbours, walking all seven pages repeats no id, and a `page` or `page_size` outside the §6.1 bounds is a `400`. `AP-111` asserts the §6.3 `Link` relations: page 2 of 3 carries `rel="next"` and `rel="first"`, and each target answers the page it names at the same page size. `AR-104` stores a stock and a calibration profile and requires `409` for a duplicate create and for a replace whose path names another identity, with the stored documents unchanged and an unknown id a `404`. `AR-105` uploads a PNG through the required `multipart/form-data` `file` field, requires `201` with a server-generated `ast_` id, downloads the content and compares it with the bytes sent, and requires an `image/gif` upload to be rejected as a problem document. `AR-107` to `AR-110` submit a render job and require `202` with an opaque `rnd_` id, `422` with `missing-template-or-document` for neither or both of `template_id` and `document`, `422` for an `output.format` the schema does not publish, and a queried job whose status is one of the five the section names. `AQ-102` uploads once under an `Idempotency-Key`, repeats the upload under the same key and requires the stored `201`, the same `ast_` id and url and one asset, then sends other bytes under that key and requires `409 conflict`. `AP-108` configures an administrator and a viewer and requires an anonymous read to answer `401` with the §4.7 challenge and the unauthorized type, the viewer to read but its create to answer `403` with the forbidden type and store nothing, and the administrator's create to answer `201`; `AP-109` requires a valid Bearer token beside an invalid API key to succeed and an invalid Bearer token beside the administrator's API key to answer `401`. `AJ-107` stores a template whose uploaded asset is named on another host and requires the stored source to be the API asset URI the upload published, that URI to serve the uploaded bytes, and the external URL and base64 forms to be stored as sent; a render job of a template drawing that upload completes with the 2 x 2 picture embedded and painted in its artifact; `AJ-101`, `AJ-102` and `AJ-104` drive the render queue and require the artifact's page and painted records to be the named stock's, the inline stock to be discarded, and both pipelines to refuse an effective document the schema rejects; `AR-115` drives the store to `completed` and compares the download with the bytes the job holds, under the format's media type, while a job without one must answer no file; `AQ-103` repeats a render and a print submission under one key and requires the stored `202` with the same id and one job each, a changed body under that key a `409`, and the same body without a key a second job; `AR-116` drives the render queue one job at a time and requires the completed job's download, while a job whose document fails validation ends `failed` with the §5.5 `error` on its resource; `AR-112` answers discovery with a fixture queue, requires it to be listed and retrievable by id with the capabilities it publishes, and requires a calibration profile stored against that queue to name the id the listing published. `AR-113` requires a print job naming a `printer_id` discovery never reported to answer `422` with `printer-not-found` on that field and to queue nothing, while the discovered printer is accepted; `AR-114` requires two profiles tied at the same precedence to make an unnamed submission a `422` `ambiguous-calibration-profile` and the same body naming one of them to be accepted queued with it, so no selection ran beside the explicit id; `AP-107` requires one fixture per §5.4 business code, the fifth (`stock-translation-failed`) being a stock the catalog holds from before its documents were validated, because no valid StockSpec translates into geometry RenderSpec rejects; `AP-112` requires `id`, `object` and `created_at` on a retrieved resource of every kind the §8 routes publish and on the §4.4 key, with `updated_at` where the moment is known; `AP-115` requires a `404` and a `422` asked for `application/json` to be answered as `application/problem+json` |
-| Pipeline and physical (`PL`, `PH`) | — | Not started |
+| Pipeline and physical (`PL`, `PH`) | `PL-101`–`PL-103`, `PH-101`–`PH-105`, against `backend/`, `renderer/` and the PH measurement record | Claimed as `CP-PIPE`; `PL-*` execute and `PH-*` report `not-tested` with reason `no printer available` when no printer measurement record is supplied |
 
 `RO-111` compares the published goldens under
 [tests/regression/](../regression/) byte for byte: a base-14 stock label, a
@@ -124,7 +124,10 @@ at `y + 12.5` mm and centre line at `x + 20` mm must match the section, and
 `draw_text: false` must paint no run.
 
 `SS-116`, `SS-117`, `SS-120` and `CS-110` need an API server or a common rule, and
-are deferred with the profiles that own them.
+are deferred with the profiles that own them. `PH-101` to `PH-105` need a physical
+printer and a measuring device; the suite reads the record the published procedure
+produces from the file `OPENLABEL_PH_RECORD` names, and reports each case as
+`not-tested` with reason `no printer available` when that variable is unset.
 
 ### Requirements that cannot be observed yet
 
@@ -175,6 +178,8 @@ nothing to exercise for the same reason.
 tests/conformance/
 ├── cases.json         Declared cases: requirement, document, expected outcome
 ├── runner.py          Case runner, the computational checks and the claim audit
+├── pipeline_cases.py  CP-PIPE checks for the print pipeline and PH measurement record
+├── outcomes.py        NotTested outcome carrying the CR-5 reason
 ├── mutations.py       Named renderer breakages that the cases must catch
 ├── rules.py           Schema plus semantic checks, one rule per requirement ID
 ├── qr_reader.py       ISO/IEC 18004 reader for the RO-108 raster check
@@ -194,6 +199,8 @@ so the examples are checked by CI in the same pass.
 python3 tests/conformance/runner.py               # all cases, one line each
 python3 tests/conformance/runner.py --filter SS   # only SS-* requirements
 python3 tests/conformance/runner.py --json        # ConformanceSpec report
+OPENLABEL_PH_RECORD=specs/conformance/examples/ph_measurement_record.json \
+  python3 tests/conformance/runner.py --filter PH # check a physical measurement record
 ```
 
 The runner exits non-zero if any case fails and prints the requirement, the
@@ -243,6 +250,8 @@ exits non-zero if any of these is true:
 - a case names a check that no module registers, so it would assert nothing while
   looking executed;
 - a requirement has both a case and a recorded reason, so one of them is stale;
+- a conditional reason in `PRINTER_NOT_TESTED_REASONS` has no case, or a
+  requirement carries both a conditional and a static reason;
 - a reason names a requirement that no claimed profile contains.
 
 Without this gate a requirement can leave `cases.json` and the claim still prints,
@@ -253,10 +262,11 @@ that every requirement of a claimed profile is either executed or explained.
 The claim itself is checked too. `scripts/check_claim.py` reads
 [CONFORMANCE.md](../../CONFORMANCE.md)'s claimed-profile table, its "not claimed"
 sentence, its results table and its counts, and compares them with the §3 profile
-table, `PROFILE_REQUIREMENTS`, both reason tables, and the report the run wrote
-when `--report` names it. A profile that leaves the runner or the table, a result
-row that loses its requirement or gains one, a status that contradicts the reason
-table, and a count that no longer matches all fail `scripts/test.sh`.
+table, `PROFILE_REQUIREMENTS`, the static and conditional reason tables, and the
+report the run wrote when `--report` names it. A profile that leaves the runner or
+the table, a result row that loses its requirement or gains one, a status that
+contradicts the reason table, and a count that no longer matches all fail
+`scripts/test.sh`.
 
 [ROADMAP.md](../../ROADMAP.md) is checked the same way, because it restates the
 claim in three places: the conformance status row, the v1.0 milestone and the
@@ -363,10 +373,12 @@ suppresses the per-case lines:
 
 `environment` also names the suite commit (from `GITHUB_SHA`, else `git rev-parse HEAD`, else `unknown`) and the zlib build it deflated with, because a digest that differs between two environments cannot be explained without them.
 
-The suite claims `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND` and `CP-API`, and
-the claim itself is published in [CONFORMANCE.md](../../CONFORMANCE.md). `CP-PIPE`
-is not claimed: it needs a printer for `PH-*`. `CP-CLI` is not claimed either,
-because the repository ships no API client.
+The suite claims `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND`, `CP-API` and
+`CP-PIPE`, and the claim itself is published in [CONFORMANCE.md](../../CONFORMANCE.md).
+`CP-PIPE` includes the `CP-RND` and `CP-CE` requirements by claim rule 2; its
+`PL-101`–`PL-103` cases execute, while `PH-101`–`PH-105` report `not-tested` with
+reason `no printer available` when `OPENLABEL_PH_RECORD` names no measurement
+record. `CP-CLI` is not claimed, because the repository ships no API client.
 
 `DT-102` compares two operating systems against one published output: the
 artifacts under [tests/regression/](../regression/) are the bytes a reference
@@ -379,9 +391,10 @@ engine comparison in the determinism family, and `DT-109` reads the painted stri
 back to check they follow the declared layer and object order. `results` holds one entry per requirement of
 every claimed profile — a failing case yields `fail` with the observed details, an
 executed requirement `pass`, a requirement in a claimed profile that the suite does
-not execute `not-tested` with the reason it is deferred, or `not-applicable` with
-its reason where the requirement's own text is conditional (`CR-4`), as `AP-114`
-is.
+not execute `not-tested` with the reason it is deferred, a case that reports
+`not-tested` with its reason when the hardware it needs is absent (as `PH-101` to
+`PH-105` do without `OPENLABEL_PH_RECORD`), or `not-applicable` with its reason
+where the requirement's own text is conditional (`CR-4`), as `AP-114` is.
 
 A report must cover a whole profile, so `--json` cannot be combined with
 `--filter`; the runner rejects that combination instead of emitting a partial

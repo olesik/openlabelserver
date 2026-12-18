@@ -11,7 +11,7 @@ table, and CHECKLIST.md's Conformance section, and compares them with
 
 - the profiles ConformanceSpec §3 defines,
 - `PROFILE_REQUIREMENTS` in tests/conformance/runner.py,
-- `NOT_TESTED_REASONS` and `NOT_APPLICABLE_REASONS`,
+- `NOT_TESTED_REASONS`, `PRINTER_NOT_TESTED_REASONS` and `NOT_APPLICABLE_REASONS`,
 - the `module.attribute` names `MUTATIONS` in tests/conformance/mutations.py
   patches, which ROADMAP.md's harness row has to list exactly,
 - and, when `--report` names one, a report the suite produced.
@@ -88,6 +88,7 @@ CHECKLIST_REASON = re.compile(
 # The bullet is read up to its closing "records)", so a profile added beside
 # `CP-API` is read as a claim of that profile too.
 CHECKLIST_API = re.compile(r"API Conformance \((.*?) records\)")
+CHECKLIST_PIPE = re.compile(r"Pipeline Conformance \(`(CP-[A-Z]+)`: (.+?) executed")
 CHECKLIST_FAMILIES = re.compile(r"Renderer Conformance \(`(CP-[A-Z]+)`: (.+?) executed")
 CHECKLIST_FAMILY = re.compile(r"`([A-Z]{2})-\*`")
 CHECKLIST_OPEN = re.compile(r"`(CP-[A-Z]+)` remains open")
@@ -392,11 +393,14 @@ def check_checklist(
     ran = PROFILE_ID.findall(runs.group(1)) if runs else []
     api = CHECKLIST_API.search(section)
     renderer = CHECKLIST_FAMILIES.search(section)
+    pipe = CHECKLIST_PIPE.search(section)
     claimed = list(ran)
     if api is not None:
         claimed += PROFILE_ID.findall(api.group(1))
     if renderer is not None:
         claimed.append(renderer.group(1))
+    if pipe is not None:
+        claimed.append(pipe.group(1))
     claimed = list(dict.fromkeys(claimed))
     opened = CHECKLIST_OPEN.findall(section)
     for profile in dict.fromkeys([*claimed, *opened]):
@@ -636,11 +640,11 @@ def check_phase_line(
     """Every way ROADMAP's phase line claims work the repository has finished.
 
     The phase line says which waves are complete, that the frontend has not
-    started, and that physical print validation and `CP-PIPE` need a printer. The
-    parts that are repository facts are read back: a profile it calls work to do
-    must be unclaimed, a frontend it calls unstarted must be unstarted, and a
-    print path it calls unobserved must have no claimed `PH-*` requirement. The
-    wave range stays prose, because which wave is complete is a planning fact.
+    started, and what physical print validation still waits on. The parts that are
+    repository facts are read back: a profile it calls work to do must be
+    unclaimed, a frontend it calls unstarted must be unstarted, and a print path it
+    calls unobserved must have no claimed `PH-*` requirement. The wave range stays
+    prose, because which wave is complete is a planning fact.
     """
 
     line = phase_line(text)
@@ -1019,6 +1023,7 @@ def check_claim(
     not_tested: dict[str, str],
     not_applicable: dict[str, str],
     *,
+    conditional_not_tested: dict[str, str] | None = None,
     report: dict | None = None,
     roadmap_text: str,
     mutations_text: str | None = None,
@@ -1028,6 +1033,12 @@ def check_claim(
 ) -> list[str]:
     """Every way CONFORMANCE.md, ROADMAP.md, CHECKLIST.md and the suite disagree."""
 
+    if conditional_not_tested is None:
+        conditional_not_tested = runner.PRINTER_NOT_TESTED_REASONS
+    # A conditional reason is a not-tested reason the claim records for a case
+    # that reports it when the hardware is absent, so the tables and counts treat
+    # it like any other recorded reason.
+    not_tested = {**conditional_not_tested, **not_tested}
     if mutations_text is None:
         mutations_text = MUTATIONS.read_text(encoding="utf-8")
     if checklist_text is None:
@@ -1166,6 +1177,7 @@ def main(argv: list[str] | None = None) -> int:
         runner.PROFILE_REQUIREMENTS,
         runner.NOT_TESTED_REASONS,
         runner.NOT_APPLICABLE_REASONS,
+        conditional_not_tested=runner.PRINTER_NOT_TESTED_REASONS,
         report=report,
         roadmap_text=roadmap_text,
         checklist_text=checklist_text,

@@ -1065,6 +1065,46 @@
       "requirement": "DT-106",
       "description": "renders under another timezone, locale, hash seed and working directory are byte-identical",
       "check": "renderspec_output_ignores_environment"
+    },
+    {
+      "requirement": "PL-101",
+      "description": "the print pipeline resolves, validates, lays out, calibrates and emits in order",
+      "check": "pipeline_order"
+    },
+    {
+      "requirement": "PL-102",
+      "description": "a print job leaves the stored template, stock and calibration documents unchanged",
+      "check": "stored_documents_unchanged"
+    },
+    {
+      "requirement": "PL-103",
+      "description": "a round label clips its corners and keeps its centre and edge midpoints",
+      "check": "shape_clipping_follows_stock"
+    },
+    {
+      "requirement": "PH-101",
+      "description": "median registration offset is within 0.5 mm on each axis",
+      "check": "ph_registration"
+    },
+    {
+      "requirement": "PH-102",
+      "description": "median scale error is within 0.5% over 100 mm on each axis",
+      "check": "ph_scale"
+    },
+    {
+      "requirement": "PH-103",
+      "description": "median skew is within 0.2 degrees",
+      "check": "ph_skew"
+    },
+    {
+      "requirement": "PH-104",
+      "description": "ten labels keep a feed-position spread within 0.3 mm",
+      "check": "ph_feed_spread"
+    },
+    {
+      "requirement": "PH-105",
+      "description": "after calibration the median offset is within 0.5 mm on each axis",
+      "check": "ph_calibration_residual"
     }
   ]
 }
