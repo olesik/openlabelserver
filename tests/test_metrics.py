@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend import main, metrics  # noqa: E402
+from printing import cups  # noqa: E402
 
 RENDER_DOCUMENT = (
     ROOT / "tests" / "conformance" / "fixtures" / "renderspec" / "valid" / "minimal_valid.json"
@@ -221,8 +222,104 @@ def test_standard_otel_environment_exports_metrics_to_an_otlp_collector() -> Non
     exported_body = b"".join(body for path, body in received if path == "/v1/metrics")
     assert b"http.server.request.duration" in exported_body
     assert b"openlabelserver-backend" in exported_body
-    for name in (metrics.ACCEPTED, metrics.COMPLETED, metrics.FAILED, metrics.DURATION):
+    for name in (
+        metrics.ACCEPTED,
+        metrics.COMPLETED,
+        metrics.FAILED,
+        metrics.DURATION,
+        metrics.QUEUE_DEPTH,
+        metrics.RUNNING,
+    ):
         assert name.encode() in exported_body, f"missing {name!r} in the OTLP export"
+
+
+def _gauge(reader: InMemoryMetricReader, name: str, job_type: str) -> Any:
+    """The value of the named gauge point for `job_type`."""
+
+    points = [
+        point
+        for point in _points(reader, name)
+        if dict(point.attributes).get(metrics.JOB_TYPE) == job_type
+    ]
+    assert len(points) == 1, f"expected one {name!r} point for {job_type!r}, got {points!r}"
+    return points[0].value
+
+
+def test_queue_depth_and_running_gauges_follow_render_jobs(
+    metric_reader: InMemoryMetricReader,
+) -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        assert client.post("/v1/templates", json=_document()).status_code == 201
+        for _ in range(2):
+            assert (
+                client.post("/v1/render-jobs", json={"template_id": "metrics-render"})
+                .status_code
+                == 202
+            )
+        depth = _metric(metric_reader, metrics.QUEUE_DEPTH)
+        assert depth.unit == "{job}"
+        assert _gauge(metric_reader, metrics.QUEUE_DEPTH, metrics.RENDER) == 2
+        assert _gauge(metric_reader, metrics.RUNNING, metrics.RENDER) == 0
+        observed: dict[str, Any] = {}
+
+        def render(document: dict[str, Any], **options: Any) -> bytes:
+            observed["depth"] = _gauge(metric_reader, metrics.QUEUE_DEPTH, metrics.RENDER)
+            observed["running"] = _gauge(metric_reader, metrics.RUNNING, metrics.RENDER)
+            return b"%PDF-1.4\n"
+
+        app.state.render_queue._render = render
+        assert app.state.render_queue.run_once() is True
+        assert observed == {"depth": 1, "running": 1}
+        assert _gauge(metric_reader, metrics.QUEUE_DEPTH, metrics.RENDER) == 1
+        assert _gauge(metric_reader, metrics.RUNNING, metrics.RENDER) == 0
+        assert app.state.render_queue.run_once() is True
+        assert _gauge(metric_reader, metrics.QUEUE_DEPTH, metrics.RENDER) == 0
+        assert _gauge(metric_reader, metrics.RUNNING, metrics.RENDER) == 0
+
+
+def test_cancelling_a_queued_render_job_lowers_the_depth_gauge(
+    metric_reader: InMemoryMetricReader,
+) -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        assert client.post("/v1/templates", json=_document()).status_code == 201
+        job = client.post("/v1/render-jobs", json={"template_id": "metrics-render"}).json()
+        assert _gauge(metric_reader, metrics.QUEUE_DEPTH, metrics.RENDER) == 1
+        assert client.delete(f"/v1/render-jobs/{job['id']}").status_code == 200
+        assert _gauge(metric_reader, metrics.QUEUE_DEPTH, metrics.RENDER) == 0
+        assert _gauge(metric_reader, metrics.RUNNING, metrics.RENDER) == 0
+
+
+def test_queue_depth_and_running_gauges_follow_print_jobs(
+    metric_reader: InMemoryMetricReader,
+) -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        app.state.print_queue.stop()
+        app.state.printers.insert(PRINTER_ID, "Metrics printer", "idle")
+        app.state.print_queue._render = lambda document, **options: b"%PDF-1.4\n"
+        app.state.print_queue._submit = lambda *args, **options: 42
+        app.state.print_queue._track_printer = lambda printer_job_id: cups.PrinterJob(
+            identifier=printer_job_id, state="completed"
+        )
+        response = client.post(
+            "/v1/print-jobs",
+            json={"document": _document(), "printer_id": PRINTER_ID},
+        )
+        assert response.status_code == 202
+        assert _gauge(metric_reader, metrics.QUEUE_DEPTH, metrics.PRINT) == 1
+        assert _gauge(metric_reader, metrics.RUNNING, metrics.PRINT) == 0
+        assert _gauge(metric_reader, metrics.RUNNING, metrics.RENDER) == 0
+        assert app.state.print_queue.run_once() is True
+        assert _gauge(metric_reader, metrics.QUEUE_DEPTH, metrics.PRINT) == 0
+        assert _gauge(metric_reader, metrics.RUNNING, metrics.PRINT) == 1
+        # The finished printing job leaves no queued job, so the pass reports no work.
+        assert app.state.print_queue.run_once() is False
+        assert _gauge(metric_reader, metrics.RUNNING, metrics.PRINT) == 0
 
 
 def test_a_completed_render_job_records_accepted_completed_and_duration(

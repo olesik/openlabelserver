@@ -1341,16 +1341,16 @@ def _accepted_job(
     prefix: str,
     *,
     kind: str,
-    wake: Callable[[], None],
+    queue: execution.JobQueue,
 ) -> JSONResponse:
     """Store an accepted job and answer its `202`, replaying a repeated §10 key.
 
     The key is claimed only once the job is stored, so a request that already holds it
     answers the job it named; when another request claimed it first, this one's job is
     dropped and the answer is the job the key already named. Either way one key names
-    one job, and only a job that is kept is counted as accepted. `wake` is the queue
+    one job, and only a job that is kept is counted as accepted. `queue` is the queue
     that executes this kind of job, so the deployment looks at it now rather than on
-    its next poll.
+    its next poll and the queue depth gauge is updated.
     """
 
     fingerprint = _job_fingerprint(submission)
@@ -1363,15 +1363,17 @@ def _accepted_job(
                 return replayed
     job_id = prefix + secrets.token_urlsafe(16)
     stored = jobs.insert(job_id, submission)
-    wake()
+    queue.wake()
     if key:
         claimed = _idempotency(request).record(key, fingerprint, job_id)
         if claimed is not None:
             replayed = _replay_job(request, claimed, fingerprint, jobs)
             if replayed is not None:
                 jobs.discard(job_id)
+                queue.report()
                 return replayed
     metrics.job_accepted(kind)
+    queue.report()
     return JSONResponse(stored.resource(), status_code=202)
 
 
@@ -1398,7 +1400,7 @@ async def create_render_job(request: Request) -> Any:
         _jobs(request),
         JOB_ID_PREFIX,
         kind=metrics.RENDER,
-        wake=request.app.state.render_queue.wake,
+        queue=request.app.state.render_queue,
     )
 
 
@@ -1440,6 +1442,7 @@ def cancel_render_job(job_id: str, request: Request) -> Any:
         )
     if cancelled is None:
         return _missing_resource(request, "render job", job_id)
+    request.app.state.render_queue.report()
     return cancelled.resource()
 
 
@@ -1761,7 +1764,7 @@ async def create_print_job(request: Request) -> Any:
         _print_jobs(request),
         PRINT_JOB_ID_PREFIX,
         kind=metrics.PRINT,
-        wake=request.app.state.print_queue.wake,
+        queue=request.app.state.print_queue,
     )
 
 
@@ -1856,10 +1859,10 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     The published contract is `specs/api/openapi.yaml`, so FastAPI's own schema and
     documentation routes stay off: they would serve unversioned paths (API §3.1).
     FastAPI's built-in OpenTelemetry telemetry records HTTP request metrics, and the
-    job queues record accepted, completed, failed and duration metrics for render and
-    print jobs; both read the standard OTLP environment variables when a deployment
-    configures a collector, and neither serves a route, because API §8 publishes no
-    metrics operation.
+    job queues record accepted, completed, failed and duration metrics and the queue
+    depth and running job gauges for render and print jobs; both read the standard OTLP
+    environment variables when a deployment configures a collector, and neither serves
+    a route, because API §8 publishes no metrics operation.
     """
 
     settings = config.Settings.from_environment(database)

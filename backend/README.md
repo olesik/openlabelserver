@@ -355,6 +355,14 @@ The duration runs from `created_at` to `completed_at` when the job completes or
 fails. A cancelled job is not counted as completed or failed and records no
 duration.
 
+Two gauges on the same meter provider report the queue state, each carrying
+`job.type`: `openlabelserver.jobs.queue.depth` in `{job}` counts the `queued` jobs
+waiting in the render or print queue, and `openlabelserver.jobs.running` in `{job}`
+counts the jobs the queue is executing (`processing` for a render job; `rendering`
+or `printing` for a print job). The gauges are updated when a job is accepted, a
+queue step runs, and a job is cancelled, and both are set to `0` when the queues
+start.
+
 The REST API publishes no metrics operation — API §8.1 has only `GET /v1/health`
 and `GET /v1/info` — so the backend serves no `/metrics` route. To export the
 metrics, point the standard OpenTelemetry variables at an OTLP HTTP/protobuf

@@ -150,13 +150,29 @@ class EffectiveDocument:
 class JobQueue:
     """One job table's queue: its oldest `queued` job at a time, in a background thread."""
 
-    def __init__(self, jobs: storage.JobStore, *, name: str, kind: str) -> None:
+    def __init__(
+        self,
+        jobs: storage.JobStore,
+        *,
+        name: str,
+        kind: str,
+        running_statuses: tuple[str, ...],
+    ) -> None:
         self._jobs = jobs
         self._name = name
         self._kind = kind
+        self._running_statuses = running_statuses
         self._wake = threading.Event()
         self._stopping = threading.Event()
         self._thread: threading.Thread | None = None
+
+    def report(self) -> None:
+        """Publish this queue's waiting and running job counts as gauges."""
+
+        jobs = self._jobs.all()
+        queued = sum(1 for job in jobs if job.status == storage.JOB_QUEUED)
+        running = sum(1 for job in jobs if job.status in self._running_statuses)
+        metrics.job_queue_state(self._kind, queued, running)
 
     def run_once(self) -> bool:
         """Execute the oldest queued job; `False` when no job is queued."""
@@ -169,6 +185,7 @@ class JobQueue:
         if self._thread is not None:
             return
         self._stopping.clear()
+        self.report()
         self._thread = threading.Thread(target=self._loop, name=self._name, daemon=True)
         self._thread.start()
 
@@ -259,7 +276,9 @@ class RenderQueue(JobQueue):
         *,
         render: Callable[..., bytes] = renderer.output.artifact,
     ) -> None:
-        super().__init__(jobs, name="render-queue", kind=metrics.RENDER)
+        super().__init__(
+            jobs, name="render-queue", kind=metrics.RENDER, running_statuses=("processing",)
+        )
         self._documents = EffectiveDocument(templates, stocks, assets)
         self._render = render
 
@@ -278,6 +297,7 @@ class RenderQueue(JobQueue):
         claimed = self._claimed(job.id, "processing")
         if claimed is None:
             return False
+        self.report()
         try:
             artifact = self._render(
                 self._documents.build(claimed.request),
@@ -287,6 +307,8 @@ class RenderQueue(JobQueue):
             self._failed(job.id, error)
         else:
             self._finished(job.id, "completed", output=artifact)
+        finally:
+            self.report()
         return True
 
 
@@ -306,7 +328,12 @@ class PrintQueue(JobQueue):
         track: Callable[[int], cups.PrinterJob | None] | None = None,
         cancel: Callable[[int], bool] | None = None,
     ) -> None:
-        super().__init__(jobs, name="print-queue", kind=metrics.PRINT)
+        super().__init__(
+            jobs,
+            name="print-queue",
+            kind=metrics.PRINT,
+            running_statuses=("rendering", "printing"),
+        )
         self._documents = EffectiveDocument(templates, stocks, assets)
         self._calibrations = calibrations
         self._render = render
@@ -324,28 +351,32 @@ class PrintQueue(JobQueue):
         which step the job is in while it is in it.
         """
 
-        jobs = self._jobs.all()
-        printing = [job for job in jobs if job.status == "printing"]
-        for job in printing:
-            self._track(job)
-        if printing:
-            jobs = self._jobs.all()
-            if any(job.status == "printing" for job in jobs):
-                return False
-        queued = [job for job in jobs if job.status == "queued"]
-        if not queued:
-            return False
-        job = min(queued, key=lambda stored: (stored.created_at, stored.id))
-        claimed = self._claimed(job.id, "rendering")
-        if claimed is None:
-            return False
         try:
-            document, media_type = self._printable(claimed.request)
-        except Exception as error:  # noqa: BLE001 — §5.5 reports whatever stopped the job
-            self._failed(job.id, error)
-        else:
-            self._printing(job.id, document, media_type)
-        return True
+            jobs = self._jobs.all()
+            printing = [job for job in jobs if job.status == "printing"]
+            for job in printing:
+                self._track(job)
+            if printing:
+                jobs = self._jobs.all()
+                if any(job.status == "printing" for job in jobs):
+                    return False
+            queued = [job for job in jobs if job.status == "queued"]
+            if not queued:
+                return False
+            job = min(queued, key=lambda stored: (stored.created_at, stored.id))
+            claimed = self._claimed(job.id, "rendering")
+            if claimed is None:
+                return False
+            self.report()
+            try:
+                document, media_type = self._printable(claimed.request)
+            except Exception as error:  # noqa: BLE001 — §5.5 reports whatever stopped the job
+                self._failed(job.id, error)
+            else:
+                self._printing(job.id, document, media_type)
+            return True
+        finally:
+            self.report()
 
     def _printable(self, request: dict[str, Any]) -> tuple[bytes, str]:
         """The calibrated document this job submits, and the media type it is.
@@ -431,6 +462,7 @@ class PrintQueue(JobQueue):
         cancelled = self._jobs.transition(job_id, "cancelled")
         if cancelled is None:
             return None
+        self.report()
         if printer_job_id is not None:
             self._stop_printer(printer_job_id)
         return cancelled
