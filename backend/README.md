@@ -302,12 +302,19 @@ configure the service:
 | `OPENLABEL_AUTH` | unset, so authentication is off (API §4.1) | the JSON principals `backend/auth.py` reads; a principal's `password` is what §4.3's password grant checks |
 | `OLS_LOG_LEVEL` | `info` | the request log's threshold: `debug`, `info`, `warning`, `error` or `critical` |
 | `CUPS_SERVER` | `localhost:631` | the CUPS server §8.9's discovery asks for its queues (`printing/cups.py`); an IPP endpoint as `host[:port]`, read by the printing client rather than by `Settings` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | unset, so no metrics are exported | standard OpenTelemetry OTLP HTTP/protobuf endpoint the HTTP and job metrics export to; the signal-specific variable wins when both are set |
+| `OTEL_SERVICE_NAME` | OpenTelemetry's default (`unknown_service`) | standard OpenTelemetry service name attached to exported metrics |
+| `OTEL_METRICS_EXPORTER` | `otlp` | standard OpenTelemetry exporter choice; `none` disables export |
 
 An unset variable and one set to an empty string mean the same thing — the default —
 because that is how Compose passes a variable a deployment leaves out. A variable
 set to something invalid stops the application instead of being defaulted away, and
 the message names the variable, and for `OPENLABEL_AUTH` the principal and field at
 fault.
+
+The `OTEL_*` variables are standard OpenTelemetry configuration read by FastAPI and
+the OpenTelemetry SDK when the application starts, not by `Settings`; the Metrics
+section below names the ones the backend documents.
 
 The rest of the process configuration belongs to the entrypoint rather than the
 application: `scripts/entrypoints/backend.sh` takes `OLS_PORT` for the port uvicorn
@@ -326,6 +333,55 @@ threshold the `openlabelserver.http` logger applies. A request the router never
 matched carries no operation, because §8 publishes none for it, though its path and
 outcome are still logged. The entrypoint runs uvicorn with `--no-access-log`, so the
 structured line is the only request record.
+
+## Metrics
+
+The backend records standard OpenTelemetry HTTP server metrics through FastAPI's
+built-in telemetry (`backend/main.py`): the `http.server.request.duration`
+histogram in seconds and the `http.server.active_requests` up/down counter, with
+the OpenTelemetry HTTP semantic-convention attributes such as
+`http.request.method`, `url.scheme`, `http.route` and
+`http.response.status_code`. A request the router matched carries its path
+pattern as `http.route`; a request no route matched carries none.
+
+The backend also records job metrics on the same meter provider
+(`backend/metrics.py`): the `openlabelserver.jobs.accepted`,
+`openlabelserver.jobs.completed` and `openlabelserver.jobs.failed` counters, each
+carrying `job.type` (`render` or `print`), and the
+`openlabelserver.jobs.duration` histogram in seconds with `job.type` and
+`job.outcome` (`completed` or `failed`). A job is counted as accepted once the
+submission is stored, and a replayed `Idempotency-Key` request counts no second job.
+The duration runs from `created_at` to `completed_at` when the job completes or
+fails. A cancelled job is not counted as completed or failed and records no
+duration.
+
+Two gauges on the same meter provider report the queue state, each carrying
+`job.type`: `openlabelserver.jobs.queue.depth` in `{job}` counts the `queued` jobs
+waiting in the render or print queue, and `openlabelserver.jobs.running` in `{job}`
+counts the jobs the queue is executing (`processing` for a render job; `rendering`
+or `printing` for a print job). The gauges are updated when a job is accepted, a
+queue step runs, and a job is cancelled, and both are set to `0` when the queues
+start.
+
+The REST API publishes no metrics operation — API §8.1 has only `GET /v1/health`
+and `GET /v1/info` — so the backend serves no `/metrics` route. To export the
+metrics, point the standard OpenTelemetry variables at an OTLP HTTP/protobuf
+collector (FastAPI reads them when the application starts):
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318
+export OTEL_SERVICE_NAME=openlabelserver-backend
+```
+
+Use `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` for a metrics-only URL, set
+`OTEL_METRICS_EXPORTER=none` to turn export off, and set
+`OTEL_METRIC_EXPORT_INTERVAL` (milliseconds) to change the export period. Without
+an endpoint the instrumentation is a no-op and nothing is exported. On shutdown
+the queues stop after the job they hold, then FastAPI flushes its OTLP exporters, so
+the last job metrics are exported before the process exits. The
+OpenTelemetry SDK and OTLP HTTP exporter are pinned in
+[backend/requirements.txt](requirements.txt); tests install an in-memory reader
+in [tests/test_metrics.py](../tests/test_metrics.py).
 
 ## Running locally
 
