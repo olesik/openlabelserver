@@ -78,6 +78,12 @@ feed spread and results, rejects non-finite values and wrong sample counts, and
 suggests a valid CalibrationSpec profile whose offset, scale and rotation invert
 the calibration-before medians.
 
+[test_pipeline_cases.py](test_pipeline_cases.py) pins the `CP-PIPE` cases in
+`tests/conformance/pipeline_cases.py`: `PL-101` to `PL-103` pass against the
+backend and renderer, `PH-101` to `PH-105` report `not-tested` with reason
+`no printer available` when `OPENLABEL_PH_RECORD` is unset, pass against the
+published example record, and fail when a recorded sample is outside its limit.
+
 ## Printing peer
 
 [test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing

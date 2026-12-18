@@ -100,8 +100,8 @@ def test_a_profile_the_runner_does_not_claim_is_caught() -> None:
 
 
 def test_a_count_that_no_longer_matches_the_reason_tables_is_caught() -> None:
-    broken = CLAIM.replace("and five are `not-tested`", "and six are `not-tested`")
-    assert "six" in " ".join(check(broken)) or "6" in " ".join(check(broken))
+    broken = CLAIM.replace("and ten are `not-tested`", "and nine are `not-tested`")
+    assert "nine" in " ".join(check(broken)) or "9" in " ".join(check(broken))
 
 
 def test_a_result_row_that_silently_disappears_is_caught() -> None:
@@ -163,7 +163,7 @@ def test_a_report_with_a_failure_contradicts_the_claim() -> None:
 
 def test_a_roadmap_that_calls_a_claimed_profile_pending_is_caught() -> None:
     broken = ROADMAP.replace(
-        "`CP-PIPE` needs a printer and `CP-CLI` needs a client",
+        "`CP-CLI` needs a client",
         "`CP-API`, `CP-PIPE` and `CP-CLI` are still pending",
     )
     problems = " ".join(check(roadmap=broken))
@@ -171,21 +171,21 @@ def test_a_roadmap_that_calls_a_claimed_profile_pending_is_caught() -> None:
 
 
 def test_a_roadmap_status_row_that_lost_a_profile_is_caught() -> None:
-    broken = ROADMAP.replace("`CP-RND` and `CP-API`; see", "`CP-RND`; see")
+    broken = ROADMAP.replace("`CP-RND`, `CP-API` and `CP-PIPE`; see", "`CP-RND`; see")
     assert "status row" in " ".join(check(roadmap=broken))
 
 
 def test_a_roadmap_profile_count_that_no_longer_matches_is_caught() -> None:
     broken = ROADMAP.replace(
-        "Six profiles executed and claimed", "Five profiles executed and claimed"
+        "Seven profiles executed and claimed", "Six profiles executed and claimed"
     )
-    assert "Five" in " ".join(check(roadmap=broken))
+    assert "Six" in " ".join(check(roadmap=broken))
 
 
 def test_a_roadmap_milestone_claiming_another_profile_is_caught() -> None:
     broken = ROADMAP.replace(
-        "`CP-RND` and `CP-API` claimed in",
-        "`CP-RND`, `CP-API` and `CP-CLI` claimed in",
+        "`CP-RND`, `CP-API` and `CP-PIPE` claimed in",
+        "`CP-RND`, `CP-API`, `CP-PIPE` and `CP-CLI` claimed in",
     )
     assert "milestone" in " ".join(check(roadmap=broken))
 
@@ -254,9 +254,9 @@ def test_a_checklist_that_never_claims_a_runner_profile_is_caught() -> None:
 
 def test_a_checklist_that_claims_an_unclaimed_profile_is_caught() -> None:
     broken = CHECKLIST_TEXT.replace(
-        "API Conformance (`CP-API`, with", "API Conformance (`CP-API`, `CP-PIPE`, with"
+        "API Conformance (`CP-API`, with", "API Conformance (`CP-API`, `CP-CLI`, with"
     )
-    assert "claims CP-PIPE" in " ".join(check(checklist=broken))
+    assert "claims CP-CLI" in " ".join(check(checklist=broken))
 
 
 def test_a_checklist_not_tested_count_that_no_longer_matches_is_caught() -> None:
@@ -355,13 +355,19 @@ def test_a_limitation_whose_requirement_gained_a_case_is_caught() -> None:
 
 
 def test_a_limitation_naming_a_claimed_profile_is_caught() -> None:
-    broken = CLAIM.replace("`CP-PIPE` is not claimed", "`CP-API` is not claimed")
+    broken = CLAIM.replace(
+        "The suite does not drive a printer itself.",
+        "`CP-API` is not claimed; the suite does not drive a printer itself.",
+    )
     problems = " ".join(check(broken))
     assert "CP-API" in problems and "which the suite claims" in problems
 
 
 def test_a_limitation_leaving_a_claimed_family_untested_is_caught() -> None:
-    broken = CLAIM.replace("so `PH-*` is not", "so `RO-*` is not")
+    broken = CLAIM.replace(
+        "The geometry peer measures",
+        "`RO-*` is not tested; the geometry peer measures",
+    )
     problems = " ".join(check(broken))
     assert "RO-*" in problems and "a claimed profile holds one" in problems
 
@@ -506,15 +512,15 @@ def test_a_frontend_manifest_with_a_dependency_is_caught(tmp_path: Path) -> None
 
 def test_a_phase_line_naming_a_claimed_profile_is_caught() -> None:
     broken = ROADMAP.replace(
-        "the `CP-PIPE` profile still needs a printer",
-        "the `CP-API` profile still needs a printer",
+        "the physical print checks",
+        "the `CP-API` profile",
     )
     problems = " ".join(check(roadmap=broken))
     assert "CP-API" in problems and "phase line" in problems
 
 
 def test_a_phase_line_naming_an_undefined_profile_is_caught() -> None:
-    broken = ROADMAP.replace("the `CP-PIPE` profile", "the `CP-FOO` profile")
+    broken = ROADMAP.replace("the physical print checks", "the `CP-FOO` profile")
     problems = " ".join(check(roadmap=broken))
     assert "CP-FOO" in problems and "does not define" in problems
 
@@ -522,7 +528,7 @@ def test_a_phase_line_naming_an_undefined_profile_is_caught() -> None:
 def test_a_phase_line_promising_a_printer_while_ph_is_claimed_is_caught() -> None:
     problems = " ".join(
         check_claim.check_phase_line(
-            ROADMAP,
+            "**Phase:** physical print validation needs a printer",
             check_claim.specification_profiles(SPEC),
             ["CP-RS"],
             {"CP-RS": ["PH-101"]},

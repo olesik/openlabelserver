@@ -74,6 +74,9 @@ python3 -m pytest -q tests/test_conformance_mutations.py
 echo "==> Checking the suite's audit of its own claim and its raster comparison"
 python3 -m pytest -q tests/test_conformance_audit.py tests/test_conformance_rasters.py tests/test_compare_rasters.py
 
+echo "==> Testing the CP-PIPE pipeline and physical-output cases"
+python3 -m pytest -q tests/test_pipeline_cases.py
+
 echo "==> Checking the conformance job summary renderer"
 python3 scripts/conformance_summary.py --check
 

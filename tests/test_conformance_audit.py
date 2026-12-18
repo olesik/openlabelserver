@@ -29,6 +29,7 @@ def _audit(
     profiles: dict[str, list[str]] | None = None,
     not_tested: dict[str, str] | None = None,
     not_applicable: dict[str, str] | None = None,
+    conditional_not_tested: dict[str, str] | None = None,
 ) -> list[str]:
     return runner.audit_requirement_coverage(
         _cases() if cases is None else cases,
@@ -36,6 +37,9 @@ def _audit(
         runner.PROFILE_REQUIREMENTS if profiles is None else profiles,
         runner.NOT_TESTED_REASONS if not_tested is None else not_tested,
         runner.NOT_APPLICABLE_REASONS if not_applicable is None else not_applicable,
+        runner.PRINTER_NOT_TESTED_REASONS
+        if conditional_not_tested is None
+        else conditional_not_tested,
     )
 
 
@@ -64,8 +68,9 @@ def test_a_claimed_requirement_without_a_case_or_reason_is_reported() -> None:
 
     problems = _audit(cases)
 
-    assert len(problems) == 1
-    assert problems[0].startswith("CP-RND: DT-109")
+    assert len(problems) == 2
+    assert any(problem.startswith("CP-RND: DT-109") for problem in problems)
+    assert any(problem.startswith("CP-PIPE: DT-109") for problem in problems)
 
 
 def test_a_recorded_reason_stands_in_for_a_missing_case() -> None:
@@ -92,11 +97,22 @@ def test_a_requirement_with_a_case_and_a_reason_is_reported_as_stale() -> None:
 
 
 def test_a_reason_outside_every_claimed_profile_is_reported() -> None:
-    not_tested = dict(runner.NOT_TESTED_REASONS, **{"PL-101": "no pipeline case"})
+    not_tested = dict(runner.NOT_TESTED_REASONS, **{"PF-101": "no performance harness"})
 
     problems = _audit(not_tested=not_tested)
 
-    assert problems == ["PL-101 carries a reason but belongs to no claimed profile"]
+    assert problems == ["PF-101 carries a reason but belongs to no claimed profile"]
+
+
+def test_a_conditional_reason_without_a_case_is_reported() -> None:
+    cases = _cases()
+    cases["computations"] = [
+        case for case in cases["computations"] if case["requirement"] != "PH-101"
+    ]
+
+    problems = _audit(cases)
+
+    assert problems == ["CP-PIPE: PH-101 has a conditional reason and no case"]
 
 
 def test_a_profile_requirement_with_no_case_at_all_is_reported() -> None:

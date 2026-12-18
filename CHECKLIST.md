@@ -345,6 +345,7 @@ Schema validation runs in `scripts/test.sh` on every push and pull request, and
 - [x] The suite audits its own claim before running: a claimed-profile requirement with neither a case nor a recorded reason, a case naming a check that no module registers, a reason that has outlived its case, and a reason outside every claimed profile each fail the run (`tests/conformance/runner.py`, `tests/test_conformance_audit.py`)
 - [x] `CONFORMANCE.md` is checked against the suite: the claimed-profile table, the unclaimed sentence, the results table and the counts must agree with §3's profiles, `PROFILE_REQUIREMENTS`, both reason tables and the report the run wrote, so the published prose cannot drift from what the suite executes (`scripts/check_claim.py`, `tests/test_claim_docs.py`, `scripts/test.sh`); `ROADMAP.md` is held to the round's claims as well — its conformance status row, its v1.0 milestone and the items its deferred table names must agree with the profiles the runner claims, a checked milestone cannot name a requirement the reason tables record as unobservable, and its harness row must list exactly the private attributes `MUTATIONS` replaces, so a new breakage cannot leave the row stale; this file's own Conformance section is checked too — the profiles it claims, its count of `not-tested` requirements and the ids behind it, its `not-applicable` id, the requirement it records as a limitation, the renderer families it lists and the profiles it leaves open must agree with the runner and both reason tables; the claims this file makes outside that section — `AJ-103` recorded as untested, `AP-114` not-applicable and `AP-113` out of the claimed set because it binds a client — are read against the same tables, and `ROADMAP.md`'s phase line and Current Status table are held to the repository — the files, specifications, directories, frontend state and release workflow they name
 - [x] Renderer Conformance (`CP-RND`: `RS-*`, `RT-*`, `RB-*`, `RO-*` and `DT-*` executed and claimed in [CONFORMANCE.md](CONFORMANCE.md), with `DT-102` comparing Linux and Windows against the published digests)
+- [x] Pipeline Conformance (`CP-PIPE`: `PL-101`–`PL-103` executed and `PH-101`–`PH-105` reported not-tested with reason `no printer available` when no printer measurement record is supplied, with the measurement procedure and record format in [specs/conformance/ph-measurement.md](specs/conformance/ph-measurement.md))
 
 Document-level conformance is executed by `tests/conformance/` against the
 requirements of ConformanceSpec profiles `CP-RS`, `CP-ST` and `CP-CAL`, and
@@ -357,8 +358,10 @@ enforced) and `AJ-103` recorded as a limitation, and `AP-113` left to `CP-CLI`
 because it binds a client, and no valid StockSpec translates into an invalid
 RenderSpec under v1.0. Renderer (`CP-RND`) conformance is claimed too: `RS-*`,
 `RT-*`, `RB-*`, `RO-*` and `DT-*` are executed, and the cross-environment case
-`DT-102` compares Linux and Windows against the published digests. `CP-PIPE`
-remains open until a printer is available for `PH-*`.
+`DT-102` compares Linux and Windows against the published digests. Pipeline
+(`CP-PIPE`) conformance is claimed: `PL-101`–`PL-103` execute against the backend
+and renderer, and `PH-101`–`PH-105` report `not-tested` with reason `no printer
+available` when no printer measurement record is supplied.
 
 ---
 
