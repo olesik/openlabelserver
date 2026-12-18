@@ -186,11 +186,21 @@ def test_standard_otel_environment_exports_metrics_to_an_otlp_collector() -> Non
             OTEL_METRIC_EXPORT_INTERVAL="100",
         )
         script = (
-            "import time\n"
+            "import json, time\n"
+            "from pathlib import Path\n"
             "from fastapi.testclient import TestClient\n"
             "from backend import main\n"
-            "with TestClient(main.create_app()) as client:\n"
+            "document = json.loads(Path('tests/conformance/fixtures/renderspec/valid/minimal_valid.json').read_text(encoding='utf-8'))\n"
+            "document['id'] = 'metrics-render'\n"
+            "app = main.create_app()\n"
+            "with TestClient(app) as client:\n"
+            "    app.state.render_queue.stop()\n"
             "    assert client.get('/v1/health').status_code == 200\n"
+            "    assert client.post('/v1/templates', json=document).status_code == 201\n"
+            "    assert client.post('/v1/render-jobs', json={'template_id': 'metrics-render'}).status_code == 202\n"
+            "    assert client.post('/v1/render-jobs', json={'template_id': 'metrics-missing'}).status_code == 202\n"
+            "    assert app.state.render_queue.run_once() is True\n"
+            "    assert app.state.render_queue.run_once() is True\n"
             "    time.sleep(0.5)\n"
         )
         completed = subprocess.run(
@@ -208,8 +218,11 @@ def test_standard_otel_environment_exports_metrics_to_an_otlp_collector() -> Non
         server.server_close()
 
     assert any(path == "/v1/metrics" for path, _ in received)
-    assert any(b"http.server.request.duration" in body for _, body in received)
-    assert any(b"openlabelserver-backend" in body for _, body in received)
+    exported_body = b"".join(body for path, body in received if path == "/v1/metrics")
+    assert b"http.server.request.duration" in exported_body
+    assert b"openlabelserver-backend" in exported_body
+    for name in (metrics.ACCEPTED, metrics.COMPLETED, metrics.FAILED, metrics.DURATION):
+        assert name.encode() in exported_body, f"missing {name!r} in the OTLP export"
 
 
 def test_a_completed_render_job_records_accepted_completed_and_duration(
