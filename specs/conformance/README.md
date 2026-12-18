@@ -5,6 +5,11 @@ Defines how implementations prove compliance with OpenLabelServer specifications
 The published document is [specification.md](specification.md) — **ConformanceSpec v1.0**.
 The executable suite lives in [tests/conformance/](../../tests/conformance/) and runs from `scripts/test.sh`.
 
+## Examples
+
+- [examples/worked_transform.yaml](examples/worked_transform.yaml) — the calibration worked example the specification quotes.
+- [examples/registration_fixture.json](examples/registration_fixture.json) — the published RenderSpec registration fixture for the `PH-*` physical print checks: a 100.0 mm crosshair and a full-label border on a 100.0 x 150.0 mm page.
+
 ## Purpose
 
 A conforming implementation must:
