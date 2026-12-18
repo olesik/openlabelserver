@@ -1,0 +1,218 @@
+{
+  "conformance": "1.0",
+  "recorded_at": "2026-12-18T12:00:00Z",
+  "implementation": {
+    "name": "OpenLabelServer",
+    "version": "0.1.0"
+  },
+  "fixture": {
+    "id": "ph_registration_fixture",
+    "sha256": "f88918681d04cd52e76bf8ca8a1951d4b0367a7a56dfb1544a61137943641f0b"
+  },
+  "hardware": {
+    "printer": "Office Laser Printer",
+    "printer_identifier": "OfficeLaser-Main",
+    "stock": "100 x 150 mm label",
+    "media": "white laser label stock",
+    "measuring_device": "calibrated measuring loupe",
+    "accuracy_mm": 0.05
+  },
+  "conditioning": "Laser labels conditioned flat at room temperature for 30 minutes before measurement.",
+  "registration": {
+    "samples": [
+      {
+        "x_offset_mm": 0.18,
+        "y_offset_mm": -0.12,
+        "horizontal_length_mm": 100.04,
+        "vertical_length_mm": 99.97,
+        "skew_deg": 0.04
+      },
+      {
+        "x_offset_mm": 0.22,
+        "y_offset_mm": -0.08,
+        "horizontal_length_mm": 100.07,
+        "vertical_length_mm": 99.95,
+        "skew_deg": 0.06
+      },
+      {
+        "x_offset_mm": 0.15,
+        "y_offset_mm": -0.1,
+        "horizontal_length_mm": 100.02,
+        "vertical_length_mm": 100.01,
+        "skew_deg": 0.03
+      },
+      {
+        "x_offset_mm": 0.2,
+        "y_offset_mm": -0.14,
+        "horizontal_length_mm": 100.05,
+        "vertical_length_mm": 99.96,
+        "skew_deg": 0.05
+      },
+      {
+        "x_offset_mm": 0.17,
+        "y_offset_mm": -0.06,
+        "horizontal_length_mm": 100.03,
+        "vertical_length_mm": 99.98,
+        "skew_deg": 0.02
+      }
+    ],
+    "median": {
+      "x_offset_mm": 0.18,
+      "y_offset_mm": -0.1,
+      "horizontal_length_mm": 100.04,
+      "vertical_length_mm": 99.97,
+      "horizontal_scale_error_pct": 0.04,
+      "vertical_scale_error_pct": -0.03,
+      "skew_deg": 0.04
+    }
+  },
+  "feed": {
+    "samples": [
+      { "label": 1, "y_position_mm": 74.95 },
+      { "label": 2, "y_position_mm": 74.92 },
+      { "label": 3, "y_position_mm": 74.98 },
+      { "label": 4, "y_position_mm": 74.94 },
+      { "label": 5, "y_position_mm": 75.01 },
+      { "label": 6, "y_position_mm": 74.96 },
+      { "label": 7, "y_position_mm": 74.93 },
+      { "label": 8, "y_position_mm": 74.99 },
+      { "label": 9, "y_position_mm": 74.97 },
+      { "label": 10, "y_position_mm": 74.95 }
+    ],
+    "y_spread_mm": 0.09
+  },
+  "calibration": {
+    "profile": {
+      "id": "example_ph_calibration"
+    },
+    "before": {
+      "samples": [
+        {
+          "x_offset_mm": 0.18,
+          "y_offset_mm": -0.12,
+          "horizontal_length_mm": 100.04,
+          "vertical_length_mm": 99.97,
+          "skew_deg": 0.04
+        },
+        {
+          "x_offset_mm": 0.22,
+          "y_offset_mm": -0.08,
+          "horizontal_length_mm": 100.07,
+          "vertical_length_mm": 99.95,
+          "skew_deg": 0.06
+        },
+        {
+          "x_offset_mm": 0.15,
+          "y_offset_mm": -0.1,
+          "horizontal_length_mm": 100.02,
+          "vertical_length_mm": 100.01,
+          "skew_deg": 0.03
+        },
+        {
+          "x_offset_mm": 0.2,
+          "y_offset_mm": -0.14,
+          "horizontal_length_mm": 100.05,
+          "vertical_length_mm": 99.96,
+          "skew_deg": 0.05
+        },
+        {
+          "x_offset_mm": 0.17,
+          "y_offset_mm": -0.06,
+          "horizontal_length_mm": 100.03,
+          "vertical_length_mm": 99.98,
+          "skew_deg": 0.02
+        }
+      ],
+      "median": {
+        "x_offset_mm": 0.18,
+        "y_offset_mm": -0.1,
+        "horizontal_length_mm": 100.04,
+        "vertical_length_mm": 99.97,
+        "horizontal_scale_error_pct": 0.04,
+        "vertical_scale_error_pct": -0.03,
+        "skew_deg": 0.04
+      }
+    },
+    "after": {
+      "samples": [
+        {
+          "x_offset_mm": 0.04,
+          "y_offset_mm": 0.02,
+          "horizontal_length_mm": 100.01,
+          "vertical_length_mm": 100.02,
+          "skew_deg": 0.01
+        },
+        {
+          "x_offset_mm": 0.02,
+          "y_offset_mm": 0.05,
+          "horizontal_length_mm": 100.03,
+          "vertical_length_mm": 99.99,
+          "skew_deg": 0.0
+        },
+        {
+          "x_offset_mm": 0.06,
+          "y_offset_mm": 0.01,
+          "horizontal_length_mm": 100.0,
+          "vertical_length_mm": 100.01,
+          "skew_deg": 0.02
+        },
+        {
+          "x_offset_mm": 0.03,
+          "y_offset_mm": 0.04,
+          "horizontal_length_mm": 100.02,
+          "vertical_length_mm": 100.0,
+          "skew_deg": 0.01
+        },
+        {
+          "x_offset_mm": 0.05,
+          "y_offset_mm": 0.03,
+          "horizontal_length_mm": 100.01,
+          "vertical_length_mm": 100.01,
+          "skew_deg": 0.01
+        }
+      ],
+      "median": {
+        "x_offset_mm": 0.04,
+        "y_offset_mm": 0.03,
+        "horizontal_length_mm": 100.01,
+        "vertical_length_mm": 100.01,
+        "horizontal_scale_error_pct": 0.01,
+        "vertical_scale_error_pct": 0.01,
+        "skew_deg": 0.01
+      }
+    }
+  },
+  "results": {
+    "PH-101": {
+      "status": "pass",
+      "limit": { "x_mm": 0.5, "y_mm": 0.5 },
+      "measured": { "x_offset_mm": 0.18, "y_offset_mm": -0.1 }
+    },
+    "PH-102": {
+      "status": "pass",
+      "limit": { "percent": 0.5, "nominal_length_mm": 100.0 },
+      "measured": {
+        "horizontal_scale_error_pct": 0.04,
+        "vertical_scale_error_pct": -0.03
+      }
+    },
+    "PH-103": {
+      "status": "pass",
+      "limit": { "degrees": 0.2 },
+      "measured": { "skew_deg": 0.04 }
+    },
+    "PH-104": {
+      "status": "pass",
+      "limit": { "spread_mm": 0.3 },
+      "measured": { "y_spread_mm": 0.09 }
+    },
+    "PH-105": {
+      "status": "pass",
+      "limit": { "x_mm": 0.5, "y_mm": 0.5 },
+      "measured": {
+        "before": { "x_offset_mm": 0.18, "y_offset_mm": -0.1 },
+        "after": { "x_offset_mm": 0.04, "y_offset_mm": 0.03 }
+      }
+    }
+  }
+}
