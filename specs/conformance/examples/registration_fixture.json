@@ -1,0 +1,55 @@
+{
+  "renderspec": "1.0",
+  "id": "ph_registration_fixture",
+  "name": "PH Registration Fixture",
+  "description": "Registration target for ConformanceSpec Section 13.2 physical print checks: a 100.0 mm crosshair and a full-label border on a 100.0 x 150.0 mm label.",
+  "page": {
+    "width": 100.0,
+    "height": 150.0
+  },
+  "layers": [
+    {
+      "id": "registration",
+      "name": "Registration",
+      "objects": [
+        {
+          "id": "label_border",
+          "type": "rect",
+          "x": 0.1,
+          "y": 0.1,
+          "width": 99.8,
+          "height": 149.8,
+          "fill_color": "none",
+          "stroke_color": "#000000",
+          "stroke_width": 0.2
+        },
+        {
+          "id": "crosshair_horizontal",
+          "type": "line",
+          "x": 0.0,
+          "y": 75.0,
+          "x2": 100.0,
+          "y2": 0.0,
+          "stroke_color": "#000000",
+          "stroke_width": 0.2
+        },
+        {
+          "id": "crosshair_vertical",
+          "type": "line",
+          "x": 50.0,
+          "y": 25.0,
+          "x2": 0.0,
+          "y2": 100.0,
+          "stroke_color": "#000000",
+          "stroke_width": 0.2
+        }
+      ]
+    }
+  ],
+  "output": {
+    "format": "pdf",
+    "color_space": "grayscale",
+    "resolution_dpi": 300,
+    "compress": false
+  }
+}

@@ -55,6 +55,14 @@ artifacts with Ghostscript, so the suite needs `gs` on `PATH` or
 `python3 tests/regression/publish.py` after an intentional change. See
 [regression/README.md](regression/README.md).
 
+## PH registration fixture
+
+[test_printing_registration.py](test_printing_registration.py) pins the published
+registration fixture for ConformanceSpec Section 13.2 (`specs/conformance/examples/registration_fixture.json`):
+it validates against the RenderSpec schema, carries a full-label border and a
+100.0 mm crosshair, and renders to PDF and PostScript with the declared 100.0 x
+150.0 mm page.
+
 ## Printing peer
 
 [test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing
