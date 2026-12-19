@@ -20,7 +20,6 @@ from typing import Any
 
 SERVICES = ("backend", "frontend", "renderer", "printing")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-OUTPUT_NAMES = ("SHA256SUMS", "release-manifest.json")
 CHUNK_SIZE = 1024 * 1024
 
 
@@ -46,35 +45,32 @@ def read_image_digests(directory: Path) -> dict[str, str]:
 
     if not directory.is_dir():
         raise ReleaseChecksumError(f"Image digest directory {directory} does not exist.")
+    missing = [
+        service
+        for service in SERVICES
+        if not (directory / f"image-{service}.digest").is_file()
+    ]
+    if missing:
+        raise ReleaseChecksumError(f"Missing image digest(s): {', '.join(missing)}.")
     digests: dict[str, str] = {}
-    for path in sorted(directory.glob("*.digest")):
+    for service in SERVICES:
+        path = directory / f"image-{service}.digest"
         try:
-            text = path.read_text(encoding="utf-8").strip()
+            text = path.read_text(encoding="utf-8")
         except OSError as exc:
             raise ReleaseChecksumError(f"Cannot read image digest {path}: {exc}") from exc
         lines = [line.strip() for line in text.splitlines() if line.strip()]
         if len(lines) != 1:
             raise ReleaseChecksumError(f"Image digest file {path.name} must hold one line.")
         parts = lines[0].split()
-        if len(parts) == 2:
-            service, digest = parts
-        elif len(parts) == 1:
-            service = path.stem.removeprefix("image-")
-            digest = parts[0]
-        else:
+        if len(parts) != 2 or parts[0] != service:
             raise ReleaseChecksumError(f"Image digest file {path.name} is malformed.")
-        if service not in SERVICES:
-            raise ReleaseChecksumError(f"Unknown image service {service!r} in {path.name}.")
-        if service in digests:
-            raise ReleaseChecksumError(f"Duplicate image digest for {service}.")
+        digest = parts[1]
         if DIGEST.fullmatch(digest) is None:
             raise ReleaseChecksumError(
                 f"Image digest for {service} is not sha256:<64 hex characters>: {digest!r}"
             )
         digests[service] = digest
-    missing = [service for service in SERVICES if service not in digests]
-    if missing:
-        raise ReleaseChecksumError(f"Missing image digest(s): {', '.join(missing)}.")
     return digests
 
 
@@ -83,7 +79,7 @@ def _asset_records(assets_dir: Path, output_paths: set[Path]) -> list[dict[str, 
         raise ReleaseChecksumError(f"Release asset directory {assets_dir} does not exist.")
     records: list[dict[str, Any]] = []
     for path in sorted(assets_dir.iterdir(), key=lambda item: item.name):
-        if not path.is_file() or path.name in OUTPUT_NAMES or path.resolve() in output_paths:
+        if not path.is_file() or path.resolve() in output_paths:
             continue
         records.append(
             {
@@ -162,7 +158,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--api-version", required=True, help="Published API version.")
     parser.add_argument("--image-namespace", required=True, help="Registry image namespace.")
     parser.add_argument(
-        "--images-dir", required=True, type=Path, help="Directory of *.digest files."
+        "--images-dir",
+        required=True,
+        type=Path,
+        help="Directory of image-<service>.digest files.",
     )
     parser.add_argument("--assets-dir", required=True, type=Path, help="Release assets to hash.")
     parser.add_argument("--sums-file", required=True, type=Path, help="Path for SHA256SUMS.")

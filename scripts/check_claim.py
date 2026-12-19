@@ -578,6 +578,7 @@ def check_status_rows(
                     "application"
                 )
         elif area == "Docker / CI":
+            publishes = release_pipeline(root)
             if "scaffolding complete" in status:
                 absent = [name for name in PLATFORM_FILES if not (root / name).exists()]
                 if absent:
@@ -585,12 +586,12 @@ def check_status_rows(
                         f"ROADMAP.md calls platform scaffolding complete and {absent} do "
                         "not exist"
                     )
-            if "release pipeline pending" in status and release_pipeline(root):
+            if "release pipeline pending" in status and publishes:
                 problems.append(
                     "ROADMAP.md says the release pipeline is pending and a workflow "
                     "publishes releases"
                 )
-            if "release workflow" in status and not release_pipeline(root):
+            if "release workflow" in status and not publishes:
                 problems.append(
                     "ROADMAP.md names a release workflow and no workflow publishes releases"
                 )

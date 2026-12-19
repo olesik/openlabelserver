@@ -423,13 +423,11 @@ def test_the_publish_job_checksums_assets_and_creates_the_release() -> None:
     assert publish["needs"] == ["metadata", "images"]
     assert publish["permissions"]["contents"] == "write"
     assert "scripts/release_checksums.py" in checksum_run
-    assert "image-digest-*" in str(
-        next(
-            step
-            for step in steps
-            if step.get("uses", "").startswith("actions/download-artifact@")
-            and step.get("with", {}).get("pattern") == "image-digest-*"
-        )
+    assert any(
+        step.get("uses", "").startswith("actions/download-artifact@")
+        and step.get("with", {}).get("pattern") == "image-digest-*"
+        and step.get("with", {}).get("path") == "digests"
+        for step in steps
     )
     assert "release-assets/SHA256SUMS" in checksum_run
     assert "release-assets/release-manifest.json" in checksum_run

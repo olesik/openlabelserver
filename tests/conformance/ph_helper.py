@@ -76,6 +76,10 @@ def _is_number(value: Any) -> bool:
     )
 
 
+def _close(stored: Any, expected: float) -> bool:
+    return _is_number(stored) and abs(float(stored) - expected) <= TOLERANCE
+
+
 def _check_finite(value: Any, path: str = "document") -> None:
     if isinstance(value, float) and not math.isfinite(value):
         raise PHHelperError(f"{path} must be a finite number, not {value!r}")
@@ -92,7 +96,9 @@ def _schema_validator(path: Path) -> jsonschema.Draft7Validator:
 
 
 def _five_samples(value: Any, label: str) -> list[dict[str, float]]:
-    raw = value.get("samples") if isinstance(value, dict) else value
+    if not isinstance(value, Mapping):
+        raise PHHelperError(f"{label} must be an object")
+    raw = value.get("samples")
     if not isinstance(raw, list):
         raise PHHelperError(f"{label}.samples must be an array")
     if len(raw) != 5:
@@ -116,20 +122,19 @@ def _five_samples(value: Any, label: str) -> list[dict[str, float]]:
                 raise PHHelperError(
                     f"{label}.samples[{index}].{field} must be a finite number"
                 )
-        if sample["horizontal_length_mm"] <= 0:
-            raise PHHelperError(
-                f"{label}.samples[{index}].horizontal_length_mm must be greater than 0"
-            )
-        if sample["vertical_length_mm"] <= 0:
-            raise PHHelperError(
-                f"{label}.samples[{index}].vertical_length_mm must be greater than 0"
-            )
+        for field in ("horizontal_length_mm", "vertical_length_mm"):
+            if sample[field] <= 0:
+                raise PHHelperError(
+                    f"{label}.samples[{index}].{field} must be greater than 0"
+                )
         samples.append({field: float(sample[field]) for field in SAMPLE_FIELDS})
     return samples
 
 
 def _feed_samples(value: Any) -> list[dict[str, Any]]:
-    raw = value.get("samples") if isinstance(value, dict) else value
+    if not isinstance(value, Mapping):
+        raise PHHelperError("feed must be an object")
+    raw = value.get("samples")
     if not isinstance(raw, list):
         raise PHHelperError("feed.samples must be an array")
     if len(raw) != 10:
@@ -165,26 +170,23 @@ def _feed_samples(value: Any) -> list[dict[str, Any]]:
 
 
 def _median_set(samples: list[dict[str, float]]) -> dict[str, float]:
-    median = {
-        field: float(statistics.median(sample[field] for sample in samples))
-        for field in SAMPLE_FIELDS
-    }
+    def median(field: str) -> float:
+        return float(statistics.median(sample[field] for sample in samples))
+
+    horizontal = median("horizontal_length_mm")
+    vertical = median("vertical_length_mm")
     return {
-        "x_offset_mm": median["x_offset_mm"],
-        "y_offset_mm": median["y_offset_mm"],
-        "horizontal_length_mm": median["horizontal_length_mm"],
-        "vertical_length_mm": median["vertical_length_mm"],
+        "x_offset_mm": median("x_offset_mm"),
+        "y_offset_mm": median("y_offset_mm"),
+        "horizontal_length_mm": horizontal,
+        "vertical_length_mm": vertical,
         "horizontal_scale_error_pct": (
-            (median["horizontal_length_mm"] - NOMINAL_LENGTH_MM)
-            / NOMINAL_LENGTH_MM
-            * 100.0
+            (horizontal - NOMINAL_LENGTH_MM) / NOMINAL_LENGTH_MM * 100.0
         ),
         "vertical_scale_error_pct": (
-            (median["vertical_length_mm"] - NOMINAL_LENGTH_MM)
-            / NOMINAL_LENGTH_MM
-            * 100.0
+            (vertical - NOMINAL_LENGTH_MM) / NOMINAL_LENGTH_MM * 100.0
         ),
-        "skew_deg": median["skew_deg"],
+        "skew_deg": median("skew_deg"),
     }
 
 
@@ -334,7 +336,7 @@ def _validate_median_set(sample_set: Any, label: str) -> dict[str, float]:
     expected = _median_set(samples)
     for field, value in expected.items():
         stored = sample_set["median"][field]
-        if not _is_number(stored) or abs(float(stored) - value) > TOLERANCE:
+        if not _close(stored, value):
             raise PHHelperError(
                 f"{label}.median.{field} is {stored}; its samples give {value}"
             )
@@ -342,24 +344,30 @@ def _validate_median_set(sample_set: Any, label: str) -> dict[str, float]:
 
 
 def _check_result(
-    record: Mapping[str, Any],
-    requirement: str,
-    measured: dict[str, float],
-    passed: bool,
+    record: Mapping[str, Any], requirement: str, expected: Mapping[str, Any]
 ) -> None:
     entry = record["results"][requirement]
-    for field, value in measured.items():
-        stored = entry["measured"][field]
-        if not _is_number(stored) or abs(float(stored) - value) > TOLERANCE:
-            raise PHHelperError(
-                f"results.{requirement}.measured.{field} is {stored}; "
-                f"its samples give {value}"
-            )
-    expected_status = "pass" if passed else "fail"
-    if entry["status"] != expected_status:
+
+    def compare(
+        stored_values: Mapping[str, Any],
+        expected_values: Mapping[str, Any],
+        prefix: str,
+    ) -> None:
+        for field, expected_value in expected_values.items():
+            stored = stored_values[field]
+            path = f"{prefix}.{field}"
+            if isinstance(expected_value, Mapping):
+                compare(stored, expected_value, path)
+            elif not _close(stored, expected_value):
+                raise PHHelperError(
+                    f"{path} is {stored}; its samples give {expected_value}"
+                )
+
+    compare(entry["measured"], expected["measured"], f"results.{requirement}.measured")
+    if entry["status"] != expected["status"]:
         raise PHHelperError(
             f"results.{requirement}.status is {entry['status']}; "
-            f"the measured values give {expected_status}"
+            f"the measured values give {expected['status']}"
         )
 
 
@@ -374,10 +382,11 @@ def validate_record(record: Mapping[str, Any]) -> dict[str, Any]:
     except jsonschema.ValidationError as exc:
         raise PHHelperError(f"PH measurement record is invalid: {exc.message}") from exc
 
-    if record["fixture"]["sha256"] != _fixture_digest():
+    digest = _fixture_digest()
+    if record["fixture"]["sha256"] != digest:
         raise PHHelperError(
             f"fixture.sha256 is {record['fixture']['sha256']}; the published "
-            f"registration fixture digest is {_fixture_digest()}"
+            f"registration fixture digest is {digest}"
         )
     registration = _validate_median_set(record["registration"], "registration")
     before = _validate_median_set(record["calibration"]["before"], "calibration.before")
@@ -385,59 +394,15 @@ def validate_record(record: Mapping[str, Any]) -> dict[str, Any]:
     feed_samples = _feed_samples(record["feed"])
     spread = _feed_spread(feed_samples)
     stored_spread = record["feed"]["y_spread_mm"]
-    if not _is_number(stored_spread) or abs(float(stored_spread) - spread) > TOLERANCE:
+    if not _close(stored_spread, spread):
         raise PHHelperError(
             f"feed.y_spread_mm is {stored_spread}; its samples give {spread}"
         )
 
-    _check_result(
-        record,
-        "PH-101",
-        {
-            "x_offset_mm": registration["x_offset_mm"],
-            "y_offset_mm": registration["y_offset_mm"],
-        },
-        abs(registration["x_offset_mm"]) <= 0.5
-        and abs(registration["y_offset_mm"]) <= 0.5,
-    )
-    _check_result(
-        record,
-        "PH-102",
-        {
-            "horizontal_scale_error_pct": registration["horizontal_scale_error_pct"],
-            "vertical_scale_error_pct": registration["vertical_scale_error_pct"],
-        },
-        abs(registration["horizontal_scale_error_pct"]) <= 0.5
-        and abs(registration["vertical_scale_error_pct"]) <= 0.5,
-    )
-    _check_result(
-        record,
-        "PH-103",
-        {"skew_deg": registration["skew_deg"]},
-        abs(registration["skew_deg"]) <= 0.2,
-    )
-    _check_result(
-        record,
-        "PH-104",
-        {"y_spread_mm": spread},
-        spread <= 0.3,
-    )
-    ph105 = record["results"]["PH-105"]["measured"]
-    for slot, values in (("before", before), ("after", after)):
-        for field in ("x_offset_mm", "y_offset_mm"):
-            stored = ph105[slot][field]
-            if not _is_number(stored) or abs(float(stored) - values[field]) > TOLERANCE:
-                raise PHHelperError(
-                    f"results.PH-105.measured.{slot}.{field} is {stored}; "
-                    f"its samples give {values[field]}"
-                )
-    passed = abs(after["x_offset_mm"]) <= 0.5 and abs(after["y_offset_mm"]) <= 0.5
-    expected_status = "pass" if passed else "fail"
-    if record["results"]["PH-105"]["status"] != expected_status:
-        raise PHHelperError(
-            f"results.PH-105.status is {record['results']['PH-105']['status']}; "
-            f"the measured values give {expected_status}"
-        )
+    for requirement, expected in _results(
+        registration, spread, before, after
+    ).items():
+        _check_result(record, requirement, expected)
     return record
 
 

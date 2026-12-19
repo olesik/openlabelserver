@@ -30,6 +30,16 @@ class CompatibilityError(RuntimeError):
     """The gate could not read or parse a specification."""
 
 
+def _parse_document(text: str, label: str, *, use_json: bool) -> dict[str, Any]:
+    try:
+        data = json.loads(text) if use_json else yaml.safe_load(text)
+    except (yaml.YAMLError, json.JSONDecodeError) as exc:
+        raise CompatibilityError(f"cannot parse {label}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise CompatibilityError(f"{label} must contain an OpenAPI object")
+    return data
+
+
 def load_document(path: Path) -> dict[str, Any]:
     """Load an OpenAPI YAML or JSON document from disk."""
 
@@ -37,16 +47,8 @@ def load_document(path: Path) -> dict[str, Any]:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise CompatibilityError(f"cannot read {path}: {exc}") from exc
-    try:
-        if path.suffix.lower() in (".yaml", ".yml"):
-            data = yaml.safe_load(text)
-        else:
-            data = json.loads(text)
-    except (yaml.YAMLError, json.JSONDecodeError) as exc:
-        raise CompatibilityError(f"cannot parse {path}: {exc}") from exc
-    if not isinstance(data, dict):
-        raise CompatibilityError(f"{path} must contain an OpenAPI object")
-    return data
+    use_json = path.suffix.lower() not in (".yaml", ".yml")
+    return _parse_document(text, str(path), use_json=use_json)
 
 
 def read_git_document(ref: str, path: Path = OPENAPI_PATH) -> dict[str, Any]:
@@ -66,13 +68,7 @@ def read_git_document(ref: str, path: Path = OPENAPI_PATH) -> dict[str, Any]:
     if result.returncode != 0:
         detail = result.stderr.strip() or "git show failed"
         raise CompatibilityError(f"cannot read {relative} at {ref!r}: {detail}")
-    try:
-        data = yaml.safe_load(result.stdout)
-    except yaml.YAMLError as exc:
-        raise CompatibilityError(f"cannot parse {relative} at {ref!r}: {exc}") from exc
-    if not isinstance(data, dict):
-        raise CompatibilityError(f"{relative} at {ref!r} must contain an OpenAPI object")
-    return data
+    return _parse_document(result.stdout, f"{relative} at {ref!r}", use_json=False)
 
 
 def _pointer(document: Mapping[str, Any], pointer: str) -> Any:
@@ -177,8 +173,8 @@ def _compare_schema(
     if old_schema == new_schema:
         return
 
-    old_ref = old.get("$ref") if isinstance(old, Mapping) else None
-    new_ref = new.get("$ref") if isinstance(new, Mapping) else None
+    old_ref = old.get("$ref")
+    new_ref = new.get("$ref")
     if isinstance(old_ref, str) and not old_ref.startswith("#/") and old_ref != new_ref:
         problems.append(f"{location}: schema reference changed from {old_ref!r} to {new_ref!r}")
         return
@@ -186,12 +182,10 @@ def _compare_schema(
     old_types = _types(old_schema)
     new_types = _types(new_schema)
     if old_types != new_types:
-        changed = False
-        if context == "request":
-            changed = not old_types.issubset(new_types)
-        else:
-            changed = not new_types.issubset(old_types)
-        if changed:
+        compatible = (
+            old_types <= new_types if context == "request" else new_types <= old_types
+        )
+        if not compatible:
             problems.append(
                 f"{location}: type changed from {sorted(old_types)} to {sorted(new_types)}"
             )
@@ -204,37 +198,24 @@ def _compare_schema(
         if context == "request":
             for name in sorted(new_required - old_required):
                 problems.append(f"{location}: new required request property {name!r} was added")
-            for name in sorted(old_props):
-                if name not in new_props:
-                    problems.append(f"{location}: request property {name!r} was removed")
-                else:
-                    _compare_schema(
-                        old_props[name],
-                        new_props[name],
-                        old_document,
-                        new_document,
-                        f"{location}.{name}",
-                        context,
-                        problems,
-                    )
         else:
             for name in sorted(old_required - new_required):
                 problems.append(
                     f"{location}: response property {name!r} is no longer required"
                 )
-            for name in sorted(old_props):
-                if name not in new_props:
-                    problems.append(f"{location}: response property {name!r} was removed")
-                else:
-                    _compare_schema(
-                        old_props[name],
-                        new_props[name],
-                        old_document,
-                        new_document,
-                        f"{location}.{name}",
-                        context,
-                        problems,
-                    )
+        for name in sorted(old_props):
+            if name not in new_props:
+                problems.append(f"{location}: {context} property {name!r} was removed")
+            else:
+                _compare_schema(
+                    old_props[name],
+                    new_props[name],
+                    old_document,
+                    new_document,
+                    f"{location}.{name}",
+                    context,
+                    problems,
+                )
 
     if "items" in old_schema or "items" in new_schema:
         if "items" not in old_schema or "items" not in new_schema:
@@ -286,6 +267,35 @@ def _compare_schema(
     )
 
 
+def _compare_content(
+    old_content: Any,
+    new_content: Any,
+    old_document: Mapping[str, Any],
+    new_document: Mapping[str, Any],
+    removed_location: str,
+    schema_location: str,
+    context: str,
+    problems: list[str],
+) -> None:
+    if not isinstance(old_content, Mapping) or not isinstance(new_content, Mapping):
+        return
+    for media in sorted(old_content):
+        if media not in new_content:
+            problems.append(f"{removed_location}: media type {media!r} was removed")
+            continue
+        old_schema = (old_content[media] or {}).get("schema", {})
+        new_schema = (new_content[media] or {}).get("schema", {})
+        _compare_schema(
+            old_schema,
+            new_schema,
+            old_document,
+            new_document,
+            f"{schema_location} {media}",
+            context,
+            problems,
+        )
+
+
 def _compare_bounds(
     old: Mapping[str, Any],
     new: Mapping[str, Any],
@@ -293,34 +303,19 @@ def _compare_bounds(
     context: str,
     problems: list[str],
 ) -> None:
-    for key in ("minimum", "exclusiveMinimum"):
-        if key in old and key in new and old[key] != new[key]:
-            broken = new[key] > old[key] if context == "request" else new[key] < old[key]
-            if broken:
-                problems.append(
-                    f"{location}: {key} changed from {old[key]!r} to {new[key]!r}"
-                )
-    for key in ("maximum", "exclusiveMaximum"):
-        if key in old and key in new and old[key] != new[key]:
-            broken = new[key] < old[key] if context == "request" else new[key] > old[key]
-            if broken:
-                problems.append(
-                    f"{location}: {key} changed from {old[key]!r} to {new[key]!r}"
-                )
-    for key in ("minLength", "minItems"):
-        if key in old and key in new and old[key] != new[key]:
-            broken = new[key] > old[key] if context == "request" else new[key] < old[key]
-            if broken:
-                problems.append(
-                    f"{location}: {key} changed from {old[key]!r} to {new[key]!r}"
-                )
-    for key in ("maxLength", "maxItems"):
-        if key in old and key in new and old[key] != new[key]:
-            broken = new[key] < old[key] if context == "request" else new[key] > old[key]
-            if broken:
-                problems.append(
-                    f"{location}: {key} changed from {old[key]!r} to {new[key]!r}"
-                )
+    for keys, tightens_up in (
+        (("minimum", "exclusiveMinimum"), True),
+        (("maximum", "exclusiveMaximum"), False),
+        (("minLength", "minItems"), True),
+        (("maxLength", "maxItems"), False),
+    ):
+        for key in keys:
+            if key in old and key in new and old[key] != new[key]:
+                tighter = new[key] > old[key] if tightens_up else new[key] < old[key]
+                if tighter == (context == "request"):
+                    problems.append(
+                        f"{location}: {key} changed from {old[key]!r} to {new[key]!r}"
+                    )
     for key in ("pattern", "multipleOf"):
         if old.get(key) != new.get(key):
             problems.append(f"{location}: {key} changed from {old.get(key)!r} to {new.get(key)!r}")
@@ -493,22 +488,16 @@ def _compare_operation(
                 problems.append(f"{label}: request body became required")
             old_content = old_body.get("content") or {}
             new_content = new_body.get("content") or {}
-            if isinstance(old_content, Mapping) and isinstance(new_content, Mapping):
-                for media in sorted(old_content):
-                    if media not in new_content:
-                        problems.append(f"{label}: request media type {media!r} was removed")
-                        continue
-                    old_schema = (old_content[media] or {}).get("schema", {})
-                    new_schema = (new_content[media] or {}).get("schema", {})
-                    _compare_schema(
-                        old_schema,
-                        new_schema,
-                        old_document,
-                        new_document,
-                        f"{label} request {media}",
-                        "request",
-                        problems,
-                    )
+            _compare_content(
+                old_content,
+                new_content,
+                old_document,
+                new_document,
+                f"{label}: request",
+                f"{label} request",
+                "request",
+                problems,
+            )
     elif new_body is not None and isinstance(new_body, Mapping) and new_body.get("required", False):
         problems.append(f"{label}: a required request body was added")
 
@@ -546,24 +535,16 @@ def _compare_operation(
                         )
             old_content = old_response.get("content") or {}
             new_content = new_response.get("content") or {}
-            if isinstance(old_content, Mapping) and isinstance(new_content, Mapping):
-                for media in sorted(old_content):
-                    if media not in new_content:
-                        problems.append(
-                            f"{label} response {status}: media type {media!r} was removed"
-                        )
-                        continue
-                    old_schema = (old_content[media] or {}).get("schema", {})
-                    new_schema = (new_content[media] or {}).get("schema", {})
-                    _compare_schema(
-                        old_schema,
-                        new_schema,
-                        old_document,
-                        new_document,
-                        f"{label} response {status} {media}",
-                        "response",
-                        problems,
-                    )
+            _compare_content(
+                old_content,
+                new_content,
+                old_document,
+                new_document,
+                f"{label} response {status}",
+                f"{label} response {status}",
+                "response",
+                problems,
+            )
 
 
 def check_compatibility(

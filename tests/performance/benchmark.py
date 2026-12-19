@@ -58,6 +58,10 @@ def _positive_number(value: Any) -> bool:
     )
 
 
+def _positive_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
 def load_thresholds(path: Path | str | None = None) -> dict[str, Any]:
     """Load and check the benchmark thresholds against the PF requirement set."""
 
@@ -72,12 +76,11 @@ def load_thresholds(path: Path | str | None = None) -> dict[str, Any]:
         raise BenchmarkError("thresholds profile must be CP-PERF")
     if data.get("conformance") != "1.0":
         raise BenchmarkError("thresholds conformance must be 1.0")
-    for key in ("warmups", "samples"):
-        value = data.get(key)
-        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-            raise BenchmarkError(f"thresholds {key} must be a non-negative integer")
-    if data["samples"] < 1:
-        raise BenchmarkError("thresholds samples must be at least 1")
+    warmups = data.get("warmups")
+    if isinstance(warmups, bool) or not isinstance(warmups, int) or warmups < 0:
+        raise BenchmarkError("thresholds warmups must be a non-negative integer")
+    if not _positive_int(data.get("samples")):
+        raise BenchmarkError("thresholds samples must be a positive integer")
     if not _positive_number(data.get("timeout_seconds")):
         raise BenchmarkError("thresholds timeout_seconds must be a positive number")
     requirements = data.get("requirements")
@@ -94,20 +97,15 @@ def load_thresholds(path: Path | str | None = None) -> dict[str, Any]:
             raise BenchmarkError(f"{requirement} needs exactly one of max or minimum")
         if has_max and not _positive_number(config["max"]):
             raise BenchmarkError(f"{requirement} max must be a positive number")
-        if has_min:
-            value = config["minimum"]
-            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-                raise BenchmarkError(f"{requirement} minimum must be a positive integer")
-        if requirement == "PF-104":
-            for key in ("clients", "requests_per_client"):
-                value = config.get(key)
-                if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-                    raise BenchmarkError(f"{requirement} {key} must be a positive integer")
-        if requirement == "PF-105":
-            for key in ("jobs", "clients"):
-                value = config.get(key)
-                if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-                    raise BenchmarkError(f"{requirement} {key} must be a positive integer")
+        if has_min and not _positive_int(config["minimum"]):
+            raise BenchmarkError(f"{requirement} minimum must be a positive integer")
+    for requirement, keys in {
+        "PF-104": ("clients", "requests_per_client"),
+        "PF-105": ("jobs", "clients"),
+    }.items():
+        for key in keys:
+            if not _positive_int(requirements[requirement].get(key)):
+                raise BenchmarkError(f"{requirement} {key} must be a positive integer")
     return data
 
 
@@ -270,8 +268,9 @@ def _free_port() -> int:
 class PerfServer:
     """A temporary uvicorn server with a temporary SQLite database."""
 
-    def __init__(self, *, startup_timeout: float = 30.0) -> None:
-        self.startup_timeout = startup_timeout
+    STARTUP_TIMEOUT = 30.0
+
+    def __init__(self) -> None:
         self.port = 0
         self.base_url = ""
         self._tempdir: tempfile.TemporaryDirectory[str] | None = None
@@ -310,7 +309,7 @@ class PerfServer:
             stdout=self._log,
             stderr=subprocess.STDOUT,
         )
-        deadline = time.monotonic() + self.startup_timeout
+        deadline = time.monotonic() + self.STARTUP_TIMEOUT
         while time.monotonic() < deadline:
             if self._process.poll() is not None:
                 raise BenchmarkError(
@@ -325,7 +324,7 @@ class PerfServer:
                 pass
             time.sleep(0.05)
         raise BenchmarkError(
-            f"the benchmark server did not answer within {self.startup_timeout}s: "
+            f"the benchmark server did not answer within {self.STARTUP_TIMEOUT}s: "
             f"{self._log_tail()}"
         )
 
@@ -373,13 +372,6 @@ class PerfServer:
                 return int(response.status), dict(response.headers.items()), response.read()
         except urllib.error.HTTPError as exc:
             return int(exc.code), dict(exc.headers.items()), exc.read()
-
-    def __enter__(self) -> PerfServer:
-        self.start()
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        self.stop()
 
 
 def _job_status(server: PerfServer, job_id: str, timeout: float = 30.0) -> str:
@@ -569,7 +561,7 @@ def bench_concurrent_jobs(
 ) -> dict[str, Any]:
     """PF-105: accept and complete one hundred concurrently queued jobs."""
 
-    _before, baseline_total = _all_jobs(server, timeout=min(timeout, 30.0))
+    _, baseline_total = _all_jobs(server, timeout=min(timeout, 30.0))
     barrier = threading.Barrier(clients)
     submission_body = {"template_id": template_id, "output": {"format": "pdf"}}
 
@@ -608,18 +600,15 @@ def bench_concurrent_jobs(
 
     target = set(accepted_ids)
     deadline = time.monotonic() + timeout
-    all_jobs: dict[str, dict[str, Any]] = {}
     final_total = baseline_total
     statuses: dict[str, str | None] = {job_id: None for job_id in target}
     while target:
-        all_jobs, final_total = _all_jobs(server, timeout=min(timeout, 30.0))
+        current_jobs, final_total = _all_jobs(server, timeout=min(timeout, 30.0))
         statuses = {
-            job_id: str(all_jobs.get(job_id, {}).get("status") or "") or None
+            job_id: current_jobs.get(job_id, {}).get("status")
             for job_id in target
         }
-        if all(
-            status in TERMINAL_JOB_STATUSES for status in statuses.values()
-        ):
+        if all(status in TERMINAL_JOB_STATUSES for status in statuses.values()):
             break
         if time.monotonic() >= deadline:
             break
