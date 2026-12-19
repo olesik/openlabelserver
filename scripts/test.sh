@@ -74,6 +74,9 @@ python3 -m pytest -q tests/test_conformance_mutations.py
 echo "==> Checking the suite's audit of its own claim and its raster comparison"
 python3 -m pytest -q tests/test_conformance_audit.py tests/test_conformance_rasters.py tests/test_compare_rasters.py
 
+echo "==> Testing the CP-PIPE pipeline and physical-output cases"
+python3 -m pytest -q tests/test_pipeline_cases.py
+
 echo "==> Checking the conformance job summary renderer"
 python3 scripts/conformance_summary.py --check
 
@@ -97,6 +100,12 @@ python3 -m pytest -q -rs tests/test_printing_cups.py
 
 echo "==> Testing printer discovery reconciliation and the printers resource"
 python3 -m pytest -q -rs tests/test_printing_discovery.py tests/test_printers.py
+
+echo "==> Testing the published PH registration fixture"
+python3 -m pytest -q tests/test_printing_registration.py
+
+echo "==> Testing the PH measurement procedure and record format"
+python3 -m pytest -q tests/test_ph_measurement_record.py
 
 echo "==> Measuring the printed label geometry on the peer"
 python3 -m pytest -q -rs tests/test_printing_geometry.py

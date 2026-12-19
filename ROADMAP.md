@@ -8,7 +8,7 @@ This document tracks planned work and current status. It complements [MILESTONES
 
 ## Current Status
 
-**Phase:** Waves 0–5 complete — specifications, platform scaffolding and CI, the renderer, the backend and printing are in place. Wave 6 (Frontend) has started with the Vue 3 application shell; its jobs screen lists, submits and reads render jobs, links a completed job's file and opens each job on its own page, its print jobs screen lists, filters, submits, reads and cancels print jobs, its preview screen shows what a stored template renders, its editor reads, edits and renders a stored template's document beside the form, its library screen lists the stored templates and opens one in the editor, and its assets screen lists, uploads, downloads and deletes the stored assets. A page that follows every change and physical print validation remain, and the `CP-PIPE` profile still needs a printer.
+**Phase:** Waves 0–5 complete — specifications, platform scaffolding and CI, the renderer, the backend and printing are in place. Wave 6 (Frontend) has started with the Vue 3 application shell; its jobs screen lists, submits and reads render jobs, links a completed job's file and opens each job on its own page, its print jobs screen lists, filters, submits, reads and cancels print jobs, its preview screen shows what a stored template renders, its editor reads, edits and renders a stored template's document beside the form, its library screen lists the stored templates and opens one in the editor, and its assets screen lists, uploads, downloads and deletes the stored assets. A page that follows every change remains, and the physical print checks report `not-tested` when no printer is available.
 
 OpenLabelServer is in early development. The public specifications are published and stable enough for conformance-driven implementation, and the renderer implements them for text, shapes, images, barcodes, QR codes and SVG artwork. The backend serves every operation API §8 publishes and executes the render and print jobs it accepts; printing discovers CUPS queues, applies the CalibrationSpec Section 7 transform and submits and reads back jobs over IPP; the frontend is a Vue 3 shell whose jobs, print jobs, preview, editor, library, assets, stocks, printers and calibration wizard screens read the API, with a page for each render job.
 
@@ -20,7 +20,7 @@ OpenLabelServer is in early development. The public specifications are published
 | CalibrationSpec v1.0 | Published (v1.0 draft) |
 | REST API v1.0 | Published (v1.0 draft) |
 | Conformance specification | Published (v1.0 draft) |
-| Conformance suite | Six profiles executed and claimed — `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND` and `CP-API`; see [CONFORMANCE.md](CONFORMANCE.md). `CP-PIPE` needs a printer and `CP-CLI` needs a client |
+| Conformance suite | Seven profiles executed and claimed — `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND`, `CP-API` and `CP-PIPE`; see [CONFORMANCE.md](CONFORMANCE.md). `CP-CLI` needs a client |
 | Reference implementation | Renderer implemented for text, shapes, images, barcodes, QR codes and SVG artwork (`renderer/`); backend serves API §8 and executes render and print jobs (`backend/`); printing discovers CUPS queues, applies calibration profiles and submits and reads back jobs over IPP (`printing/`); frontend shell in place (`frontend/`: Vue 3, Vue Router, nine screens — the jobs, print jobs, preview, editor, library, assets, stocks, printers and calibration wizard screens read the API — and a per-job render job page) |
 | Docker / CI | Platform scaffolding complete; release pipeline pending |
 
@@ -113,7 +113,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 
 - [ ] All specifications versioned with published schemas and examples
 - [x] Conformance specification and compliance test suite (profiles `CP-RS`,
-  `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND` and `CP-API` claimed in
+  `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND`, `CP-API` and `CP-PIPE` claimed in
   [CONFORMANCE.md](CONFORMANCE.md))
 - [x] Deterministic rendering verified across environments (`DT-102`: Linux and
   Windows match the published digests; the compressed path stays unpinned, see
@@ -197,6 +197,7 @@ are recorded here so they are not lost, and each names what would schedule it.
 | Harness patches private renderer attributes | `mutations.py` replaces `composition.object_matrix`, `composition._opacity`, `composition._hidden`, `pdf.write`, `fonts.Sfnt.subset`, `postscript._op` and `postscript._type42`; a rename breaks the harness loudly instead of skipping it, but the file needs the same edit, and `scripts/check_claim.py` reads this list from `MUTATIONS`, so a mutation that patches a new attribute fails CI until this row names it | Whenever those modules are refactored |
 | Compression-enabled golden artifact | Both published goldens set `output.compress: false` because deflate output can differ between zlib builds, so the default compressed path is byte-unpinned | When the zlib builds match across runners |
 | Artifact-level pagination | Page expansion is covered at the plan level; the artifact's page count and page order are not asserted | The first multi-page stock document |
+| Physical print measurements | The suite reads a measurement record from `OPENLABEL_PH_RECORD`; without a printer and record, `PH-101`–`PH-105` report `not-tested` with reason `no printer available` | A physical printer and a completed record from the published procedure |
 | Parallel case runner | 600 dpi rasterization across the suite dominates CI time; running cases concurrently would help, but risks flakiness in a suite whose value is determinism | When CI runtime starts blocking review |
 | Stale requirement counts | Two older changelog entries state "96 requirement entries: 92 pass, 4 not-tested", which the suite has since outgrown | Historical text; left alone until the next release |
 

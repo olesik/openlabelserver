@@ -494,7 +494,7 @@ Determinism is the property the platform exists to guarantee. These requirements
 
 ### 13.2 Physical output
 
-Physical verification requires a real printer and is reported as `not-tested` with a reason when unavailable. Measurement method: print the published registration fixture (a 100.0 mm crosshair and a full-label border) on the stock under test, condition the output, then measure five samples with a device accurate to `0.1` mm and report the median.
+Physical verification requires a real printer and is reported as `not-tested` with a reason when unavailable. Measurement method: print the published registration fixture ([registration_fixture.json](examples/registration_fixture.json), a 100.0 mm crosshair and a full-label border) on the stock under test, condition the output, then measure five samples with a device accurate to `0.1` mm and report the median. The complete measurement procedure and record format are published in [ph-measurement.md](ph-measurement.md), with the record schema in [ph_measurement_schema.json](ph_measurement_schema.json).
 
 | ID | Requirement | Verification |
 | :--- | :--- | :--- |

@@ -55,6 +55,29 @@ artifacts with Ghostscript, so the suite needs `gs` on `PATH` or
 `python3 tests/regression/publish.py` after an intentional change. See
 [regression/README.md](regression/README.md).
 
+## PH registration fixture
+
+[test_printing_registration.py](test_printing_registration.py) pins the published
+registration fixture for ConformanceSpec Section 13.2 (`specs/conformance/examples/registration_fixture.json`):
+it validates against the RenderSpec schema, carries a full-label border and a
+100.0 mm crosshair, and renders to PDF and PostScript with the declared 100.0 x
+150.0 mm page.
+
+[test_ph_measurement_record.py](test_ph_measurement_record.py) pins the published PH
+measurement procedure (`specs/conformance/ph-measurement.md`) and record format
+(`specs/conformance/ph_measurement_schema.json`, example
+`specs/conformance/examples/ph_measurement_record.json`): the example validates
+against the schema, names the fixture's SHA-256 digest, its five-sample medians and
+ten-label feed spread agree with its raw samples, its results copy those values
+against the published limits, and the schema rejects wrong sample counts, changed
+limits and missing results.
+
+[test_pipeline_cases.py](test_pipeline_cases.py) pins the `CP-PIPE` cases in
+`tests/conformance/pipeline_cases.py`: `PL-101` to `PL-103` pass against the
+backend and renderer, `PH-101` to `PH-105` report `not-tested` with reason
+`no printer available` when `OPENLABEL_PH_RECORD` is unset, pass against the
+published example record, and fail when a recorded sample is outside its limit.
+
 ## Printing peer
 
 [test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing
