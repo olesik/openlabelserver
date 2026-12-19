@@ -1,7 +1,8 @@
 """SQLite storage for the stored resources (API Spec §7.1, §8.3 to §8.7).
 
-`Database` owns the SQLite file the API's catalogs live in, and the tables in it are the
-SQLAlchemy models `backend/models.py` declares (B2 — Storage). `DocumentStore` is one
+`Database` owns the SQLite file the API's catalogs live in, opens it through the
+forward-only migrations in `backend/migrations.py`, and holds the tables the SQLAlchemy
+models `backend/models.py` declares (B2 — Storage). `DocumentStore` is one
 catalog of that file: templates, stocks and calibration profiles are each a catalog of
 domain documents, keyed by the identity API §9.3 normalizes. `AssetStore` is the
 `assets` table of the same file: an asset is a file rather than a domain document, so
@@ -42,11 +43,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from backend import auth
+from backend import auth, migrations
 from backend.models import (
     ApiKeyRecord,
     AssetRecord,
-    Base,
     CalibrationRecord,
     CatalogRecord,
     IdempotencyRecord,
@@ -269,9 +269,9 @@ class Database:
         self.engine = _create_engine(str(database))
         self.lock = threading.Lock()
         with self.lock:
-            # `create_all` checks for each table first, so a file an earlier version
-            # wrote keeps its rows and gains only the tables it does not have yet.
-            Base.metadata.create_all(self.engine)
+            # Forward-only migrations bring a file an earlier build wrote to this
+            # build's schema and preserve its rows (`backend/migrations.py`).
+            self.schema_version = migrations.migrate(self.engine)
 
     def session(self) -> Session:
         """A unit of work on this database; the caller holds `lock` around it.
