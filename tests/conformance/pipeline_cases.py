@@ -17,6 +17,8 @@ import json
 import os
 import statistics
 import sys
+from collections.abc import Callable
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +42,7 @@ from outcomes import NotTested  # noqa: E402
 CONFORMANCE = ROOT / "specs" / "conformance"
 RECORD_VARIABLE = "OPENLABEL_PH_RECORD"
 NO_PRINTER_REASON = "no printer available"
+TOLERANCE = 1e-6
 RECORD_SCHEMA = CONFORMANCE / "ph_measurement_schema.json"
 REGISTRATION_FIXTURE = CONFORMANCE / "examples" / "registration_fixture.json"
 RENDER_FIXTURE = ROOT / "tests" / "conformance" / "fixtures" / "renderspec" / "valid" / "minimal_valid.json"
@@ -226,6 +229,21 @@ def _record() -> dict[str, Any]:
     return record
 
 
+def _needs_record(
+    check: Callable[[dict[str, Any]], tuple[bool, str]],
+) -> Callable[[], tuple[bool, str]]:
+    """Run a PH check on the measurement record, or fail on a record error."""
+
+    @wraps(check)
+    def run() -> tuple[bool, str]:
+        try:
+            return check(_record())
+        except _RecordError as exc:
+            return False, str(exc)
+
+    return run
+
+
 def _medians(sample_set: dict[str, Any]) -> dict[str, float]:
     samples = sample_set["samples"]
     medians = {
@@ -238,22 +256,29 @@ def _medians(sample_set: dict[str, Any]) -> dict[str, float]:
             "skew_deg",
         )
     }
-    medians["horizontal_scale_error_pct"] = (
-        medians["horizontal_length_mm"] - 100.0
-    ) / 100.0 * 100.0
-    medians["vertical_scale_error_pct"] = (
-        medians["vertical_length_mm"] - 100.0
-    ) / 100.0 * 100.0
+    # The nominal length is 100.0 mm, so the scale error in percent is length - 100.0.
+    medians["horizontal_scale_error_pct"] = medians["horizontal_length_mm"] - 100.0
+    medians["vertical_scale_error_pct"] = medians["vertical_length_mm"] - 100.0
     return medians
 
 
-def _check_medians(sample_set: dict[str, Any], label: str) -> tuple[dict[str, float], str | None]:
-    expected = _medians(sample_set)
+def _copied_problem(
+    stored: dict[str, Any], expected: dict[str, float], label: str
+) -> str | None:
+    """A field that does not copy its calculated value, if one exists."""
+
     for field, value in expected.items():
-        stored = sample_set["median"][field]
-        if abs(stored - value) > 1e-6:
-            return expected, f"{label} median {field} is {stored} and its samples give {value}"
-    return expected, None
+        if abs(stored[field] - value) > TOLERANCE:
+            return f"{label} {field} is {stored[field]} and its samples give {value}"
+    return None
+
+
+def _check_medians(
+    sample_set: dict[str, Any], label: str
+) -> tuple[dict[str, float], str | None]:
+    expected = _medians(sample_set)
+    problem = _copied_problem(sample_set["median"], expected, f"{label} median")
+    return expected, problem
 
 
 def _status_problem(record: dict[str, Any], requirement: str, passed: bool) -> str | None:
@@ -264,17 +289,21 @@ def _status_problem(record: dict[str, Any], requirement: str, passed: bool) -> s
     return None
 
 
-def ph_registration() -> tuple[bool, str]:
+@_needs_record
+def ph_registration(record: dict[str, Any]) -> tuple[bool, str]:
     """PH-101: median registration offset is within 0.5 mm on each axis."""
 
-    try:
-        record = _record()
-    except _RecordError as exc:
-        return False, str(exc)
     medians, problem = _check_medians(record["registration"], "registration")
     if problem:
         return False, problem
     x, y = medians["x_offset_mm"], medians["y_offset_mm"]
+    problem = _copied_problem(
+        record["results"]["PH-101"]["measured"],
+        {"x_offset_mm": x, "y_offset_mm": y},
+        "PH-101 measured",
+    )
+    if problem:
+        return False, problem
     passed = abs(x) <= 0.5 and abs(y) <= 0.5
     problem = _status_problem(record, "PH-101", passed)
     if problem:
@@ -284,18 +313,25 @@ def ph_registration() -> tuple[bool, str]:
     return True, f"median offset ({x:.3f}, {y:.3f}) mm is within the 0.5 mm limit"
 
 
-def ph_scale() -> tuple[bool, str]:
+@_needs_record
+def ph_scale(record: dict[str, Any]) -> tuple[bool, str]:
     """PH-102: median scale error is within 0.5% over 100 mm on each axis."""
 
-    try:
-        record = _record()
-    except _RecordError as exc:
-        return False, str(exc)
     medians, problem = _check_medians(record["registration"], "registration")
     if problem:
         return False, problem
     horizontal = medians["horizontal_scale_error_pct"]
     vertical = medians["vertical_scale_error_pct"]
+    problem = _copied_problem(
+        record["results"]["PH-102"]["measured"],
+        {
+            "horizontal_scale_error_pct": horizontal,
+            "vertical_scale_error_pct": vertical,
+        },
+        "PH-102 measured",
+    )
+    if problem:
+        return False, problem
     passed = abs(horizontal) <= 0.5 and abs(vertical) <= 0.5
     problem = _status_problem(record, "PH-102", passed)
     if problem:
@@ -307,17 +343,19 @@ def ph_scale() -> tuple[bool, str]:
     return True, f"median scale error ({horizontal:.3f}%, {vertical:.3f}%) is within 0.5%"
 
 
-def ph_skew() -> tuple[bool, str]:
+@_needs_record
+def ph_skew(record: dict[str, Any]) -> tuple[bool, str]:
     """PH-103: median skew is within 0.2 degrees."""
 
-    try:
-        record = _record()
-    except _RecordError as exc:
-        return False, str(exc)
     medians, problem = _check_medians(record["registration"], "registration")
     if problem:
         return False, problem
     skew = medians["skew_deg"]
+    problem = _copied_problem(
+        record["results"]["PH-103"]["measured"], {"skew_deg": skew}, "PH-103 measured"
+    )
+    if problem:
+        return False, problem
     passed = abs(skew) <= 0.2
     problem = _status_problem(record, "PH-103", passed)
     if problem:
@@ -327,21 +365,28 @@ def ph_skew() -> tuple[bool, str]:
     return True, f"median skew {skew:.3f} degrees is within the 0.2 degree limit"
 
 
-def ph_feed_spread() -> tuple[bool, str]:
+@_needs_record
+def ph_feed_spread(record: dict[str, Any]) -> tuple[bool, str]:
     """PH-104: ten labels keep a feed-position spread within 0.3 mm."""
 
-    try:
-        record = _record()
-    except _RecordError as exc:
-        return False, str(exc)
     feed = record["feed"]
     labels = [sample["label"] for sample in feed["samples"]]
     if labels != list(range(1, 11)):
         return False, f"feed samples name labels {labels}, expected 1 to 10"
     positions = [sample["y_position_mm"] for sample in feed["samples"]]
     spread = max(positions) - min(positions)
-    if abs(feed["y_spread_mm"] - spread) > 1e-6:
-        return False, f"feed spread is {feed['y_spread_mm']} and its samples give {spread}"
+    problem = _copied_problem(
+        {"y_spread_mm": feed["y_spread_mm"]}, {"y_spread_mm": spread}, "feed"
+    )
+    if problem:
+        return False, problem
+    problem = _copied_problem(
+        record["results"]["PH-104"]["measured"],
+        {"y_spread_mm": spread},
+        "PH-104 measured",
+    )
+    if problem:
+        return False, problem
     passed = spread <= 0.3
     problem = _status_problem(record, "PH-104", passed)
     if problem:
@@ -351,19 +396,25 @@ def ph_feed_spread() -> tuple[bool, str]:
     return True, f"feed spread {spread:.3f} mm is within the 0.3 mm limit"
 
 
-def ph_calibration_residual() -> tuple[bool, str]:
+@_needs_record
+def ph_calibration_residual(record: dict[str, Any]) -> tuple[bool, str]:
     """PH-105: after calibration the median offset is within 0.5 mm on each axis."""
 
-    try:
-        record = _record()
-    except _RecordError as exc:
-        return False, str(exc)
     before, problem = _check_medians(record["calibration"]["before"], "calibration before")
     if problem:
         return False, problem
     after, problem = _check_medians(record["calibration"]["after"], "calibration after")
     if problem:
         return False, problem
+    measured = record["results"]["PH-105"]["measured"]
+    for slot, values in (("before", before), ("after", after)):
+        problem = _copied_problem(
+            measured[slot],
+            {"x_offset_mm": values["x_offset_mm"], "y_offset_mm": values["y_offset_mm"]},
+            f"PH-105 measured {slot}",
+        )
+        if problem:
+            return False, problem
     x, y = after["x_offset_mm"], after["y_offset_mm"]
     passed = abs(x) <= 0.5 and abs(y) <= 0.5
     problem = _status_problem(record, "PH-105", passed)

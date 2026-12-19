@@ -88,7 +88,7 @@ CHECKLIST_REASON = re.compile(
 # The bullet is read up to its closing "records)", so a profile added beside
 # `CP-API` is read as a claim of that profile too.
 CHECKLIST_API = re.compile(r"API Conformance \((.*?) records\)")
-CHECKLIST_PIPE = re.compile(r"Pipeline Conformance \(`(CP-[A-Z]+)`: (.+?) executed")
+CHECKLIST_PIPE = re.compile(r"Pipeline Conformance \(`(CP-[A-Z]+)`:")
 CHECKLIST_FAMILIES = re.compile(r"Renderer Conformance \(`(CP-[A-Z]+)`: (.+?) executed")
 CHECKLIST_FAMILY = re.compile(r"`([A-Z]{2})-\*`")
 CHECKLIST_OPEN = re.compile(r"`(CP-[A-Z]+)` remains open")

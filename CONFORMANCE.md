@@ -28,12 +28,11 @@ pass together with its reason.
 | `CP-API` | REST API server (`backend/main.py`), driven in process by `tests/conformance/api_cases.py` |
 | `CP-PIPE` | Print pipeline (`PL-101`–`PL-103`) and physical output (`PH-101`–`PH-105`), driven by `tests/conformance/pipeline_cases.py`; the PH cases report `not-tested` with reason `no printer available` when no printer measurement record is supplied |
 
-`CP-CLI` (API client) and `CP-PERF`
-(the optional performance profile) are **not
-claimed**. This repository ships no API client, so `CP-CLI` is not claimed either: its one requirement, `AP-113`, binds a
-client's tolerance of unknown response members and undocumented headers, and the
-test client the suite drives the server with is not a product. `CP-PERF` has no
-`PF-*` measurement harness.
+`CP-CLI` (API client) and `CP-PERF` (the optional performance profile) are
+**not claimed**. This repository ships no API client, so `CP-CLI` is not claimed
+either: its one requirement, `AP-113`, binds a client's tolerance of unknown
+response members and undocumented headers, and the test client the suite drives
+the server with is not a product. `CP-PERF` has no `PF-*` measurement harness.
 
 ## Report
 
@@ -65,9 +64,9 @@ and pass or fail against the record when one is supplied.
 This file is checked, not only read. `scripts/check_claim.py` compares the claimed
 table and the "not claimed" sentence with the profile table of ConformanceSpec §3
 and with `PROFILE_REQUIREMENTS`, the results table and the counts with
-`NOT_TESTED_REASONS`, `PRINTER_NOT_TESTED_REASONS` and `NOT_APPLICABLE_REASONS`, and — when `--report` names
-the report the suite wrote — the profiles, counts and non-pass results with that
-report. It reads [ROADMAP.md](ROADMAP.md) too: the conformance status row, the
+`NOT_TESTED_REASONS`, `PRINTER_NOT_TESTED_REASONS` and
+`NOT_APPLICABLE_REASONS`, and — when `--report` names the report the suite wrote —
+the profiles, counts and non-pass results with that report. It reads [ROADMAP.md](ROADMAP.md) too: the conformance status row, the
 v1.0 milestone and the deferred table must name the profiles the runner claims,
 and a checked milestone may not name a requirement the reason tables record as
 unobservable. The deferred table's harness row is held to `MUTATIONS` as well: it

@@ -124,9 +124,9 @@ NOT_APPLICABLE_REASONS = {
 # Requirements whose case exists but needs hardware the suite may not have. The
 # case reports `not-tested` with this reason when no printer measurement record is
 # supplied (`OPENLABEL_PH_RECORD`), and passes or fails when one is.
-NO_PRINTER_REASON = "no printer available"
 PRINTER_NOT_TESTED_REASONS = {
-    requirement: NO_PRINTER_REASON for requirement in _ids("PH", 101, 105)
+    requirement: pipeline_cases.NO_PRINTER_REASON
+    for requirement in _ids("PH", 101, 105)
 }
 
 
