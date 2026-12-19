@@ -110,6 +110,9 @@ python3 -m pytest -q tests/test_ph_measurement_record.py tests/test_ph_helper.py
 echo "==> Testing the performance benchmark thresholds, judging and report"
 python3 -m pytest -q tests/test_performance_benchmarks.py
 
+echo "==> Testing the release metadata, checksums and OpenAPI compatibility gate"
+python3 -m pytest -q tests/test_release.py tests/test_openapi_compatibility.py
+
 echo "==> Measuring the printed label geometry on the peer"
 python3 -m pytest -q -rs tests/test_printing_geometry.py
 
