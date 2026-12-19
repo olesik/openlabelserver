@@ -72,6 +72,12 @@ ten-label feed spread agree with its raw samples, its results copy those values
 against the published limits, and the schema rejects wrong sample counts, changed
 limits and missing results.
 
+[test_ph_helper.py](test_ph_helper.py) pins `tests/conformance/ph_helper.py`: it
+builds a schema-valid record from raw readings, recomputes medians, scale errors,
+feed spread and results, rejects non-finite values and wrong sample counts, and
+suggests a valid CalibrationSpec profile whose offset, scale and rotation invert
+the calibration-before medians.
+
 ## Printing peer
 
 [test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing

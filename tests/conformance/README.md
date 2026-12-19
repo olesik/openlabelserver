@@ -179,6 +179,7 @@ tests/conformance/
 ├── rules.py           Schema plus semantic checks, one rule per requirement ID
 ├── qr_reader.py       ISO/IEC 18004 reader for the RO-108 raster check
 ├── barcode_reader.py  ISO/IEC 15417/16388/15420/16390/16389/15438 readers for RO-107
+├── ph_helper.py       PH record builder, validator and CalibrationSpec suggester
 └── fixtures/
     ├── renderspec/{valid,invalid}/
     ├── stockspec/{valid,invalid}/
@@ -199,6 +200,30 @@ python3 tests/conformance/runner.py --json        # ConformanceSpec report
 The runner exits non-zero if any case fails and prints the requirement, the
 fixture and the observed result. It runs from `scripts/test.sh`, so the
 **Specification Tests** workflow covers it on every push and pull request.
+
+## PH measurement helper
+
+`ph_helper.py` turns raw PH readings into a record that passes
+`specs/conformance/ph_measurement_schema.json` and checks the medians, scale
+errors, feed spread and results against the samples. It also suggests a valid
+CalibrationSpec profile from the calibration-before medians:
+
+```bash
+python3 tests/conformance/ph_helper.py raw_readings.json \
+  --record ph_measurement_record.json \
+  --profile suggested_calibration.json
+```
+
+Raw readings have the record metadata plus the raw sample arrays; derived
+medians, `y_spread_mm` and `results` are recomputed. The helper fills the
+published fixture digest and a UTC timestamp when they are omitted. The profile
+uses the inverse of the measured offset, scale and skew: `offset` negates the
+medians, `scale` is `100.0 / median length` on each axis and `rotation.angle` is
+`-median skew_deg`. The suggestion is a starting correction, so apply it and
+verify the residual with `PH-105`.
+
+The helper work is pinned by `tests/test_ph_helper.py`, and the procedure is
+described in [specs/conformance/ph-measurement.md](../../specs/conformance/ph-measurement.md#7-building-a-record-and-suggesting-a-calibrationspec-profile).
 
 ## Section 18 fixture coverage
 

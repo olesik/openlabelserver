@@ -112,3 +112,25 @@ The `measured` values must agree with the calculated medians and spread from the
 1. It validates against [ph_measurement_schema.json](ph_measurement_schema.json).
 2. Every stored median, scale error, and feed spread equals the value calculated from its samples.
 3. Every `results` entry copies the matching calculated values and its `status` agrees with the published limit.
+
+## 7. Building a record and suggesting a CalibrationSpec profile
+
+The helper [tests/conformance/ph_helper.py](../../tests/conformance/ph_helper.py) turns raw readings into a validated record and suggests a CalibrationSpec profile from the calibration-before medians. It validates the record and the suggested profile against their published schemas, rejects non-finite values, wrong sample counts, wrong feed label order and a fixture digest that does not match the published fixture.
+
+The raw readings use the same fields as the record, with the raw `samples` in `registration`, `feed` and `calibration` and without the derived `median`, `y_spread_mm` or `results` values. The helper computes those values from the samples; it also ignores them if they are present in the input. When `fixture` is omitted, it uses `ph_registration_fixture` and the SHA-256 digest of [examples/registration_fixture.json](examples/registration_fixture.json). When `recorded_at` is omitted, it uses the current UTC time.
+
+```bash
+python3 tests/conformance/ph_helper.py raw_readings.json \
+  --record ph_measurement_record.json \
+  --profile suggested_calibration.json
+```
+
+The record goes to stdout unless `--record PATH` names a file. `--profile PATH` also writes the suggested CalibrationSpec profile. `--profile-id`, `--profile-name`, `--printer-identifier`, `--calibrated-by` and `--scope` override the defaults. The default profile id comes from `calibration.profile.id` and the default printer identifier comes from `hardware.printer_identifier`, then `hardware.printer`. A printer identifier with characters outside the CalibrationSpec pattern needs `--printer-identifier`.
+
+The suggested profile corrects the measured error in `calibration.before.median`, which is the before-calibration set `PH-105` uses:
+
+- `transform.offset.x = -x_offset_mm` and `transform.offset.y = -y_offset_mm` (CalibrationSpec §6.4.1: the correction is the inverse of the measured error).
+- `transform.scale.x = 100.0 / horizontal_length_mm` and `transform.scale.y = 100.0 / vertical_length_mm` (the inverse of the measured length ratio over the nominal `100.0` mm arm).
+- `transform.rotation.angle = -skew_deg` (the inverse of the measured clockwise skew).
+
+The profile has `metadata.calibration_method: "measured"`, `metadata.calibrated_by: "openlabelserver-ph-helper"` by default, `scope: "page"` by default and `enabled: true`. It does not set a `target`, so it applies to the identified printer at CalibrationSpec §8 precedence level 3 unless a target is added. The suggestion is a starting correction, not proof of conformance: apply it, print a new after-calibration set and use `PH-105` to verify the residual error.
