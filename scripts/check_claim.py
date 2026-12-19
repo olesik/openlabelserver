@@ -590,6 +590,10 @@ def check_status_rows(
                     "ROADMAP.md says the release pipeline is pending and a workflow "
                     "publishes releases"
                 )
+            if "release workflow" in status and not release_pipeline(root):
+                problems.append(
+                    "ROADMAP.md names a release workflow and no workflow publishes releases"
+                )
         else:
             problems.append(
                 f"ROADMAP.md's status table lists {area!r}, which scripts/check_claim.py "
