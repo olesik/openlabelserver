@@ -22,5 +22,6 @@ Supplementary documentation for OpenLabelServer.
 | Completion criteria | [CHECKLIST.md](../CHECKLIST.md) |
 | Current roadmap | [ROADMAP.md](../ROADMAP.md) |
 | Contributor guide | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| API versioning and deprecation policy | [development/api-versioning.md](development/api-versioning.md) |
 
 When documentation conflicts, **published specifications in `specs/` win**.

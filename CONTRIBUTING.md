@@ -22,6 +22,7 @@ Read these documents:
 | [CHECKLIST.md](CHECKLIST.md) | Project completion criteria |
 | [AGENTS.md](AGENTS.md) | Guidance for contributors and AI agents |
 | [docs/development/setup.md](docs/development/setup.md) | Local environment and the checks to run before a pull request |
+| [docs/development/api-versioning.md](docs/development/api-versioning.md) | API versioning, deprecation, compatibility gate and release policy |
 | [specs/](specs/) | Published specifications |
 
 A contributor should be able to implement a feature using only the documents above and the published specifications, without tribal knowledge.
@@ -188,7 +189,19 @@ bash scripts/test.sh   # schemas, OpenAPI, examples, unit tests, conformance
 
 `scripts/lint.sh` uses `shellcheck`, `actionlint`, `ruff`, `yamllint` and
 `hadolint` from `PATH`; [.github/workflows/lint.yml](.github/workflows/lint.yml)
-installs the same tools. Install the Python ones with
+installs the same tools.
+
+Before you push a change to `specs/api/openapi.yaml`, compare it with the base
+branch. Breaking changes need a new major URI prefix (see
+[docs/development/api-versioning.md](docs/development/api-versioning.md)):
+
+```bash
+git fetch origin main
+python3 scripts/check_openapi_compatibility.py --base-ref origin/main
+```
+
+The same gate runs in the **OpenAPI Compatibility** CI job and in the release
+metadata job. Install the Python ones with
 `python3 -m pip install ruff yamllint pyyaml`, and `shellcheck` with
 `python3 -m pip install shellcheck-py` (put the executable on `PATH`).
 

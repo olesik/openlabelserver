@@ -118,7 +118,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 - [x] Deterministic rendering verified across environments (`DT-102`: Linux and
   Windows match the published digests; the compressed path stays unpinned, see
   [Tech Debt and Follow-Up Work](#tech-debt-and-follow-up-work))
-- [ ] Stable REST API with documented versioning and migration policy
+- [ ] Stable REST API with documented versioning and migration policy (the policy and OpenAPI compatibility gate are in [docs/development/api-versioning.md](docs/development/api-versioning.md); API stability remains open)
 - [ ] Complete user and developer documentation
 - [ ] Performance targets met (see CHECKLIST.md)
 - [ ] Third-party implementations feasible using only published specs

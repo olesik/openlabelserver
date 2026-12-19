@@ -170,6 +170,43 @@ jobs:
           path: rasters
           if-no-files-found: error
 
+  openapi-compatibility:
+    name: OpenAPI Compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install -r docker/ci/requirements.txt
+
+      - name: Check the OpenAPI contract for breaking changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            git fetch --no-tags origin "${PR_BASE_REF}:refs/remotes/origin/${PR_BASE_REF}"
+            base_ref="origin/${PR_BASE_REF}"
+          else
+            base_ref="${PUSH_BEFORE}"
+          fi
+          if [[ -z "${base_ref}" || "${base_ref}" =~ ^0+$ ]]; then
+            echo "No base commit to compare against; skipping the comparison for a new branch."
+            exit 0
+          fi
+          python3 scripts/check_openapi_compatibility.py --base-ref "${base_ref}"
+
   performance:
     name: Performance
     runs-on: ubuntu-latest
