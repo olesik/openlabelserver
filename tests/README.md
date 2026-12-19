@@ -72,6 +72,12 @@ ten-label feed spread agree with its raw samples, its results copy those values
 against the published limits, and the schema rejects wrong sample counts, changed
 limits and missing results.
 
+[test_ph_helper.py](test_ph_helper.py) pins `tests/conformance/ph_helper.py`: it
+builds a schema-valid record from raw readings, recomputes medians, scale errors,
+feed spread and results, rejects non-finite values and wrong sample counts, and
+suggests a valid CalibrationSpec profile whose offset, scale and rotation invert
+the calibration-before medians.
+
 [test_pipeline_cases.py](test_pipeline_cases.py) pins the `CP-PIPE` cases in
 `tests/conformance/pipeline_cases.py`: `PL-101` to `PL-103` pass against the
 backend and renderer, `PH-101` to `PH-105` report `not-tested` with reason

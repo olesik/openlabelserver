@@ -181,6 +181,7 @@ tests/conformance/
 ├── report.py               Shared Section 16 report builder and CR-1–CR-7 validator
 ├── pipeline_cases.py       In-process CP-PIPE checks against backend/ and renderer/
 ├── measurement_cases.py    PH-101–PH-105 record checks shared by both runners
+├── ph_helper.py            PH record builder, validator and CalibrationSpec suggester
 ├── outcomes.py             NotTested outcome carrying the CR-5 reason
 ├── http_runner.py          Black-box HTTP runner CLI for CP-API and CP-PIPE
 ├── http_client.py          Stdlib HTTP/multipart transport used by http_runner.py
@@ -215,6 +216,30 @@ OPENLABEL_PH_RECORD=specs/conformance/examples/ph_measurement_record.json \
 The runner exits non-zero if any case fails and prints the requirement, the
 fixture and the observed result. It runs from `scripts/test.sh`, so the
 **Specification Tests** workflow covers it on every push and pull request.
+
+## PH measurement helper
+
+`ph_helper.py` turns raw PH readings into a record that passes
+`specs/conformance/ph_measurement_schema.json` and checks the medians, scale
+errors, feed spread and results against the samples. It also suggests a valid
+CalibrationSpec profile from the calibration-before medians:
+
+```bash
+python3 tests/conformance/ph_helper.py raw_readings.json \
+  --record ph_measurement_record.json \
+  --profile suggested_calibration.json
+```
+
+Raw readings have the record metadata plus the raw sample arrays; derived
+medians, `y_spread_mm` and `results` are recomputed. The helper fills the
+published fixture digest and a UTC timestamp when they are omitted. The profile
+uses the inverse of the measured offset, scale and skew: `offset` negates the
+medians, `scale` is `100.0 / median length` on each axis and `rotation.angle` is
+`-median skew_deg`. The suggestion is a starting correction, so apply it and
+verify the residual with `PH-105`.
+
+The helper work is pinned by `tests/test_ph_helper.py`, and the procedure is
+described in [specs/conformance/ph-measurement.md](../../specs/conformance/ph-measurement.md#7-building-a-record-and-suggesting-a-calibrationspec-profile).
 
 ## Black-box HTTP runner
 
