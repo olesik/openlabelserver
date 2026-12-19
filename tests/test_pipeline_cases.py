@@ -103,3 +103,22 @@ def test_a_record_outside_the_limit_fails_its_ph_case(
 
     assert not ok
     assert "exceeds the 0.5 mm limit" in detail
+
+
+def test_a_record_whose_result_does_not_copy_its_samples_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    record = json.loads(RECORD.read_text(encoding="utf-8"))
+    record["results"]["PH-101"]["measured"]["x_offset_mm"] = 0.25
+    record["results"]["PH-105"]["measured"]["after"]["x_offset_mm"] = 0.2
+    path = tmp_path / "record.json"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.setenv(pipeline_cases.RECORD_VARIABLE, str(path))
+
+    ok, detail = pipeline_cases.ph_registration()
+    assert not ok
+    assert "PH-101 measured x_offset_mm" in detail
+
+    ok, detail = pipeline_cases.ph_calibration_residual()
+    assert not ok
+    assert "PH-105 measured after x_offset_mm" in detail

@@ -132,8 +132,8 @@ def test_a_result_row_without_a_reason_is_caught() -> None:
 
 
 def test_an_unclaimed_profile_the_sentence_omits_is_caught() -> None:
-    broken = CLAIM.replace(" and `CP-PERF`\n(the optional performance profile)", "")
-    broken = broken.replace(" `CP-PERF` has no\n`PF-*` measurement harness.", "")
+    broken = CLAIM.replace(" and `CP-PERF` (the optional performance profile)", "")
+    broken = broken.replace(" `CP-PERF` has no `PF-*` measurement harness.", "")
     assert "CP-PERF" in " ".join(check(broken))
 
 
