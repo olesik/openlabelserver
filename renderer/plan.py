@@ -141,10 +141,16 @@ Op = Fill | Stroke | Text | Image
 
 @dataclass(frozen=True)
 class Body:
-    """One label body: the region it may ink and the operations inside it."""
+    """One label body: the region it may ink and the operations inside it.
+
+    `shape` and `corner_radius` carry StockSpec Section 5.3's die-cut shape; the
+    default rectangle keeps the plain bounding-box clip of `RT-104`.
+    """
 
     clip: Box
     ops: tuple[Op, ...]
+    shape: str = "rectangle"
+    corner_radius: float = 0.0
 
 
 @dataclass(frozen=True)

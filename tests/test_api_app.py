@@ -829,6 +829,31 @@ def test_validate_reports_schema_failures_as_validation_errors(client: TestClien
         _validator("ProblemDetails").validate(body)
 
 
+def test_validate_rejects_non_finite_geometry_as_a_validation_error(
+    client: TestClient,
+) -> None:
+    nested = _render_document()
+    nested["layers"][0]["objects"][1]["width"] = float("inf")
+    for document, field in (
+        ({**_render_document(), "page": {"width": float("nan"), "height": 30.0}}, "page.width"),
+        (nested, "layers[0].objects[1].width"),
+    ):
+        response = client.post(
+            VALIDATE,
+            content=json.dumps(document, allow_nan=True),
+            headers={"content-type": "application/json"},
+        )
+
+        assert response.status_code == 422
+        body = response.json()
+        assert body["type"] == "https://openlabelserver.org/errors/validation-error"
+        assert any(
+            entry["field"] == field and entry["code"] == "CN-101"
+            for entry in body["errors"]
+        )
+        _validator("ProblemDetails").validate(body)
+
+
 def test_validate_rejects_a_document_whose_id_differs_from_the_path(client: TestClient) -> None:
     # RFC-0001: the path id is the identity the document is validated against.
     document = _render_document()

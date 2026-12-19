@@ -14,9 +14,9 @@ the shapes well defined (a `round` label is square and a corner radius never
 exceeds half the smaller side), so the region is computed directly from the
 declared numbers.
 
-`Clip.contains` answers whether a point may be drawn. It is the predicate a
-rasterizer or content-stream writer applies per pixel or per path point, which
-is how the two requirements are verified while no output backend exists.
+`Clip.contains` answers whether a point may be drawn, and `Clip.outline`
+returns the same boundary as page-space vector paths for the PDF and PostScript
+writers to clip each label body to.
 """
 
 from __future__ import annotations
@@ -26,6 +26,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from renderer import geometry
+from renderer.coordinates import Affine
+from renderer.geometry import Subpath
 from renderer.layout import EDGE_TOLERANCE, Box, stock_frames
 
 Point = tuple[float, float]
@@ -71,6 +74,27 @@ class Clip:
             return dx * dx + dy * dy <= 1.0 + EDGE_TOLERANCE
         return True
 
+    def outline(self) -> tuple[Subpath, ...]:
+        """The clip boundary as page-space vector paths, for PDF and PostScript."""
+
+        box = self.boundary
+        if self.shape == "rounded-rectangle":
+            paths = geometry.rectangle(
+                box.width, box.height, self.corner_radius, self.corner_radius
+            )
+            placement = Affine.translation(box.x, box.y)
+        elif self.shape == "round":
+            radius = box.width / 2.0
+            paths = geometry.circle(radius)
+            placement = Affine.translation(box.x + radius, box.y + box.height / 2.0)
+        elif self.shape == "oval":
+            paths = geometry.ellipse(box.width / 2.0, box.height / 2.0)
+            placement = Affine.translation(box.x + box.width / 2.0, box.y + box.height / 2.0)
+        else:
+            paths = geometry.rectangle(box.width, box.height)
+            placement = Affine.translation(box.x, box.y)
+        return tuple(_placed(subpath, placement) for subpath in paths)
+
     def _in_rounded_rectangle(self, x: float, y: float) -> bool:
         radius = self.corner_radius
         if radius <= 0.0:
@@ -85,6 +109,28 @@ class Clip:
         if centre_x is None or centre_y is None:
             return True
         return math.hypot(x - centre_x, y - centre_y) <= radius + EDGE_TOLERANCE
+
+
+def _placed(subpath: Subpath, placement: Affine) -> Subpath:
+    """One path moved into page coordinates."""
+
+    segments: list[geometry.Segment] = []
+    for segment in subpath.segments:
+        if isinstance(segment, geometry.Line):
+            segments.append(geometry.Line(placement.apply(segment.end)))
+        else:
+            segments.append(
+                geometry.Curve(
+                    placement.apply(segment.control1),
+                    placement.apply(segment.control2),
+                    placement.apply(segment.end),
+                )
+            )
+    return Subpath(
+        start=placement.apply(subpath.start),
+        segments=tuple(segments),
+        closed=subpath.closed,
+    )
 
 
 def label_clip(box: Box, *, shape: str = "rectangle", corner_radius: float = 0.0) -> Clip:
