@@ -327,6 +327,27 @@ matched carries no operation, because §8 publishes none for it, though its path
 outcome are still logged. The entrypoint runs uvicorn with `--no-access-log`, so the
 structured line is the only request record.
 
+## Database migrations, backup and retention
+
+The SQLite schema has a version in `PRAGMA user_version`. `backend/storage.py` runs the
+forward-only migrations in `backend/migrations.py` when it opens the database, so an
+old file keeps its rows and gains what later versions added. A file whose schema
+version is newer than the build supports is refused with an error.
+
+`backend/maintenance.py` and `scripts/database.py` are the operator tools; the REST
+API publishes none of these operations:
+
+- `python3 scripts/database.py migrate catalog.sqlite` applies pending migrations.
+- `python3 scripts/database.py backup catalog.sqlite backup.sqlite` copies a running
+database with SQLite's online backup API and checks its integrity.
+- `python3 scripts/database.py restore backup.sqlite catalog.sqlite --force` verifies
+a backup and replaces the target. Stop the service first.
+- `python3 scripts/database.py prune catalog.sqlite --job-days 30 --asset-days 30`
+removes old finished jobs, their outputs and tracking rows, expired tokens and
+idempotency records, and unreferenced old assets. Add `--dry-run` to only count them.
+
+See [docs/development/database.md](../docs/development/database.md) for details.
+
 ## Running locally
 
 ```bash

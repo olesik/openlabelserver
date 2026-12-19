@@ -7,7 +7,7 @@ Supplementary documentation for OpenLabelServer.
 | Directory | Contents |
 |-----------|----------|
 | [architecture/](architecture/) | System architecture and project contract |
-| [development/](development/) | Setup, branching, coding standards, AI agent notes |
+| [development/](development/) | Setup, branching, coding standards, AI agent notes, database operations |
 | [adr/](adr/) | Architecture Decision Records |
 | [roadmap/](roadmap/) | Historical roadmap notes |
 | [specifications/](specifications/) | Legacy specification drafts (superseded by [specs/](../specs/)) |
@@ -22,5 +22,6 @@ Supplementary documentation for OpenLabelServer.
 | Completion criteria | [CHECKLIST.md](../CHECKLIST.md) |
 | Current roadmap | [ROADMAP.md](../ROADMAP.md) |
 | Contributor guide | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| Database migrations, backup and retention | [development/database.md](development/database.md) |
 
 When documentation conflicts, **published specifications in `specs/` win**.
