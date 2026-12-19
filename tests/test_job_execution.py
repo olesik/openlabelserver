@@ -249,6 +249,61 @@ def test_a_named_stock_discards_the_templates_inline_stock() -> None:
         assert _painted_text(pdf) == 5
 
 
+def test_a_round_named_stock_clips_the_rendered_label_shape() -> None:
+    app = main.create_app()
+    with TestClient(app) as client:
+        app.state.render_queue.stop()
+        template = {
+            "renderspec": "1.0",
+            "id": TEMPLATE,
+            "name": "Round Label Bleed",
+            "page": {"width": 50.8, "height": 50.8},
+            "layers": [
+                {
+                    "id": "base",
+                    "name": "Base",
+                    "objects": [
+                        {
+                            "id": "bleed",
+                            "type": "rect",
+                            "x": 0.0,
+                            "y": 0.0,
+                            "width": 50.8,
+                            "height": 50.8,
+                            "fill_color": "#000000",
+                        }
+                    ],
+                }
+            ],
+        }
+        stock = {
+            "stockspec": "1.0",
+            "metadata": {"id": "round-stock", "name": "Round Stock"},
+            "page": {"width": 70.8, "height": 70.8},
+            "label": {"width": 50.8, "height": 50.8, "shape": "round"},
+            "grid": {"rows": 1, "columns": 1},
+            "margins": {"left": 10.0, "top": 10.0, "right": 10.0, "bottom": 10.0},
+            "pitch": {"horizontal": 50.8, "vertical": 50.8},
+        }
+        assert client.post("/v1/templates", json=template).status_code == 201
+        assert client.post("/v1/stocks", json=stock).status_code == 201
+        job = client.post(
+            JOB_COLLECTION,
+            json={"template_id": TEMPLATE, "stock_id": "round-stock", "data": [{}]},
+        ).json()
+
+        assert app.state.render_queue.run_once() is True
+
+        assert client.get(f"{JOB_COLLECTION}/{job['id']}").json()["status"] == "completed"
+        pdf = client.get(f"{JOB_COLLECTION}/{job['id']}/output").content
+        start = pdf.index(b"stream\n") + len(b"stream\n")
+        end = pdf.index(b"\nendstream", start)
+        content = zlib.decompress(pdf[start:end])
+        assert b"re W n" not in content
+        assert b" c\n" in content
+        assert b"W n" in content
+
+
 def test_the_started_queue_renders_an_accepted_job() -> None:
     app = main.create_app()
     with TestClient(app) as client:

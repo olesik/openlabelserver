@@ -811,6 +811,8 @@ def display_pages(
     *,
     typefaces: _Fonts | None = None,
     pictures: assets.Registry | None = None,
+    label_shape: str = "rectangle",
+    corner_radius: float = 0.0,
 ) -> tuple[Page, ...]:
     """The pages a validated document renders, each with its label bodies.
 
@@ -846,6 +848,8 @@ def display_pages(
                 Body(
                     clip=clip,
                     ops=_ops(document, record, origin, space, typefaces, pictures),
+                    shape=label_shape,
+                    corner_radius=corner_radius,
                 )
             )
         pages.append(Page(box=page, bodies=tuple(bodies)))
@@ -891,9 +895,7 @@ def _transformed(
             if per_label:
                 origin = Affine.translation(body.clip.x, body.clip.y)
                 local = origin @ matrix @ Affine.translation(-body.clip.x, -body.clip.y)
-            bodies.append(
-                Body(clip=body.clip, ops=tuple(_placed(op, local) for op in body.ops))
-            )
+            bodies.append(replace(body, ops=tuple(_placed(op, local) for op in body.ops)))
         placed.append(Page(box=page.box, bodies=tuple(bodies)))
     return tuple(placed)
 
@@ -904,6 +906,8 @@ def artifact(
     format: str | None = None,
     transform: Sequence[float] | None = None,
     per_label: bool = False,
+    label_shape: str = "rectangle",
+    corner_radius: float = 0.0,
 ) -> bytes:
     """Render one document to PDF or PostScript bytes (`RO-101`-`RO-110`).
 
@@ -914,7 +918,10 @@ def artifact(
     `transform` is `[a, b, c, d, e, f]` composed into every operation after layout
     and before emission, and `per_label` reads it in each label body's own frame
     rather than the page's — the page plan is what carries it, so both writers emit
-    the transformed coordinates and neither sees a second document.
+    the transformed coordinates and neither sees a second document. `label_shape`
+    and `corner_radius` carry a named StockSpec's label shape into each grid
+    body's clip, because API §9.2.1 deliberately omits the shape from the
+    translated RenderSpec geometry.
     """
 
     accepted = renderspec.parse(document)
@@ -925,7 +932,13 @@ def artifact(
 
     typefaces = _Fonts(accepted)
     pictures = assets.Registry(accepted)
-    pages = display_pages(accepted, typefaces=typefaces, pictures=pictures)
+    pages = display_pages(
+        accepted,
+        typefaces=typefaces,
+        pictures=pictures,
+        label_shape=label_shape,
+        corner_radius=corner_radius,
+    )
     if transform is not None:
         pages = _transformed(pages, Affine.from_matrix(transform), per_label=per_label)
     faces = typefaces.faces()

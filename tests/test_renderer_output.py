@@ -635,6 +635,48 @@ def test_a_stock_body_clips_to_its_frame() -> None:
     assert page.bodies[0].clip == Box(5.0, 5.0, 40.0, 20.0)
 
 
+@pytest.mark.parametrize(
+    ("shape", "corner_radius"),
+    (("round", 0.0), ("rounded-rectangle", 6.0), ("oval", 0.0)),
+)
+def test_a_non_rectangular_label_shape_clips_the_body_in_both_writers(
+    shape: str, corner_radius: float
+) -> None:
+    spec = document(
+        [rect("bleed", width=50.8, height=50.8, fill_color="#000000")],
+        width=70.8,
+        height=70.8,
+        stock={
+            "width": 50.8,
+            "height": 50.8,
+            "rows": 1,
+            "columns": 1,
+            "margin_left": 10.0,
+            "margin_top": 10.0,
+            "horizontal_pitch": 50.8,
+            "vertical_pitch": 50.8,
+        },
+        data=[{}],
+    )
+    (page,) = output.display_pages(
+        spec, label_shape=shape, corner_radius=corner_radius
+    )
+    body = page.bodies[0]
+    assert (body.shape, body.corner_radius) == (shape, corner_radius)
+
+    content = _content(output.artifact(spec, label_shape=shape, corner_radius=corner_radius))
+    assert b"10 10 50.8 50.8 re W n" not in content
+    assert b" c\n" in content
+    assert b"W n" in content
+
+    program = output.artifact(
+        spec, format="postscript", label_shape=shape, corner_radius=corner_radius
+    )
+    assert b"rectclip" not in program
+    assert b"curveto" in program
+    assert b"clip\n" in program
+
+
 def image(asset_id: str = "mark", **props: Any) -> dict[str, Any]:
     return {
         "id": "photo",
