@@ -1,0 +1,33 @@
+{
+  "conformance": "1.0",
+  "profile": "CP-PERF",
+  "warmups": 1,
+  "samples": 5,
+  "timeout_seconds": 180,
+  "requirements": {
+    "PF-101": {
+      "metric": "render_ms",
+      "max": 500.0
+    },
+    "PF-102": {
+      "metric": "preview_ms",
+      "max": 250.0
+    },
+    "PF-103": {
+      "metric": "peak_rss_mb",
+      "max": 512.0
+    },
+    "PF-104": {
+      "metric": "max_response_ms",
+      "max": 1000.0,
+      "clients": 10,
+      "requests_per_client": 10
+    },
+    "PF-105": {
+      "metric": "completed_jobs",
+      "minimum": 100,
+      "jobs": 100,
+      "clients": 100
+    }
+  }
+}

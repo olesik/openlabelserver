@@ -32,7 +32,9 @@ pass together with its reason.
 **not claimed**. This repository ships no API client, so `CP-CLI` is not claimed
 either: its one requirement, `AP-113`, binds a client's tolerance of unknown
 response members and undocumented headers, and the test client the suite drives
-the server with is not a product. `CP-PERF` has no `PF-*` measurement harness.
+the server with is not a product. The optional performance benchmarks run in the
+separate **Performance** job and publish their own JSON report, not the conformance
+report.
 
 ## Report
 
@@ -48,7 +50,10 @@ CONFORMANCE_REPORT=conformance-report.json bash scripts/test.sh
 The **Specification Tests** workflow uploads it as the `conformance-report`
 artifact and renders it as the run's job summary, one row per claimed profile with
 its pass, fail, not-tested and not-applicable counts. A report covers a whole
-profile, so `--json` cannot be combined with `--filter`.
+profile, so `--json` cannot be combined with `--filter`. The separate
+**Performance** workflow job runs `tests/performance/benchmark.py` and uploads
+`performance-report.json`; it measures the optional performance targets outside
+this report and does not change the claim.
 
 `runner.py` audits its own bookkeeping before it runs a case: a requirement of a
 claimed profile with neither a case nor a recorded reason, a case naming a check
@@ -189,8 +194,10 @@ macOS and arm64 are not among the two environments.
   [specs/conformance/ph-measurement.md](specs/conformance/ph-measurement.md) produce
   the record the cases check. The geometry peer measures the print path up to the
   device input, and nothing here claims paper.
-- **Performance.** The `PF-*` targets are not measured by the suite and are not
-  claimed.
+- **Performance.** The `PF-*` targets are measured by the separate **Performance**
+  job (`tests/performance/benchmark.py`) and are reported in
+  `performance-report.json`, not in the conformance report; the optional performance
+  profile remains unclaimed here.
 
 ## Reproducing
 
