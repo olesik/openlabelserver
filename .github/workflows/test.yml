@@ -170,6 +170,32 @@ jobs:
           path: rasters
           if-no-files-found: error
 
+  performance:
+    name: Performance
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install -r docker/ci/requirements.txt
+
+      - name: Run the CP-PERF benchmarks
+        run: python3 tests/performance/benchmark.py --report performance-report.json
+
+      - name: Upload the performance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-report
+          path: performance-report.json
+          if-no-files-found: error
+
   determinism-windows:
     name: Determinism (Windows)
     runs-on: windows-latest
