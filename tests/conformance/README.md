@@ -176,15 +176,24 @@ nothing to exercise for the same reason.
 
 ```text
 tests/conformance/
-├── cases.json         Declared cases: requirement, document, expected outcome
-├── runner.py          Case runner, the computational checks and the claim audit
-├── pipeline_cases.py  CP-PIPE checks for the print pipeline and PH measurement record
-├── outcomes.py        NotTested outcome carrying the CR-5 reason
-├── mutations.py       Named renderer breakages that the cases must catch
-├── rules.py           Schema plus semantic checks, one rule per requirement ID
-├── qr_reader.py       ISO/IEC 18004 reader for the RO-108 raster check
-├── barcode_reader.py  ISO/IEC 15417/16388/15420/16390/16389/15438 readers for RO-107
-├── ph_helper.py       PH record builder, validator and CalibrationSpec suggester
+├── cases.json              Declared cases: requirement, document, expected outcome
+├── runner.py               In-process case runner, checks and claim audit
+├── report.py               Shared Section 16 report builder and CR-1–CR-7 validator
+├── pipeline_cases.py       In-process CP-PIPE checks against backend/ and renderer/
+├── measurement_cases.py    PH-101–PH-105 record checks shared by both runners
+├── ph_helper.py            PH record builder, validator and CalibrationSpec suggester
+├── outcomes.py             NotTested outcome carrying the CR-5 reason
+├── http_runner.py          Black-box HTTP runner CLI for CP-API and CP-PIPE
+├── http_client.py          Stdlib HTTP/multipart transport used by http_runner.py
+├── http_support.py         Fixtures, credentials, polling, PDF/PPM helpers
+├── http_checks_protocol.py CN-* and AP-* HTTP checks
+├── http_checks_resources.py AR-* HTTP checks
+├── http_checks_jobs.py     AJ-* and AQ-* HTTP checks
+├── http_checks_pipe.py     PL-* and PH-* HTTP checks
+├── mutations.py            Named renderer breakages that the cases must catch
+├── rules.py                Schema plus semantic checks, one rule per requirement ID
+├── qr_reader.py            ISO/IEC 18004 reader for the RO-108 raster check
+├── barcode_reader.py       ISO/IEC 15417/16388/15420/16390/16389/15438 readers for RO-107
 └── fixtures/
     ├── renderspec/{valid,invalid}/
     ├── stockspec/{valid,invalid}/
@@ -231,6 +240,51 @@ verify the residual with `PH-105`.
 
 The helper work is pinned by `tests/test_ph_helper.py`, and the procedure is
 described in [specs/conformance/ph-measurement.md](../../specs/conformance/ph-measurement.md#7-building-a-record-and-suggesting-a-calibrationspec-profile).
+
+## Black-box HTTP runner
+
+`http_runner.py` tests any OpenLabelServer-compatible server from a base URL and
+credentials. It imports no backend, renderer or FastAPI test client: every check
+sends HTTP requests and writes the ConformanceSpec §16 report for `CP-API` and
+`CP-PIPE`, validated against the schema and CR-1 to CR-7 before it is written.
+
+```bash
+python3 tests/conformance/http_runner.py \
+  --base-url http://127.0.0.1:8000 \
+  --api-key ols_admin_key --bearer admin-token \
+  --viewer-bearer viewer-token \
+  --report conformance-report.json
+```
+
+The same values can come from `OPENLABEL_BASE_URL`, `OPENLABEL_API_KEY`,
+`OPENLABEL_BEARER`, `OPENLABEL_USERNAME`/`OPENLABEL_PASSWORD`,
+`OPENLABEL_VIEWER_API_KEY`, `OPENLABEL_VIEWER_BEARER` and
+`OPENLABEL_VIEWER_USERNAME`/`OPENLABEL_VIEWER_PASSWORD`. A `--username` and
+`--password` pair is exchanged with `POST /v1/auth/token` when authentication is
+enabled. A viewer credential is needed only for the role and `403` checks; those
+checks report `not-tested` with that reason when it is absent. When the server
+reports authentication disabled, credential-enforcement checks report
+`not-tested` rather than failing an unconfigured layer.
+
+A `--run-id` prefix keeps created resource ids unique; the runner deletes every
+template, stock, calibration, asset and API key it created, and cancels pending
+jobs, in a `finally` block. `--timeout` bounds both per-request waits and job
+polling. `--report PATH` writes the JSON report to a file (otherwise it goes to
+stdout) and the process exits non-zero only when a requirement reports `fail`.
+
+Printer-dependent checks use a printer already listed or one returned by
+`POST /v1/printers/discover`; when CUPS is unavailable they report `not-tested`
+with that reason. `PL-103` rasterizes the round-label PDF with Ghostscript to
+probe the corners; when Ghostscript is absent (`OPENLABEL_GS` or `gs`), it
+reports `not-tested`. `PH-101` to `PH-105` use the same measurement-record
+checks and `OPENLABEL_PH_RECORD` variable as the in-process suite.
+
+`CP-PIPE` inherits the `CP-RND` and `CP-CE` requirement lists by profile rule 2.
+The HTTP runner reports those renderer-internal and calibration-engine entries as
+`not-tested` with the reason that they need in-process or artifact evidence it
+does not collect. `AJ-103` is unreachable through valid StockSpec documents and
+`PL-101` needs pipeline instrumentation, so both carry their reasons; `AP-114` is
+`not-applicable` unless the server enforces rate limiting.
 
 ## Section 18 fixture coverage
 
