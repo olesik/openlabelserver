@@ -506,15 +506,15 @@ def test_a_frontend_manifest_with_a_dependency_is_caught(tmp_path: Path) -> None
 
 def test_a_phase_line_naming_a_claimed_profile_is_caught() -> None:
     broken = ROADMAP.replace(
-        "the `CP-PIPE` profile still needs a printer",
-        "the `CP-API` profile still needs a printer",
+        "the physical print checks",
+        "the `CP-API` profile",
     )
     problems = " ".join(check(roadmap=broken))
     assert "CP-API" in problems and "phase line" in problems
 
 
 def test_a_phase_line_naming_an_undefined_profile_is_caught() -> None:
-    broken = ROADMAP.replace("the `CP-PIPE` profile", "the `CP-FOO` profile")
+    broken = ROADMAP.replace("the physical print checks", "the `CP-FOO` profile")
     problems = " ".join(check(roadmap=broken))
     assert "CP-FOO" in problems and "does not define" in problems
 
@@ -522,7 +522,7 @@ def test_a_phase_line_naming_an_undefined_profile_is_caught() -> None:
 def test_a_phase_line_promising_a_printer_while_ph_is_claimed_is_caught() -> None:
     problems = " ".join(
         check_claim.check_phase_line(
-            ROADMAP,
+            "**Phase:** physical print validation needs a printer",
             check_claim.specification_profiles(SPEC),
             ["CP-RS"],
             {"CP-RS": ["PH-101"]},
