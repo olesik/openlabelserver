@@ -1,9 +1,12 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { routes } from "../src/router/index.js";
 import JobsView from "../src/views/JobsView.vue";
+
+// The poll interval the jobs screen waits on, as `JobsView.vue` sets it.
+const POLL_MS = 1000;
 
 function page(jobs, { index = 1, count = jobs.length, pages = 1 } = {}) {
   return {
@@ -63,7 +66,19 @@ async function mounted() {
   return wrapper;
 }
 
+async function advance(ms = POLL_MS) {
+  await vi.advanceTimersByTimeAsync(ms);
+  await flushPromises();
+}
+
+beforeEach(() => {
+  // `setImmediate` stays real, so `flushPromises` still settles while the
+  // screen's poll interval is the only faked timer.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -388,5 +403,93 @@ describe("the jobs screen", () => {
     expect(fetch.mock.calls[4][0]).toBe("/v1/render-jobs?page=1");
     expect(wrapper.find("tbody tr").text()).toContain("rnd_a");
     expect(wrapper.find(".jobs__pager").exists()).toBe(false);
+  });
+
+  it("reads a pending page again until every job finishes and then stops", async () => {
+    const fetch = fetches(
+      answer({ body: page([job()]) }),
+      answer({ body: page([job({ status: "processing", progress: 50 })]) }),
+      answer({ body: page([job({ status: "completed", progress: 100 })]) }),
+    );
+    const wrapper = await mounted();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wrapper.find("tbody tr").text()).toContain("queued");
+
+    await advance();
+    expect(fetch.mock.calls[1][0]).toBe("/v1/render-jobs?page=1");
+    expect(wrapper.find("tbody tr").text()).toContain("processing");
+    expect(wrapper.find("tbody button").text()).toBe("Cancel");
+
+    await advance();
+    expect(fetch.mock.calls[2][0]).toBe("/v1/render-jobs?page=1");
+    expect(wrapper.find("tbody tr").text()).toContain("completed");
+    expect(wrapper.find("tbody button").exists()).toBe(false);
+
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(wrapper.text()).not.toContain("Reading render jobs…");
+  });
+
+  it("keeps the table on screen while an automatic read is on its way", async () => {
+    let finish;
+    const fetch = vi.fn();
+    fetch.mockResolvedValueOnce(answer({ body: page([job()]) }));
+    fetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const wrapper = await mounted();
+
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("tbody tr").text()).toContain("queued");
+    expect(wrapper.text()).not.toContain("Reading render jobs…");
+
+    finish(answer({ body: page([job({ status: "completed", progress: 100 })]) }));
+    await flushPromises();
+    expect(wrapper.find("tbody tr").text()).toContain("completed");
+  });
+
+  it("stops automatic reads when the server refuses a pending read", async () => {
+    const detail = "The render queue is not running.";
+    const fetch = fetches(
+      answer({ body: page([job()]) }),
+      answer({
+        status: 503,
+        type: "application/problem+json",
+        body: {
+          type: "https://openlabelserver.org/errors/service-unavailable",
+          title: "Service Unavailable",
+          status: 503,
+          detail,
+        },
+      }),
+    );
+    const wrapper = await mounted();
+
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("[role='alert']").text()).toContain(detail);
+    expect(wrapper.find("tbody tr").text()).toContain("queued");
+
+    await advance();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops reading a pending page when the screen is left", async () => {
+    const fetch = fetches(
+      answer({ body: page([job()]) }),
+      answer({ body: page([job({ status: "processing" })]) }),
+    );
+    const wrapper = await mounted();
+
+    wrapper.unmount();
+    await advance();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

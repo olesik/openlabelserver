@@ -3,7 +3,8 @@
     <h1>Jobs</h1>
     <p>
       The render jobs the server holds, one page at a time, newest first. Each
-      status is the one the server last recorded; press Refresh to read it again.
+      pending job reads this page again once a second after each answer until it
+      finishes; press Refresh to read it now.
     </p>
 
     <form class="jobs__form" @submit.prevent="submit">
@@ -137,9 +138,12 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 
 import { request, url } from "../api/client.js";
+
+// A pending job reads the current page again one second after each answer.
+const POLL_MS = 1000;
 
 // API Spec §8.7 rule 3: the formats the server renders.
 const formats = ["pdf", "postscript"];
@@ -170,6 +174,35 @@ const cancelled = ref(null);
 const status = ref("");
 const templateId = ref("");
 const format = ref(formats[0]);
+let pollTimer = null;
+let readSeq = 0;
+let active = true;
+
+/** Stop the automatic read this screen scheduled, if any. */
+function clearPoll() {
+  if (pollTimer !== null) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
+/**
+ * Read the current page again after one interval while it holds a pending job.
+ * A page with no queued or processing job stops without another request.
+ */
+function schedulePoll() {
+  clearPoll();
+  if (!active || !jobs.value.some(canCancel)) {
+    return;
+  }
+  const seq = readSeq;
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    if (seq === readSeq) {
+      load(pagination.value.page, { quiet: true });
+    }
+  }, POLL_MS);
+}
 
 /**
  * Keep what one page of the §6.2 envelope says, so the pager and the counts on
@@ -195,20 +228,43 @@ function read(page) {
  * has outgrown — a cancel that removed its last row, most often — so the screen
  * steps back one page instead of reporting an empty catalog.
  */
-async function load(page = pagination.value.page) {
-  loading.value = true;
-  problem.value = null;
+async function readPage(page) {
+  const answer = await read(page);
+  if (answer.data.length === 0 && answer.pagination.has_previous) {
+    return read(answer.pagination.page - 1);
+  }
+  return answer;
+}
+
+/**
+ * Read one page and, while it holds a pending job, schedule the next read.
+ * An automatic read keeps the table on screen rather than showing the reading
+ * line; a refused read stops the automatic reads and shows the server reason.
+ */
+async function load(page = pagination.value.page, { quiet = false } = {}) {
+  clearPoll();
+  const seq = ++readSeq;
+  if (!quiet) {
+    loading.value = true;
+    problem.value = null;
+  }
   try {
-    const answer = await read(page);
-    if (answer.data.length === 0 && answer.pagination.has_previous) {
-      apply(await read(answer.pagination.page - 1));
-    } else {
-      apply(answer);
+    const answer = await readPage(page);
+    if (seq !== readSeq) {
+      return;
     }
+    problem.value = null;
+    apply(answer);
+    schedulePoll();
   } catch (error) {
-    problem.value = error;
+    if (seq === readSeq) {
+      clearPoll();
+      problem.value = error;
+    }
   } finally {
-    loading.value = false;
+    if (seq === readSeq && !quiet) {
+      loading.value = false;
+    }
   }
 }
 
@@ -260,6 +316,8 @@ function jobPath(job) {
  * about the cancel having taken effect.
  */
 async function cancel(job) {
+  clearPoll();
+  readSeq += 1;
   cancelling.value = job.id;
   problem.value = null;
   accepted.value = null;
@@ -273,6 +331,7 @@ async function cancel(job) {
     problem.value = error;
   } finally {
     cancelling.value = null;
+    schedulePoll();
   }
 }
 
@@ -295,6 +354,12 @@ function outputName(job) {
 }
 
 onMounted(load);
+
+onBeforeUnmount(() => {
+  active = false;
+  readSeq += 1;
+  clearPoll();
+});
 </script>
 
 <style scoped>

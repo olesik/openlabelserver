@@ -3,8 +3,9 @@
     <h1>Render job</h1>
     <p>
       One render job (API Spec §8.7). The screen reads the job the server stored
-      and shows the status and output it last recorded; press Refresh to read it
-      again.
+      and shows the status and output it last recorded. A pending job reads it
+      again once a second after each answer until it finishes; press Refresh to
+      read it now.
     </p>
     <p class="render-job__back"><RouterLink to="/jobs">Back to jobs</RouterLink></p>
 
@@ -83,6 +84,9 @@ import { request, url } from "../api/client.js";
 // a finished job is the 409 the cancel operation publishes.
 const cancellable = new Set(["queued", "processing"]);
 
+// A pending job reads itself again one second after each answer.
+const POLL_MS = 1000;
+
 const route = useRoute();
 const jobId = computed(() => String(route.params.job_id ?? ""));
 const job = ref(null);
@@ -90,30 +94,65 @@ const loading = ref(false);
 const cancelling = ref(false);
 const problem = ref(null);
 const cancelled = ref(null);
+let pollTimer = null;
 let readSeq = 0;
+let active = true;
+
+/** Stop the automatic read this page scheduled, if any. */
+function clearPoll() {
+  if (pollTimer !== null) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
+/**
+ * Read a pending job again after one interval. A finished job stops without
+ * another request.
+ */
+function schedulePoll() {
+  clearPoll();
+  if (!active || !job.value || !canCancel(job.value)) {
+    return;
+  }
+  const seq = readSeq;
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    if (seq === readSeq) {
+      load({ quiet: true });
+    }
+  }, POLL_MS);
+}
 
 /**
  * Read the job with `GET /v1/render-jobs/{job_id}` (API §8.7). The request
- * counter keeps an older answer from replacing a newer read or a cancel.
+ * counter keeps an older answer from replacing a newer read or a cancel. An
+ * automatic read keeps the fields on screen and shows no reading line.
  */
-async function load() {
+async function load({ quiet = false } = {}) {
+  clearPoll();
   const seq = ++readSeq;
-  loading.value = true;
-  cancelling.value = false;
-  problem.value = null;
-  cancelled.value = null;
+  if (!quiet) {
+    loading.value = true;
+    cancelling.value = false;
+    problem.value = null;
+    cancelled.value = null;
+  }
   try {
     const answer = await request(`/render-jobs/${encodeURIComponent(jobId.value)}`);
     if (seq === readSeq) {
       job.value = answer;
+      problem.value = null;
+      schedulePoll();
     }
   } catch (error) {
     if (seq === readSeq) {
+      clearPoll();
       problem.value = error;
       job.value = null;
     }
   } finally {
-    if (seq === readSeq) {
+    if (seq === readSeq && !quiet) {
       loading.value = false;
     }
   }
@@ -128,6 +167,7 @@ function canCancel(target) {
  * and show the job the server answers with.
  */
 async function cancel(target) {
+  clearPoll();
   const seq = ++readSeq;
   cancelling.value = true;
   problem.value = null;
@@ -147,6 +187,7 @@ async function cancel(target) {
   } finally {
     if (seq === readSeq) {
       cancelling.value = false;
+      schedulePoll();
     }
   }
 }
@@ -180,10 +221,16 @@ function outputName(target) {
   return `${target.id}.${extension}`;
 }
 
-watch(jobId, load, { immediate: true });
+watch(
+  jobId,
+  () => load(),
+  { immediate: true },
+);
 
 onBeforeUnmount(() => {
+  active = false;
   readSeq += 1;
+  clearPoll();
 });
 </script>
 

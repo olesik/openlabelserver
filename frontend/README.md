@@ -23,7 +23,9 @@ uploads, downloads and deletes the stored assets, the printers screen lists
 the discovered printer queues, reads their capabilities and refreshes discovery,
 the calibration wizard screen lists the stored calibration profiles and walks
 through storing or replacing one, and the print jobs screen lists print jobs,
-submits one, reads one job's details and cancels a pending job.
+submits one, reads one job's details and cancels a pending job. The jobs list,
+the per-job render job page and an open print job details panel read pending
+jobs again after each answer until they finish.
 
 ## Development
 
@@ -82,6 +84,12 @@ cancel shows its `409` detail, and a page that came back empty while earlier
 pages hold jobs is read again from the page before it, so a cancel that empties
 the page does not claim the catalog is empty.
 
+While the page holds a `queued` or `processing` job, the screen reads that page
+again through `GET /v1/render-jobs` one second after each answer until no pending
+job remains. An automatic read keeps the table on screen instead of showing the
+reading line; a read the server refuses stops the automatic reads and shows the
+problem, and leaving the screen stops them too. Refresh reads the page at once.
+
 A completed job links to `/v1/render-jobs/{job_id}/output`, the operation API
 Spec §8.7 publishes, or to the `output_url` the job gave when it published one.
 The link is built by `url()` in `src/api/client.js`, so the download is the file
@@ -100,15 +108,21 @@ shows `None yet` otherwise. A `queued` or `processing` job has a Cancel button
 that sends `DELETE /v1/render-jobs/{job_id}`, shows
 `Cancelled <id>. The server now reports <status>.` and displays the job the
 server answered with; a refused cancel shows its `409` detail and keeps the job.
-Refresh reads the job again, a failed read shows the problem document's `detail`
-and `errors`, and leaving the page ignores an answer still on its way.
+While the job is `queued` or `processing`, the page reads
+`GET /v1/render-jobs/{job_id}` again one second after each answer until the job
+is completed, failed or cancelled. An automatic read keeps the fields on screen;
+a refused read stops the automatic reads and shows the problem document's
+`detail` and `errors`, and leaving the page ignores an answer still on its way.
+Refresh reads the job at once.
 
 `tests/renderJob.test.js` mounts the page at `/jobs/<id>` and pins every field,
 the dashes for omitted fields, the PostScript download through §8.7, Cancel for
-`queued` and `processing` only, a failed job's error, a refused cancel, and a
-failed read read again on Refresh. `tests/jobs.test.js` pins the job link from
-the jobs list. The browser smoke test opens `/jobs/rnd_missing` against the stub
-API, which answers the `404` problem.
+`queued` and `processing` only, a failed job's error, a refused cancel, a failed
+read read again on Refresh, and a pending job read again until it finishes, kept
+visible while the automatic read runs, and stopped on refusal or when the page is
+left. `tests/jobs.test.js` pins the job link from the jobs list and the list's
+automatic reads while a job is pending. The browser smoke test opens
+`/jobs/rnd_missing` against the stub API, which answers the `404` problem.
 
 ## Print jobs
 
@@ -140,7 +154,12 @@ Each row has a Details button, which reads `GET /v1/print-jobs/{job_id}`
 (API §8.8) and shows the status, progress, printer, template, stock, calibration,
 copies, creation time, update time, completion time and failure under the table.
 Close closes the panel, and a newer press or Close ignores an older answer still
-on its way. A refused read shows the server's problem. A job that is `queued`,
+on its way. While the open job is `queued`, `rendering` or `printing`, the panel
+reads `GET /v1/print-jobs/{job_id}` again one second after each answer until the
+job is completed, failed or cancelled. Close, a newer Details press, a filter
+change, a submission, a cancel of that job and leaving the screen stop the
+automatic reads. An automatic read keeps the panel on screen, and a refused read
+stops the automatic reads and shows the server's problem. A job that is `queued`,
 `rendering` or `printing` also has a Cancel button, which sends
 `DELETE /v1/print-jobs/{job_id}` and shows `Cancelled <id>. The server now reports
 <status>.`, then reads the current page again; a page that came back empty while
@@ -152,9 +171,11 @@ table columns and dashes, the empty catalog, paging, the step back from an empty
 page, the status filter and its six statuses, the full and minimal submissions,
 the copies and id refusals, the refused submission with its code and tied
 profiles, the Details panel and its stale-answer guard, a refused Details read,
-Cancel for the three pending statuses, a refused cancel, the step back after a
-cancel empties the page, and a failed read with Refresh. The browser smoke test
-opens `/print-jobs` against the stub API, which answers an empty print job list.
+a pending Details read again until the job finishes while the panel stays on
+screen, stopping after Close or leaving the screen and on a refused read, Cancel
+for the three pending statuses, a refused cancel, the step back after a cancel
+empties the page, and a failed read with Refresh. The browser smoke test opens
+`/print-jobs` against the stub API, which answers an empty print job list.
 
 ## Library
 
