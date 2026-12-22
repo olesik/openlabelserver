@@ -24,7 +24,7 @@ express, so a specification change that weakens a rule breaks the suite.
 | CalibrationSpec | `CS-101`–`CS-112`, `CS-118`, `CS-120`, `CS-121` | Covered |
 | Calibration engine (`CP-CE`) | `CS-113`–`CS-117`, `CS-119`, `CS-122`, against `printing/calibration.py` | Covered |
 | Report format | `CR-1`–`CR-7` | Covered |
-| REST API (`AP`, `AR`, `AQ`) | `AP-101`–`AP-112`, `AP-115`, `AR-101`–`AR-114`, `AR-115`, `AR-116`, `AJ-101`, `AJ-102`, `AJ-104`–`AJ-108`, `AQ-101`–`AQ-104`, against `backend/` | Claimed; the service has the two system endpoints, a credential layer when `OPENLABEL_AUTH` configures one, the stored templates, stocks, calibrations and assets resources, the render job resource, the print job resource, the stateless validate operation and, when `OPENLABEL_AUTH` configures credentials, the §4.3 token and §4.4 API-key operations under `/v1/auth`, so `CP-API` is claimed ([CONFORMANCE.md](../../CONFORMANCE.md)); `AP-114` is reported not-applicable with its reason and `AJ-103` is the claim's recorded limitation, while `AP-113` binds a client, belongs to `CP-CLI` (RFC-0007) and is in no claimed profile. `AP-101` runs the requirement's published verification — `GET /v1/templates` succeeds under the prefix and no unversioned `/templates` does — and `AP-105` asserts the `type` URI of all six statuses its verification names — `400`, `401`, `403`, `404`, `409` and `422`. `AR-101` exercises all seven template operations against the SQLite-backed catalog; `AR-102` requires `409` for a replace whose document names another identity, `AR-103` for a duplicate create, and `AR-106` for a schema-invalid body, which must leave the catalog unchanged. `AQ-101` requires validate to answer `200` for the document's own id and `409 conflict` for another, to create nothing, and to leave a template stored at the path id unread and unmodified. `AP-110` seeds 127 templates and checks the collection's arithmetic where it can be wrong — `page=3&page_size=50` is 27 items on page 3 of 3 with no next page, the defaults are 20 items over 7 pages, every page reports its own neighbours, walking all seven pages repeats no id, and a `page` or `page_size` outside the §6.1 bounds is a `400`. `AP-111` asserts the §6.3 `Link` relations: page 2 of 3 carries `rel="next"` and `rel="first"`, and each target answers the page it names at the same page size. `AR-104` stores a stock and a calibration profile and requires `409` for a duplicate create and for a replace whose path names another identity, with the stored documents unchanged and an unknown id a `404`. `AR-105` uploads a PNG through the required `multipart/form-data` `file` field, requires `201` with a server-generated `ast_` id, downloads the content and compares it with the bytes sent, and requires an `image/gif` upload to be rejected as a problem document. `AR-107` to `AR-110` submit a render job and require `202` with an opaque `rnd_` id, `422` with `missing-template-or-document` for neither or both of `template_id` and `document`, `422` for an `output.format` the schema does not publish, and a queried job whose status is one of the five the section names. `AQ-102` uploads once under an `Idempotency-Key`, repeats the upload under the same key and requires the stored `201`, the same `ast_` id and url and one asset, then sends other bytes under that key and requires `409 conflict`. `AP-108` configures an administrator and a viewer and requires an anonymous read to answer `401` with the §4.7 challenge and the unauthorized type, the viewer to read but its create to answer `403` with the forbidden type and store nothing, and the administrator's create to answer `201`; `AP-109` requires a valid Bearer token beside an invalid API key to succeed and an invalid Bearer token beside the administrator's API key to answer `401`. `AJ-107` stores a template whose uploaded asset is named on another host and requires the stored source to be the API asset URI the upload published, that URI to serve the uploaded bytes, and the external URL and base64 forms to be stored as sent; a render job of a template drawing that upload completes with the 2 x 2 picture embedded and painted in its artifact; `AJ-101`, `AJ-102` and `AJ-104` drive the render queue and require the artifact's page and painted records to be the named stock's, the inline stock to be discarded, and both pipelines to refuse an effective document the schema rejects; `AR-115` drives the store to `completed` and compares the download with the bytes the job holds, under the format's media type, while a job without one must answer no file; `AQ-103` repeats a render and a print submission under one key and requires the stored `202` with the same id and one job each, a changed body under that key a `409`, and the same body without a key a second job; `AR-116` drives the render queue one job at a time and requires the completed job's download, while a job whose document fails validation ends `failed` with the §5.5 `error` on its resource; `AR-112` answers discovery with a fixture queue, requires it to be listed and retrievable by id with the capabilities it publishes, and requires a calibration profile stored against that queue to name the id the listing published. `AR-113` requires a print job naming a `printer_id` discovery never reported to answer `422` with `printer-not-found` on that field and to queue nothing, while the discovered printer is accepted; `AR-114` requires two profiles tied at the same precedence to make an unnamed submission a `422` `ambiguous-calibration-profile` and the same body naming one of them to be accepted queued with it, so no selection ran beside the explicit id; `AP-107` requires one fixture per §5.4 business code, the fifth (`stock-translation-failed`) being a stock the catalog holds from before its documents were validated, because no valid StockSpec translates into geometry RenderSpec rejects; `AP-112` requires `id`, `object` and `created_at` on a retrieved resource of every kind the §8 routes publish and on the §4.4 key, with `updated_at` where the moment is known; `AP-115` requires a `404` and a `422` asked for `application/json` to be answered as `application/problem+json` |
+| REST API (`AP`, `AR`, `AQ`) | `AP-101`–`AP-112`, `AP-115`, `AR-101`–`AR-114`, `AR-115`, `AR-116`, `AJ-101`, `AJ-102`, `AJ-104`–`AJ-108`, `AQ-101`–`AQ-104`, against `backend/` | Claimed; the service has the two system endpoints, a credential layer when `OPENLABEL_AUTH` configures one, the stored templates, stocks, calibrations and assets resources, the render job resource, the print job resource, the stateless validate operation and, when `OPENLABEL_AUTH` configures credentials, the §4.3 token and §4.4 API-key operations under `/v1/auth`, so `CP-API` is claimed ([CONFORMANCE.md](../../CONFORMANCE.md)); `AP-114` is reported not-applicable with its reason and `AJ-103` is the claim's recorded limitation, while `AP-113` binds a client, belongs to `CP-CLI` (RFC-0007) and is in no claimed profile. `AP-101` runs the requirement's published verification — `GET /v1/templates` succeeds under the prefix and no unversioned `/templates` does — and `AP-105` asserts the `type` URI of all six statuses its verification names — `400`, `401`, `403`, `404`, `409` and `422`. `AR-101` exercises all seven template operations against the SQLite-backed catalog; `AR-102` requires `409` for a replace whose document names another identity, `AR-103` for a duplicate create, and `AR-106` for a schema-invalid body, which must leave the catalog unchanged. `AQ-101` requires validate to answer `200` for the document's own id and `409 conflict` for another, to create nothing, and to leave a template stored at the path id unread and unmodified. `AP-110` seeds 127 templates and checks the collection's arithmetic where it can be wrong — `page=3&page_size=50` is 27 items on page 3 of 3 with no next page, the defaults are 20 items over 7 pages, every page reports its own neighbours, walking all seven pages repeats no id, and a `page` or `page_size` outside the §6.1 bounds is a `400`. `AP-111` asserts the §6.3 `Link` relations: page 2 of 3 carries `rel="next"` and `rel="first"`, and each target answers the page it names at the same page size. `AR-104` stores a stock and a calibration profile and requires `409` for a duplicate create and for a replace whose path names another identity, with the stored documents unchanged. `AR-105` uploads a PNG through the required `multipart/form-data` `file` field, requires `201` with a server-generated `ast_` id, downloads the content and compares it with the bytes sent, and requires an `image/gif` upload to be rejected with `422`. `AR-107` to `AR-110` submit a render job and require `202` with an opaque `rnd_` id, `422` with `missing-template-or-document` for neither or both of `template_id` and `document`, `422` for an `output.format` the schema does not publish, and a queried job whose status is one of the five the section names. `AQ-102` uploads once under an `Idempotency-Key`, repeats the upload under the same key and requires the stored `201`, the same body with the same `ast_` id and url and one asset, then sends other bytes under that key and requires `409`. `AP-108` requires an anonymous read to answer `401` with the §4.7 challenge and a viewer create to answer `403`; `AP-109` requires a valid Bearer token beside an invalid API key to succeed and an invalid Bearer token beside the administrator's API key to answer `401`. `AJ-107` stores a template whose uploaded asset is named on another host and requires the stored source to be the API asset URI the upload published, that URI to serve the uploaded bytes, and the external URL and base64 forms to be stored as sent; a render job of a template drawing that upload completes with the 2 x 2 picture embedded and painted in its artifact; `AJ-101`, `AJ-102` and `AJ-104` drive the render queue and require the artifact's page and painted records to be the named stock's, the inline stock to be discarded, and both pipelines to refuse an effective document the schema rejects; `AR-115` drives the store to `completed` and compares the download with the bytes the job holds, under the format's media type, while a job without one must answer no file; `AQ-103` repeats a render and a print submission under one key and requires the stored `202` with the same id and one job each, a changed body under that key a `409`, and the same body without a key a second job; `AR-116` drives the render queue one job at a time and requires the completed job's download, while a job whose document fails validation ends `failed` with the §5.5 `error` on its resource; `AR-112` answers discovery with a fixture queue, requires it to be listed and retrievable by id with the capabilities it publishes, and requires a calibration profile stored against that queue to name the id the listing published. `AR-113` requires a print job naming a `printer_id` discovery never reported to answer `422` with `printer-not-found` on that field and to queue nothing, while the discovered printer is accepted; `AR-114` requires two profiles tied at the same precedence to make an unnamed submission a `422` `ambiguous-calibration-profile` and the same body naming one of them to be accepted queued with it, so no selection ran beside the explicit id; `AP-107` requires one fixture per §5.4 business code, the fifth (`stock-translation-failed`) being a stock the catalog holds from before its documents were validated, because no valid StockSpec translates into geometry RenderSpec rejects; `AP-112` requires `id`, `object` and `created_at` on a retrieved resource of every kind the §8 routes publish and on the §4.4 key, with `updated_at` where the moment is known; `AP-115` requires a `404` and a `422` asked for `application/json` to be answered as `application/problem+json` |
 | Pipeline and physical (`PL`, `PH`) | `PL-101`–`PL-103`, `PH-101`–`PH-105`, against `backend/`, `renderer/` and the PH measurement record | Claimed as `CP-PIPE`; `PL-*` execute and `PH-*` report `not-tested` with reason `no printer available` when no printer measurement record is supplied |
 
 `RO-111` compares the published goldens under
@@ -176,15 +176,24 @@ nothing to exercise for the same reason.
 
 ```text
 tests/conformance/
-├── cases.json         Declared cases: requirement, document, expected outcome
-├── runner.py          Case runner, the computational checks and the claim audit
-├── pipeline_cases.py  CP-PIPE checks for the print pipeline and PH measurement record
-├── outcomes.py        NotTested outcome carrying the CR-5 reason
-├── mutations.py       Named renderer breakages that the cases must catch
-├── rules.py           Schema plus semantic checks, one rule per requirement ID
-├── qr_reader.py       ISO/IEC 18004 reader for the RO-108 raster check
-├── barcode_reader.py  ISO/IEC 15417/16388/15420/16390/16389/15438 readers for RO-107
-├── ph_helper.py       PH record builder, validator and CalibrationSpec suggester
+├── cases.json              Declared cases: requirement, document, expected outcome
+├── runner.py               In-process case runner, checks and claim audit
+├── report.py               Shared Section 16 report builder and CR-1–CR-7 validator
+├── pipeline_cases.py       In-process CP-PIPE checks against backend/ and renderer/
+├── measurement_cases.py    PH-101–PH-105 record checks shared by both runners
+├── ph_helper.py            PH record builder, validator and CalibrationSpec suggester
+├── outcomes.py             NotTested outcome carrying the CR-5 reason
+├── http_runner.py          Black-box HTTP runner CLI for CP-API and CP-PIPE
+├── http_client.py          Stdlib HTTP/multipart transport used by http_runner.py
+├── http_support.py         Fixtures, credentials, polling, PDF/PPM helpers
+├── http_checks_protocol.py CN-* and AP-* HTTP checks
+├── http_checks_resources.py AR-* HTTP checks
+├── http_checks_jobs.py     AJ-* and AQ-* HTTP checks
+├── http_checks_pipe.py     PL-* and PH-* HTTP checks
+├── mutations.py            Named renderer breakages that the cases must catch
+├── rules.py                Schema plus semantic checks, one rule per requirement ID
+├── qr_reader.py            ISO/IEC 18004 reader for the RO-108 raster check
+├── barcode_reader.py       ISO/IEC 15417/16388/15420/16390/16389/15438 readers for RO-107
 └── fixtures/
     ├── renderspec/{valid,invalid}/
     ├── stockspec/{valid,invalid}/
@@ -231,6 +240,51 @@ verify the residual with `PH-105`.
 
 The helper work is pinned by `tests/test_ph_helper.py`, and the procedure is
 described in [specs/conformance/ph-measurement.md](../../specs/conformance/ph-measurement.md#7-building-a-record-and-suggesting-a-calibrationspec-profile).
+
+## Black-box HTTP runner
+
+`http_runner.py` tests any OpenLabelServer-compatible server from a base URL and
+credentials. It imports no backend, renderer or FastAPI test client: every check
+sends HTTP requests and writes the ConformanceSpec §16 report for `CP-API` and
+`CP-PIPE`, validated against the schema and CR-1 to CR-7 before it is written.
+
+```bash
+python3 tests/conformance/http_runner.py \
+  --base-url http://127.0.0.1:8000 \
+  --api-key ols_admin_key --bearer admin-token \
+  --viewer-bearer viewer-token \
+  --report conformance-report.json
+```
+
+The same values can come from `OPENLABEL_BASE_URL`, `OPENLABEL_API_KEY`,
+`OPENLABEL_BEARER`, `OPENLABEL_USERNAME`/`OPENLABEL_PASSWORD`,
+`OPENLABEL_VIEWER_API_KEY`, `OPENLABEL_VIEWER_BEARER` and
+`OPENLABEL_VIEWER_USERNAME`/`OPENLABEL_VIEWER_PASSWORD`. A `--username` and
+`--password` pair is exchanged with `POST /v1/auth/token` when authentication is
+enabled. A viewer credential is needed only for the role and `403` checks; those
+checks report `not-tested` with that reason when it is absent. When the server
+reports authentication disabled, credential-enforcement checks report
+`not-tested` rather than failing an unconfigured layer.
+
+A `--run-id` prefix keeps created resource ids unique; the runner deletes every
+template, stock, calibration, asset and API key it created, and cancels pending
+jobs, in a `finally` block. `--timeout` bounds both per-request waits and job
+polling. `--report PATH` writes the JSON report to a file (otherwise it goes to
+stdout) and the process exits non-zero only when a requirement reports `fail`.
+
+Printer-dependent checks use a printer already listed or one returned by
+`POST /v1/printers/discover`; when CUPS is unavailable they report `not-tested`
+with that reason. `PL-103` rasterizes the round-label PDF with Ghostscript to
+probe the corners; when Ghostscript is absent (`OPENLABEL_GS` or `gs`), it
+reports `not-tested`. `PH-101` to `PH-105` use the same measurement-record
+checks and `OPENLABEL_PH_RECORD` variable as the in-process suite.
+
+`CP-PIPE` inherits the `CP-RND` and `CP-CE` requirement lists by profile rule 2.
+The HTTP runner reports those renderer-internal and calibration-engine entries as
+`not-tested` with the reason that they need in-process or artifact evidence it
+does not collect. `AJ-103` is unreachable through valid StockSpec documents and
+`PL-101` needs pipeline instrumentation, so both carry their reasons; `AP-114` is
+`not-applicable` unless the server enforces rate limiting.
 
 ## Section 18 fixture coverage
 
