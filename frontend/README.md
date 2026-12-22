@@ -1038,41 +1038,59 @@ document's reasons.
 
 A preview of a document that is not stored is not offered yet: it needs the
 editor. The screen reads a template the server holds.
-## Browser smoke test
+## Browser tests
 
-`tests/browser/screens.spec.js` is the one test that drives a real browser. The
-unit tests mount every screen in jsdom against a mocked `fetch`, so they cannot
-see a bundle that builds but does not run: a router path the server answers with
-a 404, a module that throws as it loads, a component that fails to mount in
-Chromium. The smoke test loads the built `dist/` through
-`scripts/frontend_server.py` — the server the `app` image runs — with `/v1`
-forwarded to `tests/browser/stub_backend.py`, and requires each of the nine
-screens to render its heading and the shell with no uncaught error in the page.
-Nine more cases cover the root redirect, the jobs, stocks, library, assets,
+`tests/browser/` holds the tests that drive a real browser. The unit tests mount
+every screen in jsdom against a mocked `fetch`, so they cannot see a bundle that
+builds but does not run: a router path the server answers with a 404, a module
+that throws as it loads, a component that fails to mount in Chromium, or a
+frontend that disagrees with the real backend.
+
+`tests/browser/screens.spec.js` is the browser smoke test. It loads the built
+`dist/` through `scripts/frontend_server.py` — the server the `app` image runs —
+with `/v1` forwarded to `tests/browser/stub_backend.py`, and requires each of the
+nine screens to render its heading and the shell with no uncaught error in the
+page. Nine more cases cover the root redirect, the jobs, stocks, library, assets,
 printers, calibration and print jobs lists, which must show the empty catalog
 the stub answered, and the per-job render job page, which shows the stub's `404`
-problem, so a bundle that cannot reach `/v1` fails too.
+problem, so a bundle that cannot reach `/v1` fails too. The stub API answers
+`/v1/health` and the collection lists (`/v1/render-jobs`, `/v1/templates`,
+`/v1/stocks`, `/v1/calibrations`, `/v1/assets`, `/v1/print-jobs` and
+`/v1/printers`) with the §6.2 envelope and serves nothing else; it stores nothing
+and is not the backend.
+
+`tests/browser/live_backend.spec.js` is one live test of the render job flow
+against the real backend. `tests/browser/live_backend.py` starts the application
+through uvicorn on `127.0.0.1:8101` with its process-local SQLite database and
+auth off, so stored templates and jobs last only as long as the test run. A
+second `scripts/frontend_server.py` on `127.0.0.1:4174` serves
+the same bundle with `/v1` forwarded to that backend. The test stores three
+templates through `POST /v1/templates`: a 40 × 40 sheet that takes the render
+queue several seconds, a normal PDF label and a label with a translucent stroke.
+It submits the slow job from the jobs form, opens its per-job page from the list
+and cancels it; submits the normal job, opens it, refreshes until it completes,
+clicks Download and checks the `<job_id>.pdf` name and `%PDF-` bytes; and submits
+the translucent job as PostScript, opens it and checks the `failed` status, the
+renderer's transparency message, `None yet` and the absence of Download and
+Cancel. No uncaught page error escapes.
 
 ```bash
-npx playwright install chromium   # once per machine
+pip install -r backend/requirements.txt   # for the live backend test
+npx playwright install chromium          # once per machine
 npm run build
 npm run test:browser
 ```
 
-The stub API answers `/v1/health` and the collection lists (`/v1/render-jobs`,
-`/v1/templates`, `/v1/stocks`, `/v1/calibrations`, `/v1/assets`, `/v1/print-jobs`
-and `/v1/printers`) with the §6.2 envelope and serves nothing else; it stores
-nothing and is not the backend.
-
 `build.assetsDir` in `vite.config.js` names `/static` for the bundle's hashed JS
 and CSS instead of Vite's default `assets/`, because the Assets screen lives at
 `/assets`. With the default directory, the server answered that router path with
-the bundle's directory (a 404) instead of `index.html`. The
-configuration starts both servers on `127.0.0.1:4173` and `127.0.0.1:8100`, so a
-dev server on `:5173` neither answers for the bundle nor hides a broken build.
-`OLS_PYTHON` names the Python that starts them when `python3` is not the right
-one. The **Frontend** CI job builds the bundle, installs Chromium and runs this
-test.
+the bundle's directory (a 404) instead of `index.html`. The configuration starts
+the stub stack on `127.0.0.1:4173` and `127.0.0.1:8100` and the live stack on
+`127.0.0.1:4174` and `127.0.0.1:8101`, so a dev server on `:5173` neither answers
+for the bundle nor hides a broken build. `OLS_PYTHON` names the Python that
+starts the servers when `python3` is not the right one. The **Frontend** CI job
+sets up Python 3.12, installs `backend/requirements.txt`, builds the bundle,
+installs Chromium and runs both browser suites.
 
 ## Serving the built app
 

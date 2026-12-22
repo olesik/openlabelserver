@@ -303,9 +303,17 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install the frontend dependencies
         working-directory: frontend
         run: npm ci
+
+      - name: Install the backend for the live browser test
+        run: pip install -r backend/requirements.txt
 
       - name: Test the application shell
         working-directory: frontend
@@ -322,8 +330,9 @@ jobs:
       # The unit tests mount every screen in jsdom against a mocked fetch, so a
       # bundle that builds but cannot run - a router path the server answers with
       # a 404, a module that throws as it loads - passes them. This opens each
-      # screen in the built bundle, with /v1 forwarded to a stub API.
-      - name: Open every screen in the built application
+      # screen in the built bundle with /v1 forwarded to a stub API, and runs one
+      # job flow against a real backend on a temporary SQLite database.
+      - name: Open every screen and run the live job flow
         working-directory: frontend
         run: npm run test:browser
 
