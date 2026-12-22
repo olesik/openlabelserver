@@ -11,8 +11,12 @@ collection, status
 and cancellation
 (API §8.8), which selects the calibration profile a job prints with and answers §5.4's
 code for a printer nothing discovered, for a stock that translates into geometry RenderSpec
-rejects, and for a profile selection it cannot order. A stored template names the
-uploaded assets it references by the API asset URIs this host serves (API §9.5). The
+rejects, and for a profile selection it cannot order. HTTP request metrics are recorded
+with FastAPI's built-in OpenTelemetry telemetry, and render and print job metrics
+(`backend/metrics.py`) on the same meter provider, when the standard `OTEL_*` variables
+name an OTLP HTTP collector; no metrics route is added, because API §8 publishes none. A stored
+template names the uploaded assets it references by the API asset URIs this host serves
+(API §9.5). The
 printers resource serves the four operations of API §8.9 from the `printers` table:
 discovery asks the CUPS server `CUPS_SERVER` names for its queues and reconciles each
 one with the capabilities it publishes. The
@@ -47,6 +51,7 @@ from backend import (
     execution,
     jobs,
     logging as request_logging,
+    metrics,
     problems,
     storage,
     validation,
@@ -1335,15 +1340,17 @@ def _accepted_job(
     jobs: storage.JobStore,
     prefix: str,
     *,
-    wake: Callable[[], None],
+    kind: str,
+    queue: execution.JobQueue,
 ) -> JSONResponse:
     """Store an accepted job and answer its `202`, replaying a repeated §10 key.
 
     The key is claimed only once the job is stored, so a request that already holds it
     answers the job it named; when another request claimed it first, this one's job is
     dropped and the answer is the job the key already named. Either way one key names
-    one job. `wake` is the queue that executes this kind of job, so the deployment looks
-    at it now rather than on its next poll.
+    one job, and only a job that is kept is counted as accepted. `queue` is the queue
+    that executes this kind of job, so the deployment looks at it now rather than on
+    its next poll and the queue depth gauge is updated.
     """
 
     fingerprint = _job_fingerprint(submission)
@@ -1356,14 +1363,17 @@ def _accepted_job(
                 return replayed
     job_id = prefix + secrets.token_urlsafe(16)
     stored = jobs.insert(job_id, submission)
-    wake()
+    queue.wake()
     if key:
         claimed = _idempotency(request).record(key, fingerprint, job_id)
         if claimed is not None:
             replayed = _replay_job(request, claimed, fingerprint, jobs)
             if replayed is not None:
                 jobs.discard(job_id)
+                queue.report()
                 return replayed
+    metrics.job_accepted(kind)
+    queue.report()
     return JSONResponse(stored.resource(), status_code=202)
 
 
@@ -1389,7 +1399,8 @@ async def create_render_job(request: Request) -> Any:
         submission,
         _jobs(request),
         JOB_ID_PREFIX,
-        wake=request.app.state.render_queue.wake,
+        kind=metrics.RENDER,
+        queue=request.app.state.render_queue,
     )
 
 
@@ -1431,6 +1442,7 @@ def cancel_render_job(job_id: str, request: Request) -> Any:
         )
     if cancelled is None:
         return _missing_resource(request, "render job", job_id)
+    request.app.state.render_queue.report()
     return cancelled.resource()
 
 
@@ -1751,7 +1763,8 @@ async def create_print_job(request: Request) -> Any:
         submission,
         _print_jobs(request),
         PRINT_JOB_ID_PREFIX,
-        wake=request.app.state.print_queue.wake,
+        kind=metrics.PRINT,
+        queue=request.app.state.print_queue,
     )
 
 
@@ -1845,6 +1858,11 @@ def create_app(database: str | Path | None = None) -> FastAPI:
     the service is the §4.1 implicit administrator.
     The published contract is `specs/api/openapi.yaml`, so FastAPI's own schema and
     documentation routes stay off: they would serve unversioned paths (API §3.1).
+    FastAPI's built-in OpenTelemetry telemetry records HTTP request metrics, and the
+    job queues record accepted, completed, failed and duration metrics and the queue
+    depth and running job gauges for render and print jobs; both read the standard OTLP
+    environment variables when a deployment configures a collector, and neither serves
+    a route, because API §8 publishes no metrics operation.
     """
 
     settings = config.Settings.from_environment(database)
@@ -1882,7 +1900,22 @@ def create_app(database: str | Path | None = None) -> FastAPI:
             print_queue.stop()
             render_queue.stop()
 
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app = FastAPI(
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+        # Backend Operations: HTTP request metrics through FastAPI's built-in
+        # OpenTelemetry instruments (job metrics come from backend/metrics.py on the
+        # same provider). Only HTTP request metrics are enabled here; the OTLP exporter
+        # is configured from the standard OTEL_* environment when an endpoint is set.
+        telemetry={
+            "tracing": False,
+            "logs": False,
+            "metrics": True,
+            "auto_configure": True,
+        },
+    )
     app.state.credentials = settings.credentials
     app.state.catalogs = stores
     app.state.assets = asset_store

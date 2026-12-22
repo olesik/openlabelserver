@@ -55,6 +55,24 @@ artifacts with Ghostscript, so the suite needs `gs` on `PATH` or
 `python3 tests/regression/publish.py` after an intentional change. See
 [regression/README.md](regression/README.md).
 
+## Request metrics
+
+[test_metrics.py](test_metrics.py) pins the backend's OpenTelemetry HTTP request
+metrics (`backend/main.py`): the `http.server.request.duration` histogram and the
+`http.server.active_requests` up/down counter, their attributes for a successful
+request and a `404`, a real OTLP export to a local collector configured through the
+standard `OTEL_*` variables, and that no `/metrics` or `/v1/metrics` route is served.
+The OTLP export test runs one completed and one failed render job and checks that the
+HTTP metric, the job counters, the duration histogram and both gauges reach the local
+collector. A second subprocess test keeps the periodic exporter quiet with a long
+export interval and checks that the job counters, duration histogram and gauges still
+reach the collector when the backend shuts down. It also pins the render and print job
+metrics (`backend/metrics.py`): the accepted,
+completed and failed counters with `job.type`, the duration histogram in seconds with
+`job.type` and `job.outcome` for completed and failed jobs, the fact that a cancelled
+job records neither, and the queue depth and running job gauges with `job.type` as a
+render or print job is accepted, runs, finishes or is cancelled.
+
 ## Printing peer
 
 [test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing
