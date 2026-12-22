@@ -104,6 +104,12 @@ python3 -m pytest -q -rs tests/test_printing_cups.py
 echo "==> Testing printer discovery reconciliation and the printers resource"
 python3 -m pytest -q -rs tests/test_printing_discovery.py tests/test_printers.py
 
+echo "==> Testing the published PH registration fixture"
+python3 -m pytest -q tests/test_printing_registration.py
+
+echo "==> Testing the PH measurement procedure, record format and helper"
+python3 -m pytest -q tests/test_ph_measurement_record.py tests/test_ph_helper.py
+
 echo "==> Measuring the printed label geometry on the peer"
 python3 -m pytest -q -rs tests/test_printing_geometry.py
 

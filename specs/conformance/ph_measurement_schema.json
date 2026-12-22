@@ -1,0 +1,322 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://openlabelserver.org/schemas/conformancespec.ph-measurement-v1.0.json",
+  "title": "PH Measurement Record",
+  "description": "Record format for the ConformanceSpec v1.0 Section 13.2 physical print measurements of the published registration fixture. The limits are fixed to the values ConformanceSpec v1.0 publishes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "conformance",
+    "recorded_at",
+    "implementation",
+    "fixture",
+    "hardware",
+    "conditioning",
+    "registration",
+    "feed",
+    "calibration",
+    "results"
+  ],
+  "properties": {
+    "conformance": {
+      "const": "1.0"
+    },
+    "recorded_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 }
+      }
+    },
+    "fixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sha256"],
+      "properties": {
+        "id": { "const": "ph_registration_fixture" },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["printer", "stock", "media", "measuring_device", "accuracy_mm"],
+      "properties": {
+        "printer": { "type": "string", "minLength": 1 },
+        "printer_identifier": { "type": "string", "minLength": 1 },
+        "stock": { "type": "string", "minLength": 1 },
+        "media": { "type": "string", "minLength": 1 },
+        "measuring_device": { "type": "string", "minLength": 1 },
+        "accuracy_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 0.1
+        }
+      }
+    },
+    "conditioning": {
+      "type": "string",
+      "minLength": 1
+    },
+    "registration": {
+      "$ref": "#/definitions/five_sample_set"
+    },
+    "feed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["samples", "y_spread_mm"],
+      "properties": {
+        "samples": {
+          "type": "array",
+          "minItems": 10,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "y_position_mm"],
+            "properties": {
+              "label": { "type": "integer", "minimum": 1, "maximum": 10 },
+              "y_position_mm": { "type": "number" }
+            }
+          }
+        },
+        "y_spread_mm": { "type": "number", "minimum": 0 }
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "before", "after"],
+      "properties": {
+        "profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "path": { "type": "string", "minLength": 1 },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "before": {
+          "$ref": "#/definitions/five_sample_set"
+        },
+        "after": {
+          "$ref": "#/definitions/five_sample_set"
+        }
+      }
+    },
+    "results": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["PH-101", "PH-102", "PH-103", "PH-104", "PH-105"],
+      "properties": {
+        "PH-101": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "limit", "measured"],
+          "properties": {
+            "status": { "$ref": "#/definitions/status" },
+            "limit": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["x_mm", "y_mm"],
+              "properties": {
+                "x_mm": { "const": 0.5 },
+                "y_mm": { "const": 0.5 }
+              }
+            },
+            "measured": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["x_offset_mm", "y_offset_mm"],
+              "properties": {
+                "x_offset_mm": { "type": "number" },
+                "y_offset_mm": { "type": "number" }
+              }
+            }
+          }
+        },
+        "PH-102": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "limit", "measured"],
+          "properties": {
+            "status": { "$ref": "#/definitions/status" },
+            "limit": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["percent", "nominal_length_mm"],
+              "properties": {
+                "percent": { "const": 0.5 },
+                "nominal_length_mm": { "const": 100.0 }
+              }
+            },
+            "measured": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["horizontal_scale_error_pct", "vertical_scale_error_pct"],
+              "properties": {
+                "horizontal_scale_error_pct": { "type": "number" },
+                "vertical_scale_error_pct": { "type": "number" }
+              }
+            }
+          }
+        },
+        "PH-103": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "limit", "measured"],
+          "properties": {
+            "status": { "$ref": "#/definitions/status" },
+            "limit": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["degrees"],
+              "properties": {
+                "degrees": { "const": 0.2 }
+              }
+            },
+            "measured": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["skew_deg"],
+              "properties": {
+                "skew_deg": { "type": "number" }
+              }
+            }
+          }
+        },
+        "PH-104": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "limit", "measured"],
+          "properties": {
+            "status": { "$ref": "#/definitions/status" },
+            "limit": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["spread_mm"],
+              "properties": {
+                "spread_mm": { "const": 0.3 }
+              }
+            },
+            "measured": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["y_spread_mm"],
+              "properties": {
+                "y_spread_mm": { "type": "number", "minimum": 0 }
+              }
+            }
+          }
+        },
+        "PH-105": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "limit", "measured"],
+          "properties": {
+            "status": { "$ref": "#/definitions/status" },
+            "limit": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["x_mm", "y_mm"],
+              "properties": {
+                "x_mm": { "const": 0.5 },
+                "y_mm": { "const": 0.5 }
+              }
+            },
+            "measured": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["before", "after"],
+              "properties": {
+                "before": { "$ref": "#/definitions/offsets" },
+                "after": { "$ref": "#/definitions/offsets" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "status": {
+      "type": "string",
+      "enum": ["pass", "fail"]
+    },
+    "offsets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x_offset_mm", "y_offset_mm"],
+      "properties": {
+        "x_offset_mm": { "type": "number" },
+        "y_offset_mm": { "type": "number" }
+      }
+    },
+    "five_sample_set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["samples", "median"],
+      "properties": {
+        "samples": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "x_offset_mm",
+              "y_offset_mm",
+              "horizontal_length_mm",
+              "vertical_length_mm",
+              "skew_deg"
+            ],
+            "properties": {
+              "x_offset_mm": { "type": "number" },
+              "y_offset_mm": { "type": "number" },
+              "horizontal_length_mm": { "type": "number", "exclusiveMinimum": 0 },
+              "vertical_length_mm": { "type": "number", "exclusiveMinimum": 0 },
+              "skew_deg": { "type": "number" }
+            }
+          }
+        },
+        "median": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x_offset_mm",
+            "y_offset_mm",
+            "horizontal_length_mm",
+            "vertical_length_mm",
+            "horizontal_scale_error_pct",
+            "vertical_scale_error_pct",
+            "skew_deg"
+          ],
+          "properties": {
+            "x_offset_mm": { "type": "number" },
+            "y_offset_mm": { "type": "number" },
+            "horizontal_length_mm": { "type": "number", "exclusiveMinimum": 0 },
+            "vertical_length_mm": { "type": "number", "exclusiveMinimum": 0 },
+            "horizontal_scale_error_pct": { "type": "number" },
+            "vertical_scale_error_pct": { "type": "number" },
+            "skew_deg": { "type": "number" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -83,6 +83,29 @@ round trips and refusals, retention counts, preservation of active jobs, referen
 assets and recent rows, dry-run behavior, and the `scripts/database.py` command line.
 See [docs/development/database.md](../docs/development/database.md).
 
+## PH registration fixture
+
+[test_printing_registration.py](test_printing_registration.py) pins the published
+registration fixture for ConformanceSpec Section 13.2 (`specs/conformance/examples/registration_fixture.json`):
+it validates against the RenderSpec schema, carries a full-label border and a
+100.0 mm crosshair, and renders to PDF and PostScript with the declared 100.0 x
+150.0 mm page.
+
+[test_ph_measurement_record.py](test_ph_measurement_record.py) pins the published PH
+measurement procedure (`specs/conformance/ph-measurement.md`) and record format
+(`specs/conformance/ph_measurement_schema.json`, example
+`specs/conformance/examples/ph_measurement_record.json`): the example validates
+against the schema, names the fixture's SHA-256 digest, its five-sample medians and
+ten-label feed spread agree with its raw samples, its results copy those values
+against the published limits, and the schema rejects wrong sample counts, changed
+limits and missing results.
+
+[test_ph_helper.py](test_ph_helper.py) pins `tests/conformance/ph_helper.py`: it
+builds a schema-valid record from raw readings, recomputes medians, scale errors,
+feed spread and results, rejects non-finite values and wrong sample counts, and
+suggests a valid CalibrationSpec profile whose offset, scale and rotation invert
+the calibration-before medians.
+
 ## Printing peer
 
 [test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing

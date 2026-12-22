@@ -5,6 +5,14 @@ Defines how implementations prove compliance with OpenLabelServer specifications
 The published document is [specification.md](specification.md) — **ConformanceSpec v1.0**.
 The executable suite lives in [tests/conformance/](../../tests/conformance/) and runs from `scripts/test.sh`.
 
+## Examples
+
+- [examples/worked_transform.yaml](examples/worked_transform.yaml) — the calibration worked example the specification quotes.
+- [examples/registration_fixture.json](examples/registration_fixture.json) — the published RenderSpec registration fixture for the `PH-*` physical print checks: a 100.0 mm crosshair and a full-label border on a 100.0 x 150.0 mm page.
+- [ph-measurement.md](ph-measurement.md) — the measurement procedure and record format for `PH-101` to `PH-105`: five-sample medians, the ten-label feed spread for `PH-104`, before-and-after calibration, and the published pass/fail limits.
+- [ph_measurement_schema.json](ph_measurement_schema.json) and [examples/ph_measurement_record.json](examples/ph_measurement_record.json) — the JSON Schema and worked example for the PH measurement record.
+- [tests/conformance/ph_helper.py](../../tests/conformance/ph_helper.py) — builds a validated record from raw readings and suggests a CalibrationSpec profile from the calibration-before medians (see [ph-measurement.md §7](ph-measurement.md#7-building-a-record-and-suggesting-a-calibrationspec-profile)).
+
 ## Purpose
 
 A conforming implementation must:
