@@ -73,6 +73,16 @@ completed and failed counters with `job.type`, the duration histogram in seconds
 job records neither, and the queue depth and running job gauges with `job.type` as a
 render or print job is accepted, runs, finishes or is cancelled.
 
+## Database maintenance
+
+[test_database_migrations.py](test_database_migrations.py) pins the schema version in
+`PRAGMA user_version`, migration of an unversioned database that keeps its rows,
+idempotent reopening and refusal of a newer schema version.
+[test_database_maintenance.py](test_database_maintenance.py) pins backup and restore
+round trips and refusals, retention counts, preservation of active jobs, referenced
+assets and recent rows, dry-run behavior, and the `scripts/database.py` command line.
+See [docs/development/database.md](../docs/development/database.md).
+
 ## Printing peer
 
 [test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing
