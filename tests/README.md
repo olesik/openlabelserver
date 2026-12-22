@@ -26,7 +26,7 @@ tests/
 ├── api/
 ├── integration/
 ├── regression/
-└── performance/
+└── performance/     CP-PERF benchmarks (implemented)
 ```
 
 ## Conformance suite
@@ -112,6 +112,24 @@ backend and renderer, `PH-101` to `PH-105` report `not-tested` with reason
 `no printer available` when `OPENLABEL_PH_RECORD` is unset, pass against the
 published example record, and fail when a recorded sample is outside its limit.
 
+## Performance benchmarks
+
+[tests/performance/](performance/) measures the five optional `CP-PERF`
+requirements in ConformanceSpec §14: render time, preview time, peak render
+memory, concurrent readers and concurrent jobs. The published limits and workload
+sizes are in [thresholds.json](performance/thresholds.json), and the runner is
+[tests/performance/benchmark.py](performance/benchmark.py):
+
+```bash
+python3 tests/performance/benchmark.py --report performance-report.json
+```
+
+The **Performance** CI job runs it on every push and pull request, uploads the
+JSON report and fails when a threshold fails. [tests/performance/README.md](performance/README.md)
+records each measurement method. [test_performance_benchmarks.py](test_performance_benchmarks.py)
+pins the thresholds to ConformanceSpec §14, strict judging, report writing and
+the measurement helpers; `CP-PERF` remains unclaimed in [CONFORMANCE.md](../CONFORMANCE.md).
+
 ## Printing peer
 
 [test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing
@@ -162,8 +180,9 @@ earns.
 `scripts/test.sh` runs schema validation, OpenAPI validation, example/snippet
 validation, the RenderSpec parser, coordinate, layout, clipping, data-binding,
 composition, object-renderer, geometry, font-loader and output-backend tests,
-the API application skeleton and the conformance cases; the
-**Specification Tests** workflow runs it on every push and pull request.
+the API application skeleton, the conformance cases and the performance benchmark
+unit tests; the **Specification Tests** workflow runs it on every push and pull
+request, and the **Performance** workflow job runs the benchmarks themselves.
 Remaining suites are added alongside each subsystem implementation.
 
 ## Ownership

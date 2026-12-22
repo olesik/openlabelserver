@@ -33,7 +33,7 @@ Third-party renderers, APIs, and print services should be verifiable using only 
 | REST API | [api/](../api/) | `AP-*`, `AR-*`, `AJ-*`, `AQ-*` | Published; suite pending |
 | Renderer output | Golden PDF/PostScript | `RO-*`, `DT-*`, `PL-*` | Published; suite pending |
 | Physical printing | Registration, scaling, rotation, feed | `PH-*` | Published; needs hardware |
-| Performance (optional) | Render, preview, memory, concurrency | `PF-*` | Published; suite pending |
+| Performance (optional) | Render, preview, memory, concurrency | `PF-*` | Published; benchmarks in [tests/performance/](../../tests/performance/) |
 
 ## Status
 

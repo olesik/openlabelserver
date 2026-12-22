@@ -337,11 +337,16 @@ Schema validation runs in `scripts/test.sh` on every push and pull request, and
 
 ## Performance
 
-- [ ] Render < 500 ms
-- [ ] Preview < 250 ms
-- [ ] Memory < 512 MB
-- [ ] 10+ Concurrent Users
-- [ ] 100+ Concurrent Jobs
+Benchmarks run through [tests/performance/](tests/performance/README.md) with the
+published limits in `thresholds.json`. The **Performance** CI job publishes
+`performance-report.json` and fails when a requirement fails; the optional
+`CP-PERF` profile remains unclaimed in [CONFORMANCE.md](CONFORMANCE.md).
+
+- [x] Render < 500 ms (`PF-101`, median of five single-label PDF renders after warm-up)
+- [x] Preview < 250 ms (`PF-102`, median of five preview render-job downloads after warm-up)
+- [x] Memory < 512 MB (`PF-103`, median peak RSS of five fresh render processes)
+- [x] 10+ Concurrent Users (`PF-104`, ten clients each read the stored template ten times, every response under 1 s)
+- [x] 100+ Concurrent Jobs (`PF-105`, one hundred concurrent jobs accepted and completed with one PDF artifact each)
 
 ---
 

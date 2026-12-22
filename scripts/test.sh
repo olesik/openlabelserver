@@ -113,6 +113,9 @@ python3 -m pytest -q tests/test_printing_registration.py
 echo "==> Testing the PH measurement procedure, record format and helper"
 python3 -m pytest -q tests/test_ph_measurement_record.py tests/test_ph_helper.py
 
+echo "==> Testing the performance benchmark thresholds, judging and report"
+python3 -m pytest -q tests/test_performance_benchmarks.py
+
 echo "==> Measuring the printed label geometry on the peer"
 python3 -m pytest -q -rs tests/test_printing_geometry.py
 
