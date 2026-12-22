@@ -130,6 +130,20 @@ records each measurement method. [test_performance_benchmarks.py](test_performan
 pins the thresholds to ConformanceSpec §14, strict judging, report writing and
 the measurement helpers; `CP-PERF` remains unclaimed in [CONFORMANCE.md](../CONFORMANCE.md).
 
+## API compatibility and release tests
+
+[test_openapi_compatibility.py](test_openapi_compatibility.py) pins the
+OpenAPI breaking-change gate in `scripts/check_openapi_compatibility.py`: it
+accepts compatible additions and deprecation markers, rejects removed
+operations, fields, parameters and enum values, required input additions,
+tighter request constraints and wider response values, and reports the CLI
+exit status. [test_release.py](test_release.py) pins `scripts/release_metadata.py`,
+`scripts/release_checksums.py` and `.github/workflows/release.yml`: release tag
+and changelog validation, API version reading, release notes, image digest
+recording, `SHA256SUMS` and `release-manifest.json`, tagged image builds and the
+GitHub release publish step. See
+[docs/development/api-versioning.md](../docs/development/api-versioning.md).
+
 ## Printing peer
 
 [test_printing_peer.py](test_printing_peer.py) checks the CUPS server the printing

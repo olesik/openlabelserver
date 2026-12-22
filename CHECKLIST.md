@@ -100,7 +100,7 @@ These principles may only change through the RFC process.
 - [x] GitHub Actions
 - [x] Linting
 - [x] Automated Tests
-- [ ] Release Pipeline
+- [x] Release Pipeline (tagged `app` images, image digests, `SHA256SUMS` and `release-manifest.json` attached to GitHub releases in [.github/workflows/release.yml](.github/workflows/release.yml))
 
 ---
 

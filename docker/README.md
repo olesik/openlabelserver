@@ -74,6 +74,38 @@ The stack builds the `app` target for the backend and the frontend, so the
 production stack serves the built Vue bundle and the API it forwards `/v1` to.
 Set `BUILD_TARGET=stub` in the environment to build the placeholders instead.
 
+## Releases
+
+On a pushed `vMAJOR.MINOR.PATCH` tag, the **Release** workflow
+(`.github/workflows/release.yml`) checks the tag and changelog entry, checks
+the OpenAPI contract against the previous release, and builds the `app` target of
+the `backend`, `frontend`, `renderer` and `printing` Dockerfiles. It pushes four
+images to GitHub Container Registry:
+
+```text
+ghcr.io/<owner>/<repository>/backend:<version>
+ghcr.io/<owner>/<repository>/frontend:<version>
+ghcr.io/<owner>/<repository>/renderer:<version>
+ghcr.io/<owner>/<repository>/printing:<version>
+```
+
+Each image gets the version without its leading `v` (tag `v0.1.0` gives
+`0.1.0`) and the `latest` tag. The image job records the OCI digest reported by
+the build (`sha256:...`); the publish job attaches a source archive, the OpenAPI
+contract, `SHA256SUMS` for the file checksums, and `release-manifest.json` with
+the tagged image references, digests and asset checksums to the GitHub release.
+Verify the checksums after downloading the assets:
+
+```bash
+sha256sum -c SHA256SUMS
+```
+
+The workflow also publishes the GitHub release notes with the API version and
+the changelog section for that version. See the Releases section of the root
+[README](../README.md#releases) and
+[docs/development/api-versioning.md](../docs/development/api-versioning.md) for
+the tag, changelog and API compatibility rules.
+
 ## Services
 
 | Service | Port (dev) | Description |

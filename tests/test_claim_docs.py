@@ -464,7 +464,15 @@ def test_a_release_workflow_the_row_calls_pending_is_caught(tmp_path: Path) -> N
     workflow.parent.mkdir(parents=True)
     workflow.write_text("name: Release\non:\n  push:\n    tags:\n      - 'v*'\n", encoding="utf-8")
     assert check_claim.release_pipeline(tmp_path) is True
-    problems = " ".join(check_claim.check_status_rows(ROADMAP, list(PROFILE_REQUIREMENTS), PROFILE_REQUIREMENTS, tmp_path))
+    stale = ROADMAP.replace(
+        "release workflow publishes tagged container images and GitHub releases",
+        "release pipeline pending",
+    )
+    problems = " ".join(
+        check_claim.check_status_rows(
+            stale, list(PROFILE_REQUIREMENTS), PROFILE_REQUIREMENTS, tmp_path
+        )
+    )
     assert "release pipeline is pending" in problems
 
 
@@ -475,10 +483,20 @@ def test_a_tag_trigger_the_row_calls_pending_is_caught(tmp_path: Path) -> None:
     assert check_claim.release_pipeline(tmp_path) is True
 
 
-def test_the_repository_publishes_no_release_workflow() -> None:
-    assert check_claim.release_pipeline() is False
+def test_the_repository_publishes_a_release_workflow() -> None:
+    assert check_claim.release_pipeline() is True
     # The shell in `frontend/` is the start the roadmap now states.
     assert check_claim.frontend_started() is True
+
+
+def test_a_release_workflow_row_without_a_workflow_is_caught(tmp_path: Path) -> None:
+    assert check_claim.release_pipeline(tmp_path) is False
+    problems = " ".join(
+        check_claim.check_status_rows(
+            ROADMAP, list(PROFILE_REQUIREMENTS), PROFILE_REQUIREMENTS, tmp_path
+        )
+    )
+    assert "names a release workflow and no workflow publishes releases" in problems
 
 
 def test_a_frontend_that_started_is_caught_in_the_row_and_the_phase_line(
