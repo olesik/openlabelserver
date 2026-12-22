@@ -242,8 +242,9 @@ completed job's file. `RenderJobView.vue` reads one render job at `/jobs/{job_id
 shows its fields, failure and output link, and cancels a pending job.
 `PreviewView.vue` submits a render job for a stored template, reads it to an end
 and shows the page it rendered, a PDF in the page and PostScript as a download.
-`LibraryView.vue` reads one page of the stored templates and links each to the
-editor. `AssetsView.vue` reads one page of the stored assets, offers a download
+`LibraryView.vue` reads one page of the stored templates, links each to the
+editor, exports a template as JSON through `GET /v1/templates/{template_id}` and
+imports a JSON RenderSpec document through `POST /v1/templates`. `AssetsView.vue` reads one page of the stored assets, offers a download
 link and a delete with a question for each, and uploads a file through
 `POST /v1/assets`. `StocksView.vue` reads one page of the stored stocks, filters
 them by name, stores a stock, changes its metadata, replaces its document and
