@@ -2,15 +2,19 @@
 
 Supplementary documentation for OpenLabelServer.
 
-## Layout
+OpenLabelServer has completed Waves 0–6: the specifications, platform and CI,
+renderer, backend, printing and Vue 3 frontend are in place. Wave 7 (Quality
+Assurance) and Wave 8 (Documentation) remain; see [ROADMAP.md](../ROADMAP.md)
+for current status and remaining v1.0 work.
 
-| Directory | Contents |
-|-----------|----------|
-| [architecture/](architecture/) | System architecture and project contract |
-| [development/](development/) | Setup, branching, coding standards, AI agent notes, database operations |
+## Guides
+
+| Guide | Contents |
+|-------|----------|
+| [development/setup.md](development/setup.md) | Local environment and the checks to run before a pull request |
+| [development/database.md](development/database.md) | Database migrations, backup, restore and retention |
+| [development/api-versioning.md](development/api-versioning.md) | API versioning, deprecation, compatibility gate and release policy |
 | [adr/](adr/) | Architecture Decision Records |
-| [roadmap/](roadmap/) | Historical roadmap notes |
-| [specifications/](specifications/) | Legacy specification drafts (superseded by [specs/](../specs/)) |
 
 ## Authoritative sources
 
@@ -22,6 +26,7 @@ Supplementary documentation for OpenLabelServer.
 | Completion criteria | [CHECKLIST.md](../CHECKLIST.md) |
 | Current roadmap | [ROADMAP.md](../ROADMAP.md) |
 | Contributor guide | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| Conformance claim | [CONFORMANCE.md](../CONFORMANCE.md) |
 | Database migrations, backup and retention | [development/database.md](development/database.md) |
 | API versioning and deprecation policy | [development/api-versioning.md](development/api-versioning.md) |
 
