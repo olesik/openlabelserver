@@ -32,7 +32,7 @@ from __future__ import annotations
 import zlib
 from collections.abc import Mapping, Sequence
 
-from renderer import geometry
+from renderer import clip, geometry
 from renderer.assets import Picture
 from renderer.coordinates import Affine
 from renderer.geometry import Subpath
@@ -227,11 +227,18 @@ def _content(
 
     parts = [f"{number(SCALE)} 0 0 -{number(SCALE)} 0 {number(page.box.height * SCALE)} cm"]
     for body in page.bodies:
-        lines = [
-            "q",
-            f"{number(body.clip.x)} {number(body.clip.y)} "
-            f"{number(body.clip.width)} {number(body.clip.height)} re W n",
-        ]
+        lines = ["q"]
+        if body.shape == "rectangle":
+            lines.append(
+                f"{number(body.clip.x)} {number(body.clip.y)} "
+                f"{number(body.clip.width)} {number(body.clip.height)} re W n"
+            )
+        else:
+            region = clip.label_clip(
+                body.clip, shape=body.shape, corner_radius=body.corner_radius
+            )
+            lines += _path(region.outline())
+            lines.append("W n")
         for op in body.ops:
             lines += _op(op, fonts, alphas, faces, images)
         lines.append("Q")

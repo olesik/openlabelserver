@@ -48,7 +48,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 
-from renderer import assets, geometry
+from renderer import assets, clip, geometry
 from renderer.geometry import Subpath
 from renderer.plan import Colour, Face, Fill, Image, Op, Page, Stroke, Text
 
@@ -452,15 +452,18 @@ def write(pages: Sequence[Page], faces: Mapping[str, Face] | None = None) -> byt
     for index, page in enumerate(pages, start=1):
         _emit(out, [f"%%Page: {index} {index}", f"{page_transform} concat"])
         for body in page.bodies:
-            clip = body.clip
-            _emit(
-                out,
-                [
-                    "gsave",
-                    f"{number(clip.x)} {number(clip.y)} "
-                    f"{number(clip.width)} {number(clip.height)} rectclip",
-                ],
-            )
+            box = body.clip
+            if body.shape == "rectangle":
+                boundary = [
+                    f"{number(box.x)} {number(box.y)} "
+                    f"{number(box.width)} {number(box.height)} rectclip"
+                ]
+            else:
+                region = clip.label_clip(
+                    box, shape=body.shape, corner_radius=body.corner_radius
+                )
+                boundary = [*_path(region.outline()), "clip"]
+            _emit(out, ["gsave", *boundary])
             for op in body.ops:
                 if isinstance(op, Image):
                     out += _image(op)

@@ -162,10 +162,40 @@ def _stock_geometry_errors(document: Any) -> list[dict[str, str]]:
     return errors
 
 
+def _non_finite_errors(value: Any, path: list[Any] | None = None) -> list[dict[str, str]]:
+    """CN-101: geometric values must be finite, not NaN or infinity.
+
+    Python's JSON decoder accepts the bare `NaN` and `Infinity` tokens that strict
+    JSON forbids, and JSON Schema's numeric comparisons accept NaN, so the finite
+    rule is checked before schema validation can report the document as valid.
+    """
+
+    path = [] if path is None else path
+    if isinstance(value, dict):
+        errors: list[dict[str, str]] = []
+        for key, item in value.items():
+            errors.extend(_non_finite_errors(item, [*path, key]))
+        return errors
+    if isinstance(value, list):
+        errors = []
+        for index, item in enumerate(value):
+            errors.extend(_non_finite_errors(item, [*path, index]))
+        return errors
+    if isinstance(value, float) and not math.isfinite(value):
+        return [
+            {
+                "field": _field(path),
+                "code": "CN-101",
+                "message": "value must be a finite number, not NaN or infinity",
+            }
+        ]
+    return []
+
+
 def errors_for(document: Any, schema: str = "renderspec") -> list[dict[str, str]]:
     """The `errors` entries API §5.3 requires for a document that fails `schema`."""
 
-    found: list[dict[str, str]] = []
+    found = _non_finite_errors(document)
     for error in _validator(schema).iter_errors(document):
         path = list(error.absolute_path)
         if error.validator == "required":

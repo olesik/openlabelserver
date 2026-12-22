@@ -118,6 +118,26 @@ class EffectiveDocument:
             document["data"] = copy.deepcopy(request["data"])
         return self._resolved(document)
 
+    def label_shape(self, request: dict[str, Any]) -> tuple[str, float] | None:
+        """The named stock's label shape and corner radius, when it is not a rectangle.
+
+        API §9.2.1 deliberately does not translate `label.shape` into RenderSpec, so
+        the shape stays here as an internal rendering parameter and is not added to
+        the effective document or its schema.
+        """
+
+        stock_id = request.get("stock_id")
+        if stock_id is None:
+            return None
+        stored = self._stocks.get(stock_id)
+        if stored is None:
+            return None
+        label = stored.document.get("label") or {}
+        shape = str(label.get("shape") or "rectangle")
+        if shape == "rectangle":
+            return None
+        return shape, float(label.get("corner_radius") or 0.0)
+
     def _resolved(self, document: dict[str, Any]) -> dict[str, Any]:
         """Name this API's stored assets as the bytes the renderer reads (§9.5).
 
@@ -299,9 +319,16 @@ class RenderQueue(JobQueue):
             return False
         self.report()
         try:
+            document = self._documents.build(claimed.request)
+            shape = self._documents.label_shape(claimed.request)
+            options = {} if shape is None else {
+                "label_shape": shape[0],
+                "corner_radius": shape[1],
+            }
             artifact = self._render(
-                self._documents.build(claimed.request),
+                document,
                 format=claimed.request["output"]["format"],
+                **options,
             )
         except Exception as error:  # noqa: BLE001 — §5.5 reports whatever stopped the job
             self._failed(job.id, error)
@@ -404,8 +431,17 @@ class PrintQueue(JobQueue):
         if profile is not None and calibration.is_enabled(profile):
             transform = calibration.matrix(profile.get("transform"))
             per_label = (profile.get("scope") or "page") == "label"
+        shape = self._documents.label_shape(request)
+        options = {} if shape is None else {
+            "label_shape": shape[0],
+            "corner_radius": shape[1],
+        }
         artifact = self._render(
-            document, format=requested, transform=transform, per_label=per_label
+            document,
+            format=requested,
+            transform=transform,
+            per_label=per_label,
+            **options,
         )
         return artifact, OUTPUT_MEDIA_TYPES[requested]
 
