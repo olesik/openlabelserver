@@ -115,5 +115,7 @@ suite covers and how each reported profile is claimed;
 ## Not covered here
 
 Container images and the Compose stack: [docker/README.md](../../docker/README.md).
+Deployment, configuration, storage and backup:
+[deployment and configuration guide](../deployment.md).
 Branch naming, commit style and the pull request checklist:
 [CONTRIBUTING.md](../../CONTRIBUTING.md).
