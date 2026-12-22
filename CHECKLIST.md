@@ -87,7 +87,7 @@ These principles may only change through the RFC process.
 - [x] OpenAPI
 - [x] Error Model
 - [x] Authentication
-- [x] Versioning
+- [x] Versioning (policy in [docs/development/api-versioning.md](docs/development/api-versioning.md))
 
 ---
 

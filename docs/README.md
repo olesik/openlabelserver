@@ -23,5 +23,6 @@ Supplementary documentation for OpenLabelServer.
 | Current roadmap | [ROADMAP.md](../ROADMAP.md) |
 | Contributor guide | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | Database migrations, backup and retention | [development/database.md](development/database.md) |
+| API versioning and deprecation policy | [development/api-versioning.md](development/api-versioning.md) |
 
 When documentation conflicts, **published specifications in `specs/` win**.
