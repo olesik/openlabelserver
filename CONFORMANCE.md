@@ -26,14 +26,13 @@ pass together with its reason.
 | `CP-CE` | Calibration engine (`printing/calibration.py`) |
 | `CP-RND` | Renderer output and determinism (`renderer/`), driven by `tests/conformance/renderer_cases.py` |
 | `CP-API` | REST API server (`backend/main.py`), driven in process by `tests/conformance/api_cases.py` |
+| `CP-PIPE` | Print pipeline (`PL-101`–`PL-103`) and physical output (`PH-101`–`PH-105`), driven by `tests/conformance/pipeline_cases.py`; the PH cases report `not-tested` with reason `no printer available` when no printer measurement record is supplied |
 
-`CP-PIPE` (pipeline and physical output), `CP-CLI` (API client) and `CP-PERF`
-(the optional performance profile) are **not
-claimed**. `CP-PIPE` needs a printer for `PH-*`, and nothing here claims paper.
-This repository ships no API client, so `CP-CLI` is not claimed either: its one requirement, `AP-113`, binds a
-client's tolerance of unknown response members and undocumented headers, and the
-test client the suite drives the server with is not a product. `CP-PERF` has no
-`PF-*` measurement harness.
+`CP-CLI` (API client) and `CP-PERF` (the optional performance profile) are
+**not claimed**. This repository ships no API client, so `CP-CLI` is not claimed
+either: its one requirement, `AP-113`, binds a client's tolerance of unknown
+response members and undocumented headers, and the test client the suite drives
+the server with is not a product. `CP-PERF` has no `PF-*` measurement harness.
 
 ## Report
 
@@ -57,14 +56,17 @@ that does not exist, a reason that has outlived its case, and a reason outside
 every claimed profile each fail the run instead of reaching the report.
 
 No requirement of a claimed profile fails: one requirement is `not-applicable`
-and five are `not-tested`, each listed below with the reason the report carries.
+and ten are `not-tested`, each listed below with the reason the report carries.
+The five `PH-*` entries are conditional: they report `not-tested` with reason
+`no printer available` when `OPENLABEL_PH_RECORD` names no measurement record,
+and pass or fail against the record when one is supplied.
 
 This file is checked, not only read. `scripts/check_claim.py` compares the claimed
 table and the "not claimed" sentence with the profile table of ConformanceSpec §3
 and with `PROFILE_REQUIREMENTS`, the results table and the counts with
-`NOT_TESTED_REASONS` and `NOT_APPLICABLE_REASONS`, and — when `--report` names
-the report the suite wrote — the profiles, counts and non-pass results with that
-report. It reads [ROADMAP.md](ROADMAP.md) too: the conformance status row, the
+`NOT_TESTED_REASONS`, `PRINTER_NOT_TESTED_REASONS` and
+`NOT_APPLICABLE_REASONS`, and — when `--report` names the report the suite wrote —
+the profiles, counts and non-pass results with that report. It reads [ROADMAP.md](ROADMAP.md) too: the conformance status row, the
 v1.0 milestone and the deferred table must name the profiles the runner claims,
 and a checked milestone may not name a requirement the reason tables record as
 unobservable. The deferred table's harness row is held to `MUTATIONS` as well: it
@@ -116,6 +118,11 @@ which runs it against the artifact it publishes.
 | `SS-117` | not-tested | The conflicting-inline-stock rule is observed through `CP-API`, by `AJ-102`. |
 | `SS-120` | not-tested | Catalog uniqueness of `metadata.id` is observed through `CP-API`, by `AR-104`. |
 | `CS-110` | not-tested | Strict-mode rejection is the common rule `CN-104`, whose case runs; a second case would restate it. |
+| `PH-101` | not-tested | No printer is available to the suite; the case reports `no printer available` until a physical printer and a measurement record are supplied (`OPENLABEL_PH_RECORD`). |
+| `PH-102` | not-tested | No printer is available to the suite; the case reports `no printer available` until a physical printer and a measurement record are supplied (`OPENLABEL_PH_RECORD`). |
+| `PH-103` | not-tested | No printer is available to the suite; the case reports `no printer available` until a physical printer and a measurement record are supplied (`OPENLABEL_PH_RECORD`). |
+| `PH-104` | not-tested | No printer is available to the suite; the case reports `no printer available` until a physical printer and a measurement record are supplied (`OPENLABEL_PH_RECORD`). |
+| `PH-105` | not-tested | No printer is available to the suite; the case reports `no printer available` until a physical printer and a measurement record are supplied (`OPENLABEL_PH_RECORD`). |
 
 ## Environments
 
@@ -175,9 +182,13 @@ macOS and arm64 are not among the two environments.
 - **`AP-114` and the `429` fixture.** With no rate limiting enforced, the clause
   does not bind and the §18 fixture for a rate-limited response has nothing to
   exercise. Both are recorded here rather than implemented for a test.
-- **Physical output.** No printer is available to the suite, so `PH-*` is not
-  tested and `CP-PIPE` is not claimed. The geometry peer measures the print path up
-  to the device input, and nothing here claims paper.
+- **Physical measurements.** The suite does not drive a printer itself. `PH-101`,
+  `PH-102`, `PH-103`, `PH-104` and `PH-105` report `not-tested` with reason
+  `no printer available` when no measurement record is supplied; a real printer,
+  the published fixture and the procedure in
+  [specs/conformance/ph-measurement.md](specs/conformance/ph-measurement.md) produce
+  the record the cases check. The geometry peer measures the print path up to the
+  device input, and nothing here claims paper.
 - **Performance.** The `PF-*` targets are not measured by the suite and are not
   claimed.
 
@@ -187,6 +198,8 @@ macOS and arm64 are not among the two environments.
 python3 tests/conformance/runner.py            # every case, one line each
 python3 tests/conformance/runner.py --filter   # only one requirement prefix
 python3 tests/conformance/runner.py --json     # the ConformanceSpec report
+OPENLABEL_PH_RECORD=specs/conformance/examples/ph_measurement_record.json \
+  python3 tests/conformance/runner.py --filter PH # check a physical measurement record
 python3 scripts/conformance_summary.py --check # the job summary renders every profile
 ```
 

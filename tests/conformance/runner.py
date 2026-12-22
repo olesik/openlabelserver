@@ -19,16 +19,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import platform
 import re
-import subprocess
 import sys
 import zlib
-from collections import Counter
-from datetime import UTC, datetime
 from pathlib import Path
 
-import jsonschema
 import yaml
 
 HERE = Path(__file__).resolve().parent
@@ -37,71 +32,27 @@ sys.path.insert(0, str(HERE))
 
 import api_cases  # noqa: E402
 import engine_cases  # noqa: E402
+import pipeline_cases  # noqa: E402
 import renderer_cases  # noqa: E402
 import rules  # noqa: E402
+from outcomes import NotTested  # noqa: E402
+from report import (  # noqa: E402
+    NOT_APPLICABLE_REASONS,
+    NOT_TESTED_REASONS,
+    PROFILE_REQUIREMENTS,
+    _git_revision,
+    _ids,
+    build_report,
+    validate_report,
+    validate_report_schema,
+)
 
-REPORT_SCHEMA = ROOT / "specs" / "conformance" / "schema.json"
-
-CONFORMANCE_VERSION = "1.0"
-SUITE_NAME = "openlabelserver-conformance"
-SUITE_VERSION = "1.0.0"
-STATUSES = ("pass", "fail", "not-applicable", "not-tested")
-
-
-def _ids(prefix: str, first: int, last: int) -> list[str]:
-    return [f"{prefix}-{number}" for number in range(first, last + 1)]
-
-
-COMMON_IDS = _ids("CN", 101, 106)
-
-# Section 3 of ConformanceSpec: the profiles this suite claims. CP-API's requirements
-# run in process against `backend/main.py` (`tests/conformance/api_cases.py`) and
-# CP-RND's against `renderer/` (`tests/conformance/renderer_cases.py`); CP-PIPE is
-# not claimed because `PH-*` needs a printer, and CP-CLI because this repository
-# ships no API client.
-PROFILE_REQUIREMENTS: dict[str, list[str]] = {
-    "CP-RS": COMMON_IDS + _ids("RS", 101, 119),
-    "CP-ST": COMMON_IDS + _ids("SS", 101, 120),
-    "CP-CAL": COMMON_IDS + _ids("CS", 101, 111) + _ids("CS", 120, 122),
-    "CP-CE": COMMON_IDS + _ids("CS", 112, 119),
-    "CP-RND": COMMON_IDS
-    + _ids("RS", 101, 119)
-    + _ids("RT", 101, 118)
-    + _ids("RB", 101, 104)
-    + _ids("RO", 101, 114)
-    + _ids("DT", 101, 109),
-    "CP-API": COMMON_IDS
-    + _ids("AP", 101, 112)
-    + ["AP-114", "AP-115"]
-    + _ids("AR", 101, 116)
-    + _ids("AJ", 101, 108)
-    + _ids("AQ", 101, 104),
-}
-
-DEFAULT_NOT_TESTED_REASON = "not executed by the suite yet"
-
-# A requirement of a claimed profile that the suite does not execute is reported
-# with the reason that justifies it: `not-tested` for one this suite cannot
-# observe (CR-5), or `not-applicable` where the requirement's own text makes it
-# conditional (CR-4).
-NOT_TESTED_REASONS = {
-    "SS-116": "StockSpec to RenderSpec translation belongs to the API profile",
-    "SS-117": "conflicting inline stock needs the API pipeline",
-    "SS-120": "catalog uniqueness needs the API server",
-    "CS-110": "strict mode rejection is the common rule CN-104; no separate case",
-    "AJ-103": (
-        "no valid StockSpec translates into an invalid RenderSpec under the v1.0 "
-        "mapping, so the requirement is vacuous until that mapping becomes lossy"
-    ),
-}
-
-# API §10.1 makes AP-114 conditional: it binds a server only when the server
-# enforces rate limiting, which this implementation does not.
-NOT_APPLICABLE_REASONS = {
-    "AP-114": (
-        "the implementation enforces no rate limit, so the requirement's condition "
-        "('when rate limiting is enforced') is not met"
-    ),
+# Requirements whose case exists but needs hardware the suite may not have. The
+# case reports `not-tested` with this reason when no printer measurement record is
+# supplied (`OPENLABEL_PH_RECORD`), and passes or fails when one is.
+PRINTER_NOT_TESTED_REASONS = {
+    requirement: pipeline_cases.NO_PRINTER_REASON
+    for requirement in _ids("PH", 101, 105)
 }
 
 
@@ -146,54 +97,13 @@ def run_document_case(case: dict) -> tuple[bool, str]:
     return True, "rejected as expected"
 
 
-def _git_revision() -> str | None:
-    """The checkout's commit, or `None` when this is not a repository."""
-
-    try:
-        done = subprocess.run(
-            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    revision = done.stdout.strip()
-    if done.returncode != 0 or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
-        return None
-    return revision
-
-
-def _suite_commit() -> str:
-    """The suite's commit: the CI revision, the checkout's, or `unknown`."""
-
-    return os.environ.get("GITHUB_SHA") or _git_revision() or "unknown"
-
-
-def _zlib_build() -> str:
-    """The zlib that deflates the artifacts, naming the headers when they differ."""
-
-    runtime, headers = zlib.ZLIB_RUNTIME_VERSION, zlib.ZLIB_VERSION
-    return runtime if runtime == headers else f"{runtime} (headers {headers})"
-
-
-def _summarize(entries: list[dict]) -> dict[str, int]:
-    counts = Counter(entry.get("status") for entry in entries)
-    return {
-        "total": len(entries),
-        "passed": counts["pass"],
-        "failed": counts["fail"],
-        "not_applicable": counts["not-applicable"],
-        "not_tested": counts["not-tested"],
-    }
-
-
 def audit_requirement_coverage(
     cases: dict,
     checks: dict,
     profiles: dict[str, list[str]],
     not_tested: dict[str, str],
     not_applicable: dict[str, str],
+    conditional_not_tested: dict[str, str] | None = None,
 ) -> list[str]:
     """Problems in the claim's bookkeeping, found before any case runs.
 
@@ -220,12 +130,18 @@ def audit_requirement_coverage(
             continue
         executed.add(requirement)
 
+    conditional = conditional_not_tested or {}
     claimed = {
         requirement for requirements in profiles.values() for requirement in requirements
     }
     for profile, requirements in profiles.items():
         for requirement in requirements:
             if requirement in executed or requirement in broken:
+                continue
+            if requirement in conditional:
+                problems.append(
+                    f"{profile}: {requirement} has a conditional reason and no case"
+                )
                 continue
             if requirement in not_tested or requirement in not_applicable:
                 continue
@@ -238,160 +154,14 @@ def audit_requirement_coverage(
         problems.append(
             f"{requirement} has a case and a recorded reason; one of the two is stale"
         )
-    for requirement in sorted((set(not_tested) | set(not_applicable)) - claimed):
-        problems.append(f"{requirement} carries a reason but belongs to no claimed profile")
-    return problems
-
-
-def build_report(results: list[tuple[bool, str, str]]) -> dict:
-    """Build a ConformanceSpec Section 16 report from case results.
-
-    Requirements in a claimed profile that the suite does not execute are
-    reported as `not-tested` with a reason, or as `not-applicable` where the
-    requirement's own text is conditional (CR-4), so CR-2 holds for every profile.
-    """
-
-    by_requirement: dict[str, list[tuple[bool, str]]] = {}
-    for ok, requirement, detail in results:
-        by_requirement.setdefault(requirement, []).append((ok, detail))
-
-    ordered = list(
-        dict.fromkeys(
-            requirement
-            for requirements in PROFILE_REQUIREMENTS.values()
-            for requirement in requirements
+    for requirement in sorted(set(conditional) & (set(not_tested) | set(not_applicable))):
+        problems.append(
+            f"{requirement} carries both a conditional and a recorded reason"
         )
-    )
-    ordered += [requirement for requirement in by_requirement if requirement not in ordered]
-
-    entries: list[dict] = []
-    for requirement in ordered:
-        cases = by_requirement.get(requirement)
-        if cases is None:
-            conditional = NOT_APPLICABLE_REASONS.get(requirement)
-            if conditional is not None:
-                entries.append(
-                    {
-                        "requirement": requirement,
-                        "status": "not-applicable",
-                        "reason": conditional,
-                    }
-                )
-                continue
-            entries.append(
-                {
-                    "requirement": requirement,
-                    "status": "not-tested",
-                    "reason": NOT_TESTED_REASONS.get(requirement, DEFAULT_NOT_TESTED_REASON),
-                }
-            )
-            continue
-        failures = [detail for ok, detail in cases if not ok]
-        if failures:
-            entries.append(
-                {"requirement": requirement, "status": "fail", "details": "; ".join(failures)}
-            )
-        else:
-            entries.append(
-                {
-                    "requirement": requirement,
-                    "status": "pass",
-                    "details": f"{len(cases)} case(s) passed",
-                }
-            )
-
-    return {
-        "conformance": CONFORMANCE_VERSION,
-        "profiles": list(PROFILE_REQUIREMENTS),
-        "implementation": {"name": "OpenLabelServer published specifications", "version": "1.0"},
-        "specifications": {
-            "renderspec": "1.0",
-            "stockspec": "1.0",
-            "calibrationspec": "1.0",
-            "api": "1.0",
-        },
-        "suite": {"name": SUITE_NAME, "version": SUITE_VERSION},
-        "environment": {
-            "os": platform.system().lower() or "unknown",
-            "arch": platform.machine() or "unknown",
-            "runtime": f"python {platform.python_version()}",
-            "suite_commit": _suite_commit(),
-            "zlib": _zlib_build(),
-        },
-        "results": entries,
-        "summary": _summarize(entries),
-        "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
-
-
-def validate_report(report: dict) -> list[str]:
-    """Check a report against CR-1 to CR-7; return the problems found."""
-
-    problems: list[str] = []
-
-    if report.get("conformance") != CONFORMANCE_VERSION:
-        problems.append(f"CR-1: conformance must be {CONFORMANCE_VERSION!r}")
-
-    profiles = report.get("profiles")
-    if not isinstance(profiles, list) or not profiles:
-        problems.append("CR-2: profiles must be a non-empty list")
-        profiles = []
-    unknown = [name for name in profiles if name not in PROFILE_REQUIREMENTS]
-    if unknown:
-        problems.append(f"CR-2: unknown profile(s) {unknown}")
-
-    results = report.get("results")
-    if not isinstance(results, list) or not results:
-        problems.append("CR-2: results must be a non-empty list")
-        results = []
-
-    seen: set[str] = set()
-    for entry in results:
-        requirement = entry.get("requirement")
-        status = entry.get("status")
-        if not requirement:
-            problems.append("CR-2: an entry has no requirement")
-            continue
-        if requirement in seen:
-            problems.append(f"CR-2: duplicate entry for {requirement}")
-        seen.add(requirement)
-        if status not in STATUSES:
-            problems.append(f"CR-3: {requirement} has status {status!r}")
-        if status in {"not-applicable", "not-tested"} and not entry.get("reason"):
-            problems.append(f"CR-4/CR-5: {requirement} is {status} without a reason")
-        if status == "fail" and not entry.get("details"):
-            problems.append(f"CR-7: {requirement} failed without details")
-
-    for profile in profiles:
-        for requirement in PROFILE_REQUIREMENTS.get(profile, []):
-            if requirement not in seen:
-                problems.append(f"CR-2: {profile} requires an entry for {requirement}")
-
-    summary = report.get("summary") or {}
-    expected_summary = _summarize(results)
-    if summary != expected_summary:
-        problems.append(f"CR-6: summary is {summary!r}, expected {expected_summary!r}")
-
-    generated_at = report.get("generated_at")
-    try:
-        datetime.strptime(str(generated_at), "%Y-%m-%dT%H:%M:%SZ")
-    except (TypeError, ValueError):
-        problems.append(f"CR-6: generated_at {generated_at!r} is not an ISO 8601 UTC timestamp")
-
-    return problems
-
-
-def validate_report_schema(report: dict) -> list[str]:
-    """Validate a report against the schema published with ConformanceSpec §16."""
-
-    if not REPORT_SCHEMA.is_file():
-        return [f"{REPORT_SCHEMA.relative_to(ROOT)} is missing"]
-    schema = json.loads(REPORT_SCHEMA.read_text(encoding="utf-8"))
-    validator = jsonschema.validators.validator_for(schema)(schema)
-    problems: list[str] = []
-    for error in validator.iter_errors(report):
-        location = "/".join(str(part) for part in error.absolute_path) or "document"
-        problems.append(f"{location}: {error.message}")
+    for requirement in sorted(
+        (set(not_tested) | set(not_applicable) | set(conditional)) - claimed
+    ):
+        problems.append(f"{requirement} carries a reason but belongs to no claimed profile")
     return problems
 
 
@@ -501,6 +271,7 @@ def _report_is_well_formed() -> tuple[bool, str]:
         (True, "RS-101", "minimal label accepted"),
         (False, "RS-102", "document id with a space was accepted"),
         (True, "SS-105", "pitch smaller than label rejected"),
+        (None, "PH-101", "no printer available"),
     ]
     report = build_report(sample)
     problems = validate_report(report) + validate_report_schema(report)
@@ -522,6 +293,14 @@ def _report_is_well_formed() -> tuple[bool, str]:
             statuses.get("AP-114") == "not-applicable"
             and any(
                 entry["requirement"] == "AP-114" and entry.get("reason")
+                for entry in report["results"]
+            )
+        ),
+        "a skipped case is not-tested with its reason": (
+            statuses.get("PH-101") == "not-tested"
+            and any(
+                entry["requirement"] == "PH-101"
+                and entry.get("reason") == "no printer available"
                 for entry in report["results"]
             )
         ),
@@ -552,6 +331,7 @@ def _report_is_well_formed() -> tuple[bool, str]:
 COMPUTATIONS = {
     **api_cases.CHECKS,
     **engine_cases.CHECKS,
+    **pipeline_cases.CHECKS,
     **renderer_cases.CHECKS,
     "calibration_worked_example": _calibration_worked_example,
     "calibration_identity": _calibration_identity,
@@ -591,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
         PROFILE_REQUIREMENTS,
         NOT_TESTED_REASONS,
         NOT_APPLICABLE_REASONS,
+        PRINTER_NOT_TESTED_REASONS,
     )
     if problems:
         for problem in problems:
@@ -604,7 +385,7 @@ def main(argv: list[str] | None = None) -> int:
 
     prefix = (args.filter or "").upper()
 
-    results: list[tuple[bool, str, str]] = []
+    results: list[tuple[bool | None, str, str]] = []
     for case in cases["documents"]:
         requirement = case["requirement"]
         if prefix and not requirement.startswith(prefix):
@@ -620,10 +401,14 @@ def main(argv: list[str] | None = None) -> int:
         if check is None:
             results.append((False, requirement, f"unknown computation {case['check']!r}"))
             continue
-        ok, detail = check()
+        try:
+            ok, detail = check()
+        except NotTested as exc:
+            results.append((None, requirement, exc.reason))
+            continue
         results.append((ok, requirement, f"{case['description']} — {detail}"))
 
-    failures = [result for result in results if not result[0]]
+    failures = [result for result in results if result[0] is False]
 
     if args.json:
         report = build_report(results)
@@ -639,13 +424,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     for ok, requirement, detail in results:
-        if ok and args.quiet:
+        if ok is True and args.quiet:
             continue
-        print(f"{'PASS' if ok else 'FAIL'}  {requirement:<12} {detail}")
+        if ok is None:
+            print(f"NOT-TESTED  {requirement:<12} {detail}")
+        else:
+            print(f"{'PASS' if ok else 'FAIL'}  {requirement:<12} {detail}")
 
-    passed = len(results) - len(failures)
+    passed = sum(1 for ok, _, _ in results if ok is True)
+    untested = sum(1 for ok, _, _ in results if ok is None)
     print()
     print(f"{passed}/{len(results)} conformance cases passed.")
+    if untested:
+        print(f"{untested} case(s) not tested.")
     if failures:
         print(f"{len(failures)} case(s) failed.", file=sys.stderr)
         return 1
