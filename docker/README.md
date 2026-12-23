@@ -31,6 +31,9 @@ target, because the backend renders and submits in its own process.
 
 ## Quick Start
 
+For deployment setup, environment variables, persistent storage, backup and
+restore, see [docs/deployment.md](../docs/deployment.md).
+
 From the repository root:
 
 ```bash
@@ -118,9 +121,12 @@ the tag, changelog and API compatibility rules.
 
 ## Environment Variables
 
-Common variables are documented inline in `docker-compose.yml`. Override them
-with a local `.env` file at the repository root or via `docker-compose.override.yml`
-(gitignored).
+Common variables are documented inline in `docker-compose.yml`. Set Compose
+interpolation variables in a `.env` file at the repository root, or use a local
+`docker-compose.override.yml` (gitignored) for variables the base file does not
+pass into a service, such as `OPENLABEL_DATABASE`, `OPENLABEL_AUTH` and the
+`OTEL_*` metrics settings. See [docs/deployment.md](../docs/deployment.md) for
+the full deployment and configuration guide.
 
 The frontend `app` target serves its bundle and forwards `/v1` to the backend in
 `OLS_API_URL` (Compose sets `http://backend:8000`), so the browser and the API

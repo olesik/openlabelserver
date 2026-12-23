@@ -11,6 +11,7 @@ for current status and remaining v1.0 work.
 
 | Guide | Contents |
 |-------|----------|
+| [deployment.md](deployment.md) | Deployment and configuration guide (Docker Compose, environment variables, storage and backup) |
 | [development/setup.md](development/setup.md) | Local environment and the checks to run before a pull request |
 | [development/database.md](development/database.md) | Database migrations, backup, restore and retention |
 | [development/api-versioning.md](development/api-versioning.md) | API versioning, deprecation, compatibility gate and release policy |
@@ -27,6 +28,7 @@ for current status and remaining v1.0 work.
 | Current roadmap | [ROADMAP.md](../ROADMAP.md) |
 | Contributor guide | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | Conformance claim | [CONFORMANCE.md](../CONFORMANCE.md) |
+| Deployment and configuration guide | [deployment.md](deployment.md) |
 | Database migrations, backup and retention | [development/database.md](development/database.md) |
 | API versioning and deprecation policy | [development/api-versioning.md](development/api-versioning.md) |
 

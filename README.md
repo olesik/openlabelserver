@@ -224,6 +224,14 @@ The API versioning, compatibility and deprecation rules are in
 
 ---
 
+## Deployment and configuration
+
+To run OpenLabelServer with Docker Compose, configure its services, and keep
+its data, see [docs/deployment.md](docs/deployment.md). Container details and
+image names are in [docker/README.md](docker/README.md).
+
+---
+
 ## Project Status
 
 **Waves 0–6 complete.** The specifications, platform and CI, renderer, backend,
