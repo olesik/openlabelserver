@@ -37,6 +37,14 @@ Unlike traditional label software, OpenLabelServer does **not** rely on propriet
 
 ---
 
+## User guide
+
+How to use the browser screens and the REST API to store stocks and templates,
+upload assets, render and download jobs, discover printers, calibrate a printer
+and submit print jobs is in [docs/user-guide.md](docs/user-guide.md).
+
+---
+
 ## Architecture
 
 ```text

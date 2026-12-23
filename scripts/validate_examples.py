@@ -79,6 +79,11 @@ EMBEDDED = {
     ("specs/api/specification.md", "create_render_job.json"): "equal",
     ("specs/api/specification.md", "validation_error.json"): "equal",
     ("README.md", "specs/stockspec/examples/avery_5160.yaml"): "subset",
+    ("docs/user-guide.md", "examples/shipping_workflow/calibration.yaml"): "equal",
+    ("docs/user-guide.md", "examples/shipping_workflow/print_job.json"): "equal",
+    ("docs/user-guide.md", "examples/shipping_workflow/render_job.json"): "equal",
+    ("docs/user-guide.md", "examples/shipping_workflow/stock.yaml"): "equal",
+    ("docs/user-guide.md", "examples/shipping_workflow/template.json"): "equal",
     (
         "specs/conformance/specification.md",
         "specs/conformance/examples/worked_transform.yaml",
