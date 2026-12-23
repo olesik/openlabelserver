@@ -66,6 +66,7 @@ def validator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setattr(module, "OPENAPI_URI", openapi_path.as_uri())
     monkeypatch.setattr(module, "DOCS", (spec_file,))
     monkeypatch.setattr(module, "EXAMPLE_SCHEMAS", {"thing.json": "Thing"})
+    monkeypatch.setattr(module, "WORKFLOW_EXAMPLES", {})
     monkeypatch.setattr(module, "EMBEDDED", {(SPEC_REL, "thing.json"): "equal"})
     monkeypatch.setattr(module, "INLINE_BLOCKS", {})
     monkeypatch.setattr(module, "FRAGMENT_BLOCKS", {})
@@ -195,6 +196,21 @@ def test_unknown_example_schema_fails(validator: ModuleType) -> None:
         "thing.json: OpenAPI schema 'NoSuchOpenApiSchema' does not exist" in problem
         for problem in problems
     )
+
+
+def test_workflow_example_is_validated(
+    validator: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flow = Path(validator.ROOT) / "examples" / "flow"
+    flow.mkdir(parents=True)
+    (flow / "job.json").write_text(json.dumps({"a": "not-an-integer"}), encoding="utf-8")
+    monkeypatch.setattr(
+        validator, "WORKFLOW_EXAMPLES", {"examples/flow/job.json": "Thing"}
+    )
+
+    problems = errors(validator)
+
+    assert any("examples/flow/job.json: a:" in problem for problem in problems)
 
 
 def test_fragment_that_is_not_a_mapping_fails(

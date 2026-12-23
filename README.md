@@ -176,7 +176,7 @@ openlabelserver/
 └── .github/            Workflows, issue templates, CODEOWNERS
 ```
 
-Published JSON Schemas and OpenAPI contracts live under `specs/`. See [specs/README.md](specs/README.md) for the specification index, and [docs/README.md](docs/README.md) for the documentation index.
+Published JSON Schemas and OpenAPI contracts live under `specs/`. See [specs/README.md](specs/README.md) for the specification index, and [docs/README.md](docs/README.md) for the documentation index. The [shipping workflow example](examples/shipping_workflow/README.md) shows one complete workflow through StockSpec, RenderSpec, CalibrationSpec and the REST API.
 
 ---
 

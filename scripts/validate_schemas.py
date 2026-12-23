@@ -17,14 +17,17 @@ SPEC_MAP = {
     "renderspec": {
         "schema": SPECS / "renderspec" / "schema.json",
         "examples_glob": "*.json",
+        "extra_examples": ("examples/shipping_workflow/template.json",),
     },
     "stockspec": {
         "schema": SPECS / "stockspec" / "schema.json",
         "examples_glob": "*.yaml",
+        "extra_examples": ("examples/shipping_workflow/stock.yaml",),
     },
     "calibrationspec": {
         "schema": SPECS / "calibrationspec" / "schema.json",
         "examples_glob": "*.yaml",
+        "extra_examples": ("examples/shipping_workflow/calibration.yaml",),
     },
 }
 
@@ -51,7 +54,16 @@ def validate_spec(name: str, config: dict[str, object]) -> list[str]:
     if not examples_dir.is_dir():
         return [f"{name}: examples directory not found at {examples_dir}"]
 
-    example_files = sorted(examples_dir.glob(glob_pattern))
+    extra_paths = [ROOT / str(rel) for rel in config.get("extra_examples", ())]
+    for path in extra_paths:
+        if not path.is_file():
+            rel = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+            errors.append(f"{name}: mapped example {rel} is missing")
+            print(f"FAIL {name}: mapped example {rel} is missing", file=sys.stderr)
+
+    example_files = sorted(examples_dir.glob(glob_pattern)) + [
+        path for path in extra_paths if path.is_file()
+    ]
     if not example_files:
         return [f"{name}: no example files matching {glob_pattern}"]
 

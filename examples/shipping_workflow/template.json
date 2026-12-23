@@ -1,0 +1,85 @@
+{
+  "renderspec": "1.0",
+  "id": "shipping_label",
+  "name": "Shipping Label",
+  "description": "4x6 shipping label with recipient text and a Code 128 tracking barcode.",
+  "page": {
+    "width": 101.6,
+    "height": 152.4
+  },
+  "layers": [
+    {
+      "id": "content",
+      "name": "Content",
+      "objects": [
+        {
+          "id": "ship_to",
+          "type": "text",
+          "x": 6.0,
+          "y": 8.0,
+          "content": "SHIP TO",
+          "font_family": "Helvetica",
+          "font_size": 10.0,
+          "font_weight": "bold",
+          "color": "#000000"
+        },
+        {
+          "id": "recipient",
+          "type": "text",
+          "x": 6.0,
+          "y": 16.0,
+          "content": "{{recipient}}",
+          "font_family": "Helvetica",
+          "font_size": 16.0,
+          "font_weight": "bold",
+          "color": "#000000"
+        },
+        {
+          "id": "address",
+          "type": "text",
+          "x": 6.0,
+          "y": 28.0,
+          "content": "{{address}}",
+          "font_family": "Helvetica",
+          "font_size": 12.0,
+          "color": "#000000"
+        },
+        {
+          "id": "tracking_barcode",
+          "type": "barcode",
+          "x": 6.0,
+          "y": 64.0,
+          "content": "{{tracking}}",
+          "symbology": "code128",
+          "width": 89.6,
+          "height": 24.0,
+          "draw_text": true,
+          "color": "#000000",
+          "background_color": "#ffffff"
+        },
+        {
+          "id": "tracking_text",
+          "type": "text",
+          "x": 6.0,
+          "y": 100.0,
+          "content": "Tracking: {{tracking}}",
+          "font_family": "Helvetica",
+          "font_size": 10.0,
+          "color": "#000000"
+        }
+      ]
+    }
+  ],
+  "data": [
+    {
+      "recipient": "Jane Doe",
+      "address": "123 Main St, Springfield, IL 62701",
+      "tracking": "1Z999AA10123456784"
+    }
+  ],
+  "output": {
+    "format": "pdf",
+    "color_space": "grayscale",
+    "resolution_dpi": 300
+  }
+}
