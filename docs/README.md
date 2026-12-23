@@ -11,6 +11,7 @@ for current status and remaining v1.0 work.
 
 | Guide | Contents |
 |-------|----------|
+| [user-guide.md](user-guide.md) | User guide (browser screens and REST API: stocks, templates, assets, render jobs, printers, calibration and print jobs) |
 | [deployment.md](deployment.md) | Deployment and configuration guide (Docker Compose, environment variables, storage and backup) |
 | [development/setup.md](development/setup.md) | Local environment and the checks to run before a pull request |
 | [development/database.md](development/database.md) | Database migrations, backup, restore and retention |
