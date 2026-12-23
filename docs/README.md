@@ -17,6 +17,10 @@ for current status and remaining v1.0 work.
 | [development/api-versioning.md](development/api-versioning.md) | API versioning, deprecation, compatibility gate and release policy |
 | [adr/](adr/) | Architecture Decision Records |
 
+## Examples
+
+- [Shipping label workflow](../examples/shipping_workflow/README.md) — a complete StockSpec, RenderSpec, CalibrationSpec and REST API workflow.
+
 ## Authoritative sources
 
 | Topic | Location |

@@ -65,6 +65,12 @@ EXAMPLE_SCHEMAS = {
     "validation_error.json": "ProblemDetails",
 }
 
+# Repo-relative workflow example -> the OpenAPI component schema it must satisfy.
+WORKFLOW_EXAMPLES = {
+    "examples/shipping_workflow/render_job.json": "RenderJobCreateRequest",
+    "examples/shipping_workflow/print_job.json": "PrintJobCreateRequest",
+}
+
 # (document, example file) -> how the embedded block must relate to the file:
 # "equal" for a full copy, "subset" for a snippet that quotes part of it.
 EMBEDDED = {
@@ -237,6 +243,21 @@ def validate_examples(spec: dict) -> list[str]:
         except jsonschema.ValidationError as exc:
             location = "/".join(str(part) for part in exc.absolute_path) or "document"
             errors.append(f"{path.relative_to(ROOT)}: {location}: {exc.message}")
+
+    for name, schema_name in sorted(WORKFLOW_EXAMPLES.items()):
+        path = ROOT / name
+        if not path.is_file():
+            errors.append(f"{name}: mapped example file is missing")
+            continue
+        if schema_name not in schemas:
+            errors.append(f"{name}: OpenAPI schema {schema_name!r} does not exist")
+            continue
+        try:
+            validator_for(schema_name, registry).validate(load_example(name))
+            print(f"OK  {name} against {schema_name}")
+        except jsonschema.ValidationError as exc:
+            location = "/".join(str(part) for part in exc.absolute_path) or "document"
+            errors.append(f"{name}: {location}: {exc.message}")
     return errors
 
 

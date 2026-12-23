@@ -1,0 +1,15 @@
+{
+  "template_id": "shipping_label",
+  "stock_id": "shipping_4x6",
+  "data": [
+    {
+      "recipient": "Jane Doe",
+      "address": "123 Main St, Springfield, IL 62701",
+      "tracking": "1Z999AA10123456784"
+    }
+  ],
+  "output": {
+    "format": "pdf",
+    "dpi": 300
+  }
+}

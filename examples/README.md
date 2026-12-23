@@ -13,6 +13,4 @@ Each published specification includes validated examples under its own directory
 
 ## Integration examples
 
-This directory will hold complete workflows that combine multiple specifications — for example, rendering a label sheet defined by StockSpec with a CalibrationSpec profile and submitting it through the REST API.
-
-Examples will be added as the reference implementation matures.
+- [shipping_workflow/](shipping_workflow/) — store a StockSpec, a RenderSpec template and a CalibrationSpec profile, render the label to PDF and submit a print job through the REST API.
