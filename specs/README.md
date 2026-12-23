@@ -14,13 +14,13 @@ If implementation and specification disagree, **the specification wins** until a
 | [stockspec/](stockspec/) | [specification.md](stockspec/specification.md) | [schema.json](stockspec/schema.json) |
 | [calibrationspec/](calibrationspec/) | [specification.md](calibrationspec/specification.md) | [schema.json](calibrationspec/schema.json) |
 | [api/](api/) | [specification.md](api/specification.md) | [openapi.yaml](api/openapi.yaml) |
-| [conformance/](conformance/) | [specification.md](conformance/specification.md) | — |
+| [conformance/](conformance/) | [specification.md](conformance/specification.md) | [schema.json](conformance/schema.json) |
 
-Each specification directory includes an `examples/` folder with valid sample documents. The conformance specification defines how implementations prove compliance with the documents above.
+Each specification directory includes an `examples/` folder with valid sample documents. The conformance specification defines how implementations prove compliance with the documents above. Its directory also publishes [ph_measurement_schema.json](conformance/ph_measurement_schema.json) for physical measurement records.
 
 ## Changing a specification
 
-1. Open a [Specification Change](../../.github/ISSUE_TEMPLATE/specification_change.yml) issue or submit an RFC under [rfcs/](../rfcs/).
+1. Open a [Specification Change](../.github/ISSUE_TEMPLATE/specification_change.yml) issue or submit an RFC under [rfcs/](../rfcs/).
 2. Update the specification document.
 3. Update the JSON Schema or OpenAPI contract.
 4. Add or update example documents.

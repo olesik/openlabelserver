@@ -24,23 +24,16 @@ Unlike traditional label software, OpenLabelServer does **not** rely on propriet
 
 ---
 
-## Features (Planned)
+## Features
 
-* FastAPI REST API
-* Vue 3 web interface
-* YAML-defined label stock
-* Versioned RenderSpec specification
-* PDF generation
-* PostScript generation
-* SVG artwork support
-* Barcode generation
-* QR Code generation
-* Variable data rendering
-* CUPS integration
-* IPP printer discovery
-* Printer calibration
-* Print queue management
-* Snapshot-based regression testing
+* Published v1.0 specifications with schemas and examples: RenderSpec, StockSpec, CalibrationSpec, REST API and ConformanceSpec
+* FastAPI REST API with Bearer-token and API-key authentication, SQLite storage, migrations, backup and retention
+* Render and print job queues that execute jobs and expose status, errors and output artifacts
+* Deterministic PDF and PostScript rendering: text, shapes, PNG and JPEG images, SVG artwork, barcodes (including PDF417), QR codes, embedded fonts and variable data
+* Vue 3 web interface with nine screens and a per-job render job page, including the label editor with canvas editing, undo and redo, drafts and live preview
+* CUPS/IPP printer discovery, queue management, job cancellation and calibration profile selection and application
+* Docker Compose stack, tagged-release workflow for container images and GitHub releases, and CI for lint, tests, conformance, OpenAPI compatibility, performance and browser checks
+* Conformance suite and published claim for `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND`, `CP-API` and `CP-PIPE`, plus golden PDF and PostScript regression tests
 
 ---
 
@@ -129,7 +122,7 @@ This allows multiple renderers (PDF, PostScript, SVG, ZPL, EPL, etc.) to share a
 
 ## Label Stock
 
-Label stock is defined using simple YAML files.
+Label stock geometry is defined by the versioned StockSpec, whose canonical serialization is YAML and which also accepts equivalent JSON.
 
 Example:
 
@@ -176,14 +169,14 @@ openlabelserver/
 ├── scripts/            CI, lint, and validation tooling
 ├── tests/              Automated and conformance tests
 ├── examples/           End-to-end workflow examples
-├── docs/               Architecture, ADRs, and developer guides
+├── docs/               Setup, database, API versioning and ADR guides
 ├── rfcs/               Requests for Comments
 ├── plugins/            Optional extension modules
 ├── reference/          Reference implementation overview
 └── .github/            Workflows, issue templates, CODEOWNERS
 ```
 
-Published JSON Schemas and OpenAPI contracts live under `specs/`. See [specs/README.md](specs/README.md) for the specification index.
+Published JSON Schemas and OpenAPI contracts live under `specs/`. See [specs/README.md](specs/README.md) for the specification index, and [docs/README.md](docs/README.md) for the documentation index.
 
 ---
 
@@ -191,50 +184,7 @@ Published JSON Schemas and OpenAPI contracts live under `specs/`. See [specs/REA
 
 See [ROADMAP.md](ROADMAP.md) for current status and milestone tracking.
 
-### v0.1
-
-* Repository scaffold
-* Docker Compose
-* FastAPI skeleton
-* Vue skeleton
-* Architecture documentation
-* RenderSpec v1 draft
-* JSON Schemas
-* CI pipeline
-
-### v0.2
-
-* RenderSpec validation
-* PDF renderer
-* SVG support
-* YAML stock definitions
-
-### v0.3
-
-* Barcode support
-* QR code support
-* Variable data
-* Snapshot testing
-
-### v0.4
-
-* CUPS integration
-* Printer discovery
-* Calibration
-* Print queue
-
-### v0.5
-
-* Web UI
-* Live preview
-* Job management
-
-### v1.0
-
-* Stable API
-* Stable RenderSpec
-* Production-ready renderer
-* Complete documentation
+**Current phase:** Waves 0–6 complete. The specifications, platform scaffolding and CI, the renderer, the backend, printing and the Vue 3 frontend are in place. Wave 7 (Quality Assurance) and Wave 8 (Documentation) remain, and the physical print checks report `not-tested` when no printer is available. The roadmap lists the remaining v1.0 work and the deferred items.
 
 ---
 
@@ -284,14 +234,17 @@ image names are in [docker/README.md](docker/README.md).
 
 ## Project Status
 
-🚧 **Early Development — Wave 0 (Foundation) and Wave 1 (Specifications)**
+**Waves 0–6 complete.** The specifications, platform and CI, renderer, backend,
+printing and Vue 3 frontend are implemented. Wave 7 (Quality Assurance) and
+Wave 8 (Documentation) remain, and the v1.0 release is pending.
 
 | Area | Status |
 |------|--------|
 | Repository structure and governance | Complete |
-| RenderSpec, StockSpec, CalibrationSpec, API | Draft published |
-| Docker / CI scaffolding | In progress |
-| Reference implementation | Not started |
+| Specifications | Published (v1.0 draft): RenderSpec, StockSpec, CalibrationSpec, REST API and ConformanceSpec |
+| Platform and CI | Compose stack, lint and test workflows, and tagged-release workflow for container images and GitHub releases |
+| Reference implementation | Renderer, backend, printing and Vue 3 frontend with nine screens and a per-job render job page |
+| Conformance | Seven profiles executed and claimed — `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND`, `CP-API` and `CP-PIPE`; `CP-CLI` and `CP-PERF` are not claimed. See [CONFORMANCE.md](CONFORMANCE.md) |
 
 See [ROADMAP.md](ROADMAP.md) and [CHECKLIST.md](CHECKLIST.md) for milestone tracking.
 
