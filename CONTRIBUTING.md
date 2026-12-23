@@ -22,6 +22,7 @@ Read these documents:
 | [CHECKLIST.md](CHECKLIST.md) | Project completion criteria |
 | [AGENTS.md](AGENTS.md) | Guidance for contributors and AI agents |
 | [docs/development/setup.md](docs/development/setup.md) | Local environment and the checks to run before a pull request |
+| [docs/deployment.md](docs/deployment.md) | Docker Compose deployment, environment variables, storage and backup |
 | [docs/development/api-versioning.md](docs/development/api-versioning.md) | API versioning, deprecation, compatibility gate and release policy |
 | [specs/](specs/) | Published specifications |
 
