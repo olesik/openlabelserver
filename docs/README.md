@@ -15,6 +15,7 @@ for current status and remaining v1.0 work.
 | [architecture/overview.md](architecture/overview.md) | Architecture overview (subsystem responsibilities, request-to-job and render/print flows, storage) |
 | [deployment.md](deployment.md) | Deployment and configuration guide (Docker Compose, environment variables, storage and backup) |
 | [development/setup.md](development/setup.md) | Local environment and the checks to run before a pull request |
+| [development/specifications.md](development/specifications.md) | Specification development guide (specification set, change workflow, schemas, examples, conformance and validation) |
 | [development/database.md](development/database.md) | Database migrations, backup, restore and retention |
 | [development/api-versioning.md](development/api-versioning.md) | API versioning, deprecation, compatibility gate and release policy |
 | [adr/](adr/) | Architecture Decision Records |

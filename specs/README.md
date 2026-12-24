@@ -26,7 +26,7 @@ Each specification directory includes an `examples/` folder with valid sample do
 4. Add or update example documents.
 5. Update conformance tests when behavior is observable.
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md) for the full workflow.
+See [docs/development/specifications.md](../docs/development/specifications.md) for the specification set, change workflow, example validation rules and validation commands, and [CONTRIBUTING.md](../CONTRIBUTING.md) for the contributor workflow and review checklist.
 
 ## Ownership
 
