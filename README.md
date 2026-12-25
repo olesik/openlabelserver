@@ -192,7 +192,7 @@ Published JSON Schemas and OpenAPI contracts live under `specs/`. See [specs/REA
 
 See [ROADMAP.md](ROADMAP.md) for current status and milestone tracking.
 
-**Current phase:** Waves 0–6 complete. The specifications, platform scaffolding and CI, the renderer, the backend, printing and the Vue 3 frontend are in place. Wave 7 (Quality Assurance) and Wave 8 (Documentation) remain, and the physical print checks report `not-tested` when no printer is available. The roadmap lists the remaining v1.0 work and the deferred items.
+**Current phase:** Waves 0–8 complete. The specifications, platform scaffolding and CI, the renderer, the backend, printing and the Vue 3 frontend are in place, with the conformance suite, regression goldens, performance benchmarks and the user, deployment, architecture, database and API versioning guides. The v1.0 release is pending the open v1.0 items in the roadmap and a physical printer measurement record; the physical print checks report `not-tested` when no printer record is available. The roadmap lists the remaining v1.0 work and the deferred items.
 
 ---
 
@@ -242,9 +242,10 @@ image names are in [docker/README.md](docker/README.md).
 
 ## Project Status
 
-**Waves 0–6 complete.** The specifications, platform and CI, renderer, backend,
-printing and Vue 3 frontend are implemented. Wave 7 (Quality Assurance) and
-Wave 8 (Documentation) remain, and the v1.0 release is pending.
+**Waves 0–8 complete.** The specifications, platform and CI, renderer, backend,
+printing and Vue 3 frontend are implemented, and the quality assurance and
+documentation work is in place. The v1.0 release is pending the open v1.0 items
+and a physical printer measurement record.
 
 | Area | Status |
 |------|--------|

@@ -1,0 +1,62 @@
+{
+  "renderspec": "1.0",
+  "id": "golden_pages",
+  "name": "Golden Pages",
+  "description": "The multi-page document behind the RO-111 golden artifacts: a 2 x 2 stock grid with five records, so the first page carries records A to D in row-major order and the second page carries record E in its first frame while the other three frames stay empty, which pins the page break, the repeated grid and the page count of both writers.",
+  "output": {
+    "format": "pdf",
+    "color_space": "rgb",
+    "compress": false
+  },
+  "page": {
+    "width": 100.0,
+    "height": 60.0
+  },
+  "stock": {
+    "width": 40.0,
+    "height": 20.0,
+    "rows": 2,
+    "columns": 2,
+    "margin_left": 5.0,
+    "margin_top": 5.0,
+    "horizontal_pitch": 45.0,
+    "vertical_pitch": 25.0
+  },
+  "data": [
+    { "slot": "A" },
+    { "slot": "B" },
+    { "slot": "C" },
+    { "slot": "D" },
+    { "slot": "E" }
+  ],
+  "layers": [
+    {
+      "id": "base",
+      "name": "Base",
+      "objects": [
+        {
+          "id": "panel",
+          "type": "rect",
+          "x": 2.0,
+          "y": 2.0,
+          "width": 36.0,
+          "height": 16.0,
+          "rx": 1.0,
+          "ry": 1.0,
+          "fill_color": "#eef2f7",
+          "stroke_color": "#1f3b66",
+          "stroke_width": 0.4
+        },
+        {
+          "id": "title",
+          "type": "text",
+          "x": 4.0,
+          "y": 6.0,
+          "content": "Page {{slot}}",
+          "font_weight": "bold",
+          "font_size": 10.0
+        }
+      ]
+    }
+  ]
+}

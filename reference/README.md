@@ -6,13 +6,15 @@ Third-party implementations should be written using only the published specifica
 
 ## Status
 
-Waves 0–6 are complete: the renderer, backend, printing and Vue 3 frontend are
-implemented and exercised by the conformance suite. The published claim in
+Waves 0–8 are complete: the renderer, backend, printing and Vue 3 frontend are
+implemented and exercised by the conformance suite, and the quality assurance
+and documentation work is in place. The published claim in
 [CONFORMANCE.md](../CONFORMANCE.md) covers `CP-RS`, `CP-ST`, `CP-CAL`, `CP-CE`,
 `CP-RND`, `CP-API` and `CP-PIPE`; the physical print checks `PH-101`–`PH-105`
 report `not-tested` when no printer measurement record is supplied, and
-`CP-CLI` and `CP-PERF` are not claimed. Wave 7 (Quality Assurance) and Wave 8
-(Documentation) remain.
+`CP-CLI` and `CP-PERF` are not claimed. The v1.0 release is pending the open
+v1.0 items in [ROADMAP.md](../ROADMAP.md) and a physical printer measurement
+record.
 
 ## Subsystems
 

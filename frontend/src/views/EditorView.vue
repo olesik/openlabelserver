@@ -391,6 +391,73 @@
         <p v-if="assetNote" class="editor__asset-note" role="alert">{{ assetNote }}</p>
       </section>
 
+      <!-- RenderSpec §7.1 holds the document's `fonts` registry, which a `text`
+           names through its `font_family` (§8.2.1) and a barcode's caption through
+           its `caption_font_family` (§8.2.8). A family holds one or more variants;
+           each one names a style, a weight and the source of the font file. -->
+      <section class="editor__fonts" aria-label="Fonts">
+        <h3>Fonts</h3>
+        <p class="editor__fonts-hint">
+          RenderSpec registers custom typefaces in the document's fonts list
+          (§7.1), and a text names one by its family. A family holds one or more
+          variants, each with a style, a weight and a source. Add a variant to a
+          family, or start a new family; Save stores the registry with the
+          document.
+        </p>
+        <ul v-if="fonts.length" class="editor__font-list">
+          <li v-for="font in fonts" :key="font.family" class="editor__font">
+            <strong>{{ font.family }}</strong>
+            <ul class="editor__font-variants">
+              <li
+                v-for="(variant, index) in font.variants ?? []"
+                :key="index"
+                class="editor__font-variant"
+              >
+                <span class="editor__font-style">{{ variant.style }}</span>
+                <span class="editor__font-weight">{{ variant.weight }}</span>
+                <span class="editor__font-source">{{ variant.source }}</span>
+                <button
+                  type="button"
+                  :disabled="busy"
+                  @click="dropFontVariant(font.family, index)"
+                >
+                  Remove this variant
+                </button>
+              </li>
+            </ul>
+          </li>
+        </ul>
+        <p v-else class="editor__fonts-hint">This document registers no font.</p>
+        <form class="editor__font-add" @submit.prevent="addFontEntry">
+          <label class="editor__field">
+            Family
+            <input v-model="fontFamilyDraft" name="font_registry_family" />
+          </label>
+          <label class="editor__field">
+            Style
+            <select v-model="fontStyleDraft" name="font_registry_style">
+              <option v-for="style in FONT_STYLES" :key="style" :value="style">
+                {{ style }}
+              </option>
+            </select>
+          </label>
+          <label class="editor__field">
+            Weight
+            <select v-model="fontWeightDraft" name="font_registry_weight">
+              <option v-for="weight in FONT_WEIGHTS" :key="weight" :value="weight">
+                {{ weight }}
+              </option>
+            </select>
+          </label>
+          <label class="editor__field">
+            Source
+            <input v-model="fontSourceDraft" name="font_registry_source" />
+          </label>
+          <button type="submit" :disabled="busy">Add font variant</button>
+        </form>
+        <p v-if="fontNote" class="editor__font-note" role="alert">{{ fontNote }}</p>
+      </section>
+
       <!-- RenderSpec §4 and §10 hold the document's `data` rows; a text, barcode
            or qrcode content names a value as {{name}} (§10.1), and in stock-grid
            mode record i fills label i (§10.2). The Preview row choice sends that
@@ -1210,6 +1277,8 @@ import {
 import {
   ADD_TYPES,
   ASSET_TYPES,
+  FONT_STYLES,
+  FONT_WEIGHTS,
   OUTPUT_COLOR_SPACES,
   OUTPUT_FORMATS,
   OUTPUT_PDF_VERSIONS,
@@ -1217,6 +1286,7 @@ import {
   STOCK_FIELDS,
   TRANSFORM_TYPES,
   addAsset,
+  addFont,
   addLayer,
   addStock,
   addTargetsOf,
@@ -1232,6 +1302,7 @@ import {
   describeTransform,
   duplicateObject,
   fieldsFor,
+  fontsOf,
   layerIdsOf,
   moveLayer,
   moveObject,
@@ -1245,6 +1316,7 @@ import {
   readDataCsv,
   readDocumentName,
   readFieldNumber,
+  readFontVariant,
   readOutputChoice,
   readOutputDpi,
   readPoints,
@@ -1252,6 +1324,7 @@ import {
   readTransform,
   removeAsset,
   removeDataRow,
+  removeFontVariant,
   removeLayer,
   removeObject,
   requiredFieldsFor,
@@ -1378,6 +1451,13 @@ const uploadId = ref("");
 const uploading = ref(false);
 const assetNote = ref(null);
 const assetFileInput = ref(null);
+// The Fonts section (§7.1): the family, style, weight and source the add form
+// holds, and the note the last font change left on screen.
+const fontFamilyDraft = ref("");
+const fontStyleDraft = ref(FONT_STYLES[0]);
+const fontWeightDraft = ref(FONT_WEIGHTS[0]);
+const fontSourceDraft = ref("");
+const fontNote = ref(null);
 // The Data section (§4, §10): the row values the add form holds, the variable and
 // value of a first row when the document names no variable yet, the CSV text, the
 // row the preview renders, and the note the last data change left on screen.
@@ -1485,6 +1565,9 @@ const addFields = computed(() => requiredFieldsFor(addType.value));
 /** The assets the open document registers (§7.2). */
 const assets = computed(() => assetsOf(edited.value));
 
+/** The fonts the open document registers (§7.1). */
+const fonts = computed(() => fontsOf(edited.value));
+
 /** The data rows the open document holds (§4, §10). */
 const dataRows = computed(() => dataRowsOf(edited.value));
 
@@ -1591,6 +1674,9 @@ async function open(id = templateId.value.trim(), discard = false) {
   assetNote.value = null;
   assetIdDraft.value = "";
   assetSourceDraft.value = "";
+  fontFamilyDraft.value = "";
+  fontSourceDraft.value = "";
+  fontNote.value = null;
   uploadId.value = "";
   uploadFile.value = null;
   dataNote.value = null;
@@ -1726,6 +1812,9 @@ async function writeBlank(document) {
   assetNote.value = null;
   assetIdDraft.value = "";
   assetSourceDraft.value = "";
+  fontFamilyDraft.value = "";
+  fontSourceDraft.value = "";
+  fontNote.value = null;
   uploadId.value = "";
   uploadFile.value = null;
   dataNote.value = null;
@@ -1893,6 +1982,7 @@ function forgetAnswers() {
   transformNote.value = null;
   sheetNote.value = null;
   assetNote.value = null;
+  fontNote.value = null;
   dataNote.value = null;
   documentNote.value = null;
   draftNote.value = null;
@@ -2614,6 +2704,59 @@ function addAssetEntry() {
   forgetAnswers();
   dirty.value = true;
   assetNote.value = `Added the asset ${read.asset.id} (${read.asset.type}) to the registry. Save stores the change.`;
+}
+
+/** Remove one variant of a font family from the registry (§7.1). */
+function dropFontVariant(family, index) {
+  if (!edited.value) {
+    return;
+  }
+  const entry = fonts.value.find((font) => font?.family === family);
+  const variant = Array.isArray(entry?.variants) ? entry.variants[index] : null;
+  const removed = removeFontVariant(edited.value, family, index);
+  if (removed.note) {
+    fontNote.value = removed.note;
+    return;
+  }
+  forgetAnswers();
+  dirty.value = true;
+  const which = variant
+    ? `the ${variant.style} ${variant.weight} variant of `
+    : "";
+  fontNote.value = `Removed ${which}${family} from the registry. Save stores the change.`;
+}
+
+/**
+ * Add one variant to the document's `fonts` registry from the form (§7.1).
+ *
+ * The variant joins the family the registry already names, or starts a new family
+ * when it names none. `readFontVariant()` refuses an empty family, an empty
+ * source, a style or weight RenderSpec does not publish and a variant the family
+ * already holds, so the form cannot make a registry the server must reject.
+ */
+function addFontEntry() {
+  if (!edited.value) {
+    return;
+  }
+  const read = readFontVariant(
+    {
+      family: fontFamilyDraft.value,
+      style: fontStyleDraft.value,
+      weight: fontWeightDraft.value,
+      source: fontSourceDraft.value,
+    },
+    fonts.value,
+  );
+  if (read.note) {
+    fontNote.value = read.note;
+    return;
+  }
+  addFont(edited.value, read.family, read.variant);
+  fontFamilyDraft.value = "";
+  fontSourceDraft.value = "";
+  forgetAnswers();
+  dirty.value = true;
+  fontNote.value = `Added the ${read.variant.style} ${read.variant.weight} variant of ${read.family} to the registry. Save stores the change.`;
 }
 
 /** Hold the file the writer chose in the upload form. */

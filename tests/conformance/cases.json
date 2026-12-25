@@ -1003,6 +1003,11 @@
     },
     {
       "requirement": "RO-111",
+      "description": "the multi-page golden renders two pages and paints the fifth record alone on the second page",
+      "check": "renderspec_golden_page_pagination"
+    },
+    {
+      "requirement": "RO-111",
       "description": "the raster golden paints a paletted PNG's table entries in both formats",
       "check": "renderspec_palette_pixels"
     },

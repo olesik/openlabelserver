@@ -4,30 +4,39 @@ Automated tests for the reference implementation and specification conformance.
 
 ## Test layers
 
-| Layer | Purpose |
-|-------|---------|
-| Schema | Validate example documents against JSON Schema and OpenAPI |
-| Conformance | Prove compliance with published specifications |
-| Renderer | Golden PDF/PostScript, coordinate accuracy, font embedding |
-| API | OpenAPI conformance, request/response contracts |
-| Integration | End-to-end render and print flows |
-| Regression | Snapshot and hash validation |
-| Performance | Render, preview, memory, and concurrency benchmarks |
+| Layer | Where | Purpose |
+|-------|-------|---------|
+| Schema and examples | `scripts/validate_schemas.py`, `scripts/validate_openapi.py`, `scripts/validate_examples.py` | Validate documents and API request examples against the JSON Schemas and OpenAPI contract |
+| Conformance | [tests/conformance/](conformance/) | Fixture-driven requirement cases for the claimed profiles |
+| Unit and subsystem | [tests/test_*.py](.) | Renderer, printing, backend, storage, metrics, frontend server and script checks |
+| Regression | [tests/regression/](regression/) | Golden PDF and PostScript artifacts with their SHA-256 digests (`RO-111`) |
+| Performance | [tests/performance/](performance/) | Optional `CP-PERF` benchmarks |
+| Frontend | [frontend/tests/](../frontend/tests/) | Vitest unit tests and Playwright browser tests |
 
 ## Layout
 
-Tests mirror subsystem boundaries as implementation lands:
-
 ```text
 tests/
-├── conformance/     Fixture-driven requirement checks (implemented)
-├── schema/
-├── renderer/
-├── api/
-├── integration/
-├── regression/
-└── performance/     CP-PERF benchmarks (implemented)
+├── conformance/     Requirement cases, rules, runners and fixtures for the claimed profiles
+├── fixtures/        CUPS/IPP printer configuration for the printing geometry tests
+├── performance/     CP-PERF benchmarks and thresholds
+├── regression/      Golden PDF/PostScript artifacts and manifest
+├── README.md
+└── test_*.py        Unit and subsystem tests, one file per area
 ```
+
+The Python tests are flat files named by subsystem:
+
+| Area | Test files |
+|------|------------|
+| Renderer | `test_renderer_assets.py`, `test_renderer_barcode.py`, `test_renderer_binding.py`, `test_renderer_clip.py`, `test_renderer_composition.py`, `test_renderer_coordinates.py`, `test_renderer_fonts.py`, `test_renderer_geometry.py`, `test_renderer_layout.py`, `test_renderer_objects.py`, `test_renderer_output.py`, `test_renderer_pdf417.py`, `test_renderer_qrcode.py`, `test_renderer_renderspec.py`, `test_renderer_svg.py` |
+| Printing | `test_printers.py`, `test_print_execution.py`, `test_print_jobs.py`, `test_printing_calibration.py`, `test_printing_cups.py`, `test_printing_discovery.py`, `test_printing_geometry.py`, `test_printing_ipp.py`, `test_printing_peer.py`, `test_printing_registration.py` |
+| Backend API, jobs and storage | `test_api_app.py`, `test_api_auth.py`, `test_config.py`, `test_job_execution.py`, `test_request_logging.py`, `test_storage_models.py`, `test_database_migrations.py`, `test_database_maintenance.py` |
+| Metrics | `test_metrics.py` |
+| Frontend server and Compose build | `test_frontend_server.py`, `test_compose_app_stack.py` |
+| Conformance tooling | `test_claim_docs.py`, `test_conformance_audit.py`, `test_conformance_mutations.py`, `test_conformance_rasters.py`, `test_compare_rasters.py`, `test_http_conformance_runner.py`, `test_pipeline_cases.py`, `test_ph_helper.py`, `test_ph_measurement_record.py` |
+| Gates and release | `test_validate_examples.py`, `test_openapi_contract.py`, `test_openapi_compatibility.py`, `test_release.py`, `test_gate_contract.py` |
+| Performance | `test_performance_benchmarks.py` |
 
 ## Conformance suite
 
@@ -38,19 +47,38 @@ tests/
 python3 tests/conformance/runner.py
 ```
 
-It covers the common rules, the RenderSpec, StockSpec and CalibrationSpec document
-requirements, the calibration engine and the REST API, whose profiles are claimed
-in [CONFORMANCE.md](../CONFORMANCE.md); renderer and physical checks follow with
-their profiles. See [tests/conformance/README.md](conformance/README.md).
+The published claim in [CONFORMANCE.md](../CONFORMANCE.md) covers seven profiles:
+
+| Profile | Scope |
+|---------|-------|
+| `CP-RS` | RenderSpec document validation |
+| `CP-ST` | StockSpec document validation |
+| `CP-CAL` | CalibrationSpec document validation |
+| `CP-CE` | Calibration engine (`printing/calibration.py`) |
+| `CP-RND` | Renderer output and determinism (`renderer/`) |
+| `CP-API` | REST API server (`backend/main.py`) |
+| `CP-PIPE` | Print pipeline (`PL-101`–`PL-103`) and physical output (`PH-101`–`PH-105`) |
+
+`CP-CLI` (API client) and `CP-PERF` (the optional performance profile) are not
+claimed. No requirement fails: `AP-114` reports `not-applicable`, and ten report
+`not-tested` — `AJ-103`, `SS-116`, `SS-117`, `SS-120`, `CS-110` and
+`PH-101`–`PH-105`. The five `PH-*` cases are conditional: they report
+`not-tested` with reason `no printer available` when `OPENLABEL_PH_RECORD` names
+no measurement record, and pass or fail against the record when it is set. See
+[tests/conformance/README.md](conformance/README.md) for the requirement tables,
+the reason for each non-pass result, the black-box HTTP runner
+(`tests/conformance/http_runner.py`) and the PH measurement helper
+(`tests/conformance/ph_helper.py`).
 
 ## Regression artifacts
 
 [tests/regression/](regression/) publishes the golden PDF and PostScript
-artifacts for a representative document and for a document that sets text in a
-registered face, with their exact byte count and SHA-256 digest (`RO-111`). The
+artifacts for the representative documents — base-14 text and stock placement, a
+registered face, raster pictures and a multi-page stock grid — with their
+manifest, which records each exact byte count and SHA-256 digest (`RO-111`). The
 conformance suite verifies the committed bytes against the manifest and
-re-renders each document for a byte comparison. It renders both PostScript
-artifacts with Ghostscript, so the suite needs `gs` on `PATH` or
+re-renders each document for a byte comparison. It renders each PostScript
+artifact with Ghostscript, so the suite needs `gs` on `PATH` or
 `OPENLABEL_GS` pointing at the executable. Republish with
 `python3 tests/regression/publish.py` after an intentional change. See
 [regression/README.md](regression/README.md).
@@ -191,13 +219,17 @@ earns.
 
 ## Status
 
-`scripts/test.sh` runs schema validation, OpenAPI validation, example/snippet
-validation, the RenderSpec parser, coordinate, layout, clipping, data-binding,
-composition, object-renderer, geometry, font-loader and output-backend tests,
-the API application skeleton, the conformance cases and the performance benchmark
-unit tests; the **Specification Tests** workflow runs it on every push and pull
-request, and the **Performance** workflow job runs the benchmarks themselves.
-Remaining suites are added alongside each subsystem implementation.
+`scripts/test.sh` runs Compose validation, schema validation, OpenAPI validation,
+example validation, the unit and subsystem tests under `tests/test_*.py`, the
+conformance runner, the mutations check, the claim gate and the job summary
+check. The **Specification Tests** workflow runs it on every push and pull
+request with Ghostscript and a local CUPS/IPP printer peer, and uploads the
+conformance report and the Linux cross-format rasters. The **Determinism
+(Windows)** job runs `RO-111`, `RO-114` and the `DT-*` cases on Windows;
+**Cross-Platform Rasters** compares the two platforms' rasters; **Performance**
+runs `tests/performance/benchmark.py`; **OpenAPI Compatibility** runs
+`scripts/check_openapi_compatibility.py`; and **Frontend** runs the Vitest suite,
+the build and the browser tests under `frontend/tests/`.
 
 ## Ownership
 

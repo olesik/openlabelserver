@@ -1703,6 +1703,67 @@ def renderspec_golden_artifacts() -> tuple[bool, str]:
     )
 
 
+def renderspec_golden_page_pagination() -> tuple[bool, str]:
+    """RO-111: the multi-page golden breaks pages after the grid fills.
+
+    `golden_pages.json` carries five records over a 2 x 2 stock grid, so record E
+    starts a second page and the three frames after it stay empty. The check
+    reads the published artifacts: the PDF declares two pages and paints records
+    A to D in the first page's content stream and E alone in the second, and the
+    PostScript declares two pages and puts A to D before the first `showpage`
+    and E alone before the second. A writer that dropped the page break, kept
+    the first page's labels on every page or painted an empty frame fails.
+    """
+
+    document = renderspec.load(FIXTURES / "valid" / "golden_pages.json")
+    expected = [[f"Page {slot}" for slot in "ABCD"], ["Page E"]]
+
+    pdf_bytes = (GOLDEN / "pdf" / "golden_pages.pdf").read_bytes()
+    if output.artifact(document, format="pdf") != pdf_bytes:
+        return False, "the published PDF golden_pages.pdf does not match its render"
+    count = re.search(rb"/Count (\d+)", pdf_bytes)
+    page_objects = re.findall(rb"/Type /Page /Parent", pdf_bytes)
+    declared_pdf = int(count.group(1)) if count else 0
+    if declared_pdf != 2 or len(page_objects) != 2:
+        return False, (
+            f"golden_pages.pdf declares {declared_pdf} pages and "
+            f"{len(page_objects)} page objects, expected 2"
+        )
+    streams = re.findall(rb"stream\n(.*?)\nendstream", pdf_bytes, re.S)
+    if len(streams) != 2:
+        return False, f"golden_pages.pdf carries {len(streams)} content streams, expected 2"
+    pdf_painted = [
+        [match.decode("utf-8") for match in re.findall(rb"\(([^()\\]*)\) Tj", stream)]
+        for stream in streams
+    ]
+    if pdf_painted != expected:
+        return False, f"the PDF pages paint {pdf_painted}, expected {expected}"
+
+    ps_bytes = (GOLDEN / "postscript" / "golden_pages.ps").read_bytes()
+    if output.artifact(document, format="postscript") != ps_bytes:
+        return False, "the published PostScript golden_pages.ps does not match its render"
+    pages = re.search(rb"%%Pages: (\d+)", ps_bytes)
+    declared_ps = int(pages.group(1)) if pages else 0
+    if declared_ps != 2:
+        return False, f"golden_pages.ps declares {declared_ps} pages, expected 2"
+    parts = ps_bytes.split(b"showpage")
+    if len(parts) != 3:
+        return False, (
+            f"golden_pages.ps carries {len(parts) - 1} showpage operators, expected 2"
+        )
+    ps_painted = [
+        [match.decode("utf-8") for match in re.findall(rb"\(([^()\\]*)\) show", part)]
+        for part in parts[:2]
+    ]
+    if ps_painted != expected:
+        return False, f"the PostScript pages paint {ps_painted}, expected {expected}"
+
+    return True, (
+        "the multi-page golden renders two pages in both formats: page 1 paints "
+        "records A to D in row-major order and page 2 paints record E alone"
+    )
+
+
 def renderspec_palette_pixels() -> tuple[bool, str]:
     """RO-111: the raster golden paints its paletted picture's table entries.
 
@@ -3520,6 +3581,7 @@ CHECKS: dict[str, Any] = {
     "renderspec_identifiers_are_content_derived": renderspec_identifiers_are_content_derived,
     "renderspec_output_defaults": renderspec_output_defaults,
     "renderspec_golden_artifacts": renderspec_golden_artifacts,
+    "renderspec_golden_page_pagination": renderspec_golden_page_pagination,
     "renderspec_palette_pixels": renderspec_palette_pixels,
     "renderspec_active_boundary_clips": renderspec_active_boundary_clips,
     "renderspec_font_embedding": renderspec_font_embedding,

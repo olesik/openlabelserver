@@ -22,7 +22,7 @@ const COMMON_FIELDS = [
 // in the Add form and in the panel alike. A `group` is edited through its children.
 // The `transforms` list §9.1 publishes has its own editor, which the panel shows
 // under these fields. The document's `assets` registry is edited in the Assets
-// section (§7.2); its `fonts` list is not edited on this screen.
+// section (§7.2), and its `fonts` registry in the Fonts section (§7.1).
 //
 // A field of kind `asset` holds the id of an asset the document registers (§8.3),
 // which the Add form offers as a choice of the ids its registry names.
@@ -503,6 +503,132 @@ export function removeAsset(document, id) {
   assets.splice(index, 1);
   if (assets.length === 0) {
     delete document.assets;
+  }
+  return { removed: true };
+}
+
+/**
+ * RenderSpec §7.1: the style and weight values a font variant publishes.
+ *
+ * A variant's `style` is `normal`, `italic` or `oblique`, and its `weight` is
+ * `normal`, `bold` or a number string from `100` to `900`. The schema holds both
+ * as strings, so the form offers those values as choices.
+ */
+export const FONT_STYLES = ["normal", "italic", "oblique"];
+export const FONT_WEIGHTS = [
+  "normal",
+  "bold",
+  "100",
+  "200",
+  "300",
+  "400",
+  "500",
+  "600",
+  "700",
+  "800",
+  "900",
+];
+
+/** The fonts the document registers (§7.1), or an empty list when it holds none. */
+export function fontsOf(document) {
+  return Array.isArray(document?.fonts) ? document.fonts : [];
+}
+
+/**
+ * One font variant, read from the values a form names: `{ family, variant }` for
+ * an entry RenderSpec accepts, or `{ note }` naming the value it would reject.
+ *
+ * §7.1 requires a `family`, a `style` of `normal`, `italic` or `oblique`, a
+ * `weight` of `normal`, `bold` or `100` to `900`, and a `source` of the TTF or OTF
+ * font file. The schema requires at least one variant for every family, and the
+ * editor holds one variant per style and weight in a family, so a variant the
+ * family already holds is refused too.
+ */
+export function readFontVariant(values, registry = []) {
+  const family = String(values?.family ?? "").trim();
+  if (!family) {
+    return { note: "RenderSpec requires a family for every font (§7.1)." };
+  }
+  const style = String(values?.style ?? "").trim();
+  if (!FONT_STYLES.includes(style)) {
+    return {
+      note: "RenderSpec holds a font variant's style as normal, italic or oblique (§7.1).",
+    };
+  }
+  const weight = String(values?.weight ?? "").trim();
+  if (!FONT_WEIGHTS.includes(weight)) {
+    return {
+      note: "RenderSpec holds a font variant's weight as normal, bold or a number from 100 to 900 (§7.1).",
+    };
+  }
+  const source = String(values?.source ?? "").trim();
+  if (!source) {
+    return { note: "RenderSpec requires a source for every font variant (§7.1)." };
+  }
+  const entry = (registry ?? []).find((font) => font?.family === family);
+  const variants = Array.isArray(entry?.variants) ? entry.variants : [];
+  if (variants.some((variant) => variant?.style === style && variant?.weight === weight)) {
+    return {
+      note: `The font family ${family} already holds a variant with style ${style} and weight ${weight}.`,
+    };
+  }
+  return { family, variant: { style, weight, source } };
+}
+
+/**
+ * Add one variant to the document's `fonts` registry (§7.1).
+ *
+ * A family the registry already names gets the variant; a new family starts with
+ * this one. A document that holds no `fonts` list gets one, because the property
+ * is optional until the first font joins it. Answers false when there is no
+ * document to change.
+ */
+export function addFont(document, family, variant) {
+  if (!document) {
+    return false;
+  }
+  if (!Array.isArray(document.fonts)) {
+    document.fonts = [];
+  }
+  const entry = document.fonts.find((font) => font?.family === family);
+  if (entry) {
+    if (!Array.isArray(entry.variants)) {
+      entry.variants = [];
+    }
+    entry.variants.push(variant);
+    return true;
+  }
+  document.fonts.push({ family, variants: [variant] });
+  return true;
+}
+
+/**
+ * Remove the variant at `index` from the family `family` (§7.1).
+ *
+ * The schema requires at least one variant for every family, so removing a
+ * family's last variant removes the family too, and removing the last family
+ * drops `fonts`, which RenderSpec holds as optional. §11 rule 3 makes a font
+ * family an object names a `SHOULD`, not a `MUST`, so the family can go even
+ * when a `text` or `barcode` object names it and the renderer falls back to a
+ * standard family. Answers `{ removed: true }` when it went, or `{ note }` when
+ * the document keeps it.
+ */
+export function removeFontVariant(document, family, index) {
+  const fonts = Array.isArray(document?.fonts) ? document.fonts : [];
+  const entryIndex = fonts.findIndex((font) => font?.family === family);
+  if (entryIndex < 0) {
+    return { note: `The document registers no font family named ${family}.` };
+  }
+  const variants = Array.isArray(fonts[entryIndex].variants) ? fonts[entryIndex].variants : [];
+  if (!Number.isInteger(index) || index < 0 || index >= variants.length) {
+    return { note: `The font family ${family} holds no variant at place ${index + 1}.` };
+  }
+  variants.splice(index, 1);
+  if (variants.length === 0) {
+    fonts.splice(entryIndex, 1);
+  }
+  if (fonts.length === 0) {
+    delete document.fonts;
   }
   return { removed: true };
 }
