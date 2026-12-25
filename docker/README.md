@@ -82,8 +82,9 @@ Set `BUILD_TARGET=stub` in the environment to build the placeholders instead.
 On a pushed `vMAJOR.MINOR.PATCH` tag, the **Release** workflow
 (`.github/workflows/release.yml`) checks the tag and changelog entry, checks
 the OpenAPI contract against the previous release, and builds the `app` target of
-the `backend`, `frontend`, `renderer` and `printing` Dockerfiles. It pushes four
-images to GitHub Container Registry:
+the `backend` and `frontend` Dockerfiles and the `stub` target of the `renderer`
+and `printing` Dockerfiles, which the backend runs in its own process. It pushes
+four images to GitHub Container Registry:
 
 ```text
 ghcr.io/<owner>/<repository>/backend:<version>
