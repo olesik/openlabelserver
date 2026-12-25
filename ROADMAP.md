@@ -8,9 +8,9 @@ This document tracks planned work and current status. It complements [MILESTONES
 
 ## Current Status
 
-**Phase:** Waves 0–6 complete — specifications, platform scaffolding and CI, the renderer, the backend, printing and the Vue 3 frontend are in place. Wave 6 (Frontend) is complete with the Vue 3 application shell and its nine screens plus the per-job render job page; its jobs screen lists, submits and reads render jobs, links a completed job's file and opens each job on its own page, its print jobs screen lists, filters, submits, reads and cancels print jobs, its preview screen shows what a stored template renders, its editor reads, edits, renders and live-previews a stored template's document beside the form, its library screen lists the stored templates and opens one in the editor, its assets screen lists, uploads, downloads and deletes the stored assets, its stocks screen stores, changes, replaces and deletes stocks, its printers screen lists discovered printers, refreshes discovery and reads capabilities, and its calibration screen stores, replaces, changes and deletes calibration profiles. Wave 7 (Quality Assurance) and Wave 8 (Documentation) remain, and the physical print checks report `not-tested` when no printer is available.
+**Phase:** Waves 0–8 complete — specifications, platform scaffolding and CI, the renderer, the backend, printing and the Vue 3 frontend are in place. Wave 6 (Frontend) is complete with the Vue 3 application shell and its nine screens plus the per-job render job page; its jobs screen lists, submits and reads render jobs, links a completed job's file and opens each job on its own page, its print jobs screen lists, filters, submits, reads and cancels print jobs, its preview screen shows what a stored template renders, its editor reads, edits, renders and live-previews a stored template's document beside the form, its library screen lists the stored templates and opens one in the editor, its assets screen lists, uploads, downloads and deletes the stored assets, its stocks screen stores, changes, replaces and deletes stocks, its printers screen lists discovered printers, refreshes discovery and reads capabilities, and its calibration screen stores, replaces, changes and deletes calibration profiles. Wave 7 (Quality Assurance) is complete — the conformance suite, regression goldens, performance benchmarks and CI checks are in place — and Wave 8 (Documentation) is complete with the user guide, deployment, architecture, database and API versioning guides. The v1.0 release is pending the open v1.0 items and a physical printer measurement record; the physical print checks report `not-tested` when no printer measurement record is available.
 
-OpenLabelServer is in early development. The public specifications are published and stable enough for conformance-driven implementation, and the renderer implements them for text, shapes, images, barcodes, QR codes and SVG artwork. The backend serves every operation API §8 publishes and executes the render and print jobs it accepts; printing discovers CUPS queues, applies the CalibrationSpec Section 7 transform and submits and reads back jobs over IPP; the frontend is a Vue 3 shell whose jobs, print jobs, preview, editor, library, assets, stocks, printers and calibration wizard screens read the API, with a page for each render job.
+OpenLabelServer is preparing its v1.0 release. The public specifications are published and stable enough for conformance-driven implementation, and the renderer implements them for text, shapes, images, barcodes, QR codes and SVG artwork. The backend serves every operation API §8 publishes and executes the render and print jobs it accepts; printing discovers CUPS queues, applies the CalibrationSpec Section 7 transform and submits and reads back jobs over IPP; the frontend is a Vue 3 shell whose jobs, print jobs, preview, editor, library, assets, stocks, printers and calibration wizard screens read the API, with a page for each render job.
 
 | Area | Status |
 |------|--------|
@@ -66,7 +66,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 - [x] Image objects in the PDF and PostScript output (PNG and JPEG in both formats)
 - [x] SVG artwork support (the RenderSpec Section 7.2.1 vector profile)
 - [x] StockSpec grid layout
-- [ ] StockSpec YAML loading
+- [ ] StockSpec YAML loading (the REST API accepts StockSpec documents as JSON, the equivalent form StockSpec §3 requires implementations to accept; YAML is the canonical file format and the conformance validator reads both the YAML examples and their JSON forms, but no published interface loads a YAML stock file, so no YAML loader is added)
 - [x] Golden PDF regression tests
 
 ### v0.3 — Rich Content & Data
@@ -81,7 +81,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 - [x] QR code decode verification (`RO-108`; the suite reads a rasterized symbol back)
 - [x] Variable data binding and iteration
 - [x] Font embedding and typography conformance
-- [ ] Snapshot-based regression testing
+- [x] Snapshot-based regression testing (golden PDF and PostScript artifacts under `tests/regression/` with their byte counts and SHA-256 digests in `tests/regression/artifacts.json`, re-rendered and compared byte for byte by the conformance suite; multi-page artifact pagination stays deferred, see Tech Debt and Follow-Up Work)
 - [x] PostScript output backend (initial)
 
 ### v0.4 — Printing
@@ -94,7 +94,7 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 - [x] Calibration profile application (CalibrationSpec)
 - [x] Queue management
 - [x] Job history
-- [ ] Physical print conformance tests (registration, scaling)
+- [ ] Physical print conformance tests (registration, scaling) — the cases are implemented and report `not-tested` with reason `no printer available` until a physical printer and a measurement record are supplied through `OPENLABEL_PH_RECORD`
 
 ### v0.5 — Web Interface
 
@@ -111,17 +111,17 @@ See [CHECKLIST.md](CHECKLIST.md) for the full completion criteria.
 
 **Goal:** Production-ready reference implementation and stable public contracts.
 
-- [ ] All specifications versioned with published schemas and examples
+- [x] All specifications versioned with published schemas and examples (RenderSpec, StockSpec, CalibrationSpec, REST API and ConformanceSpec publish v1.0 specifications, schemas or OpenAPI contract, and examples under `specs/`)
 - [x] Conformance specification and compliance test suite (profiles `CP-RS`,
   `CP-ST`, `CP-CAL`, `CP-CE`, `CP-RND`, `CP-API` and `CP-PIPE` claimed in
   [CONFORMANCE.md](CONFORMANCE.md))
 - [x] Deterministic rendering verified across environments (`DT-102`: Linux and
   Windows match the published digests; the compressed path stays unpinned, see
   [Tech Debt and Follow-Up Work](#tech-debt-and-follow-up-work))
-- [ ] Stable REST API with documented versioning and migration policy (the policy and OpenAPI compatibility gate are in [docs/development/api-versioning.md](docs/development/api-versioning.md); API stability remains open)
-- [ ] Complete user and developer documentation
-- [ ] Performance targets met (see CHECKLIST.md)
-- [ ] Third-party implementations feasible using only published specs
+- [x] Stable REST API with documented versioning and migration policy (the `/v1` path, the `1.0` API version, the policy in [docs/development/api-versioning.md](docs/development/api-versioning.md), the OpenAPI compatibility gate `scripts/check_openapi_compatibility.py` and its **OpenAPI Compatibility** CI job, and the contract tests in `tests/test_openapi_contract.py`)
+- [x] Complete user and developer documentation ([docs/README.md](docs/README.md) indexes the user guide, deployment and configuration guide, architecture overview, development setup, database and API versioning guides and the ADRs; subsystem READMEs cover backend, frontend, renderer, printing, tests and docker; plugin development documentation follows the post-v1.0 plugin system)
+- [x] Performance targets met (see CHECKLIST.md): the five targets are checked in [CHECKLIST.md](CHECKLIST.md) and measured by `tests/performance/benchmark.py` against `tests/performance/thresholds.json` in the **Performance** CI job
+- [ ] Third-party implementations feasible using only published specs (the specifications, schemas, examples and the HTTP conformance runner `tests/conformance/http_runner.py` let an independent server be checked from a base URL; no independent third-party implementation has been written yet)
 
 ---
 

@@ -95,7 +95,7 @@ These principles may only change through the RFC process.
 
 - [x] Docker
 - [x] Docker Compose
-- [ ] Development Container (no `.devcontainer`; `docker/docker-compose.dev.yml` carries the development overrides)
+- [ ] Development Container (not planned for v1.0: there is no `.devcontainer`, and `docker/docker-compose.dev.yml` carries the development overrides for local development)
 - [x] Production Container
 - [x] GitHub Actions
 - [x] Linting
@@ -312,15 +312,19 @@ Schema validation runs in `scripts/test.sh` on every push and pull request, and
 
 ## Rendering
 
-- [ ] Coordinate Accuracy
-- [ ] Embedded Fonts
-- [ ] SVG Fidelity
+- [x] Coordinate Accuracy (`RT-*` cases in `CP-RND` assert label frame origins within 1e-6 mm, the transform composition order and the point-to-millimetre font size conversion)
+- [x] Embedded Fonts (`RO-104` and `DT-103` assert the embedded subset fonts, deterministic subsetting and the `embed_fonts` default, and the golden font artifacts pin the committed font bytes)
+- [x] SVG Fidelity (`RO-103` and `RO-113` assert SVG artwork as vector subpaths with no raster image, and constructs outside the §7.2.1 profile reported by name)
 - [x] Barcode Validation — `RO-107` decodes every symbology back to its content
       from the rendered pixels
 - [x] QR Validation — `RO-108` decodes a rendered symbol at every
       error-correction level
 
 ## Physical Printing
+
+The physical print measurements (`PH-101`–`PH-105`) wait for a real printer and
+a measurement record supplied through `OPENLABEL_PH_RECORD`; see
+[specs/conformance/ph-measurement.md](specs/conformance/ph-measurement.md).
 
 - [ ] Registration
 - [ ] Scaling
@@ -332,7 +336,7 @@ Schema validation runs in `scripts/test.sh` on every push and pull request, and
 
 - [x] Golden PDFs
 - [x] Golden PostScript
-- [ ] Snapshot Tests
+- [x] Snapshot Tests (golden PDF and PostScript artifacts with their SHA-256 manifest in [tests/regression/](tests/regression/), re-rendered and compared byte for byte)
 - [x] PDF Hash Validation
 
 ## Performance

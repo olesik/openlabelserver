@@ -2,10 +2,10 @@
 
 Supplementary documentation for OpenLabelServer.
 
-OpenLabelServer has completed Waves 0–6: the specifications, platform and CI,
-renderer, backend, printing and Vue 3 frontend are in place. Wave 7 (Quality
-Assurance) and Wave 8 (Documentation) remain; see [ROADMAP.md](../ROADMAP.md)
-for current status and remaining v1.0 work.
+OpenLabelServer has completed Waves 0–8: the specifications, platform and CI,
+renderer, backend, printing and Vue 3 frontend are in place, with the test
+suites and the guides below. The v1.0 release is pending; see
+[ROADMAP.md](../ROADMAP.md) for current status and remaining v1.0 work.
 
 ## Guides
 
