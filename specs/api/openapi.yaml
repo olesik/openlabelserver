@@ -1521,7 +1521,7 @@ components:
           example: "1.0"
         server_version:
           type: string
-          example: "0.1.0"
+          example: "1.0.0"
         specifications:
           type: object
           properties:

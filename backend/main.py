@@ -272,7 +272,7 @@ def read_info(request: Request) -> dict[str, Any]:
 
     return {
         "api_version": API_VERSION,
-        "server_version": "0.1.0",
+        "server_version": "1.0.0",
         # API Spec §3.3: the domain document versions this server accepts.
         "specifications": {"renderspec": "1.0", "stockspec": "1.0", "calibrationspec": "1.0"},
         # API Spec §8.1: each capability is claimed because it is there — both output
