@@ -109,8 +109,10 @@ Release tags use `vMAJOR.MINOR.PATCH`, and `CHANGELOG.md` must contain a
 non-empty section for the release version. The **Release** workflow runs
 `scripts/release_metadata.py`, which rejects an invalid tag or missing
 changelog section and writes release notes that state the API version and carry
-the changelog section. It runs the OpenAPI compatibility gate against the
-previous release tag before it builds images.
+the changelog section. When that section is longer than GitHub's release body
+limit, the notes keep the opening entries and point at `CHANGELOG.md` for the
+rest. It runs the OpenAPI compatibility gate against the previous release tag
+before it builds images.
 
 The workflow builds the `app` target of the `backend` and `frontend`
 Dockerfiles and the `stub` target of the `renderer` and `printing` Dockerfiles,

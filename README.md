@@ -223,7 +223,9 @@ OCI digest of each image. The publish job creates a source archive and copies
 the OpenAPI contract, writes `SHA256SUMS` and `release-manifest.json` with the
 file checksums and image digests, verifies the checksums, and creates a GitHub
 release titled `OpenLabelServer v<version>` whose notes state the API version
-and carry the changelog section. The release assets include the archive, the
+and carry the changelog section. When the section is longer than GitHub's
+release body limit, the notes keep the opening entries and point at
+`CHANGELOG.md` for the rest. The release assets include the archive, the
 contract, the checksum list and the manifest.
 
 The workflow uses the automatic `GITHUB_TOKEN` with `packages: write` for the

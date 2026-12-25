@@ -139,6 +139,19 @@ def test_the_release_notes_state_the_api_version_and_changelog() -> None:
     assert "## Changelog\n\n### Added\n\n- Feature" in notes
 
 
+def test_the_release_notes_stay_within_the_github_body_limit() -> None:
+    changelog = "\n".join(f"- Entry {index}" for index in range(20_000))
+
+    notes = release_metadata.release_notes("1.0.0", "1.0", changelog)
+
+    assert len(notes) <= release_metadata.RELEASE_BODY_LIMIT
+    assert notes.startswith("# OpenLabelServer v1.0.0\n")
+    assert "- Entry 0\n" in notes
+    assert "- Entry 19999" not in notes
+    assert notes.endswith(release_metadata.TRUNCATION_NOTE)
+    assert "The full changelog is in CHANGELOG.md." in notes
+
+
 def test_prepare_release_answers_the_version_api_version_and_notes(tmp_path: Path) -> None:
     repository(
         tmp_path,

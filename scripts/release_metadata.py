@@ -79,15 +79,30 @@ def changelog_entry(changelog: str, version: str) -> str:
     return body
 
 
+# GitHub refuses a release body longer than 125,000 characters. A release whose
+# changelog section is longer keeps its opening entries and points at the file
+# for the rest, so the publish job never fails on a long release.
+RELEASE_BODY_LIMIT = 120_000
+TRUNCATION_NOTE = "\n\n…\n\nThe full changelog is in CHANGELOG.md.\n"
+
+
 def release_notes(version: str, api: str, changelog: str) -> str:
     """The GitHub release body, stating the API version and the changelog."""
 
-    return (
+    prefix = (
         f"# OpenLabelServer v{version}\n\n"
         f"**API version:** `{api}`\n\n"
         "## Changelog\n\n"
-        f"{changelog}\n"
     )
+    notes = f"{prefix}{changelog}\n"
+    if len(notes) <= RELEASE_BODY_LIMIT:
+        return notes
+    budget = RELEASE_BODY_LIMIT - len(prefix) - len(TRUNCATION_NOTE)
+    excerpt = changelog[:budget]
+    newline = excerpt.rfind("\n")
+    if newline > 0:
+        excerpt = excerpt[:newline]
+    return f"{prefix}{excerpt}{TRUNCATION_NOTE}"
 
 
 def prepare_release(tag: str, root: Path | None = None) -> tuple[str, str, str]:
