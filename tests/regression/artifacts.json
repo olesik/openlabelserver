@@ -42,6 +42,20 @@
       "path": "tests/regression/postscript/golden_image.ps",
       "bytes": 4168,
       "sha256": "de53906aa0a52fc5c049aad837d98af14e3fb5e012ab35716a3f181e5580178e"
+    },
+    {
+      "format": "pdf",
+      "document": "tests/conformance/fixtures/renderspec/valid/golden_pages.json",
+      "path": "tests/regression/pdf/golden_pages.pdf",
+      "bytes": 3323,
+      "sha256": "db6011e84492b9ee4a94b3ca13f1262bc05a929107cea05a8a77ab8941452ece"
+    },
+    {
+      "format": "postscript",
+      "document": "tests/conformance/fixtures/renderspec/valid/golden_pages.json",
+      "path": "tests/regression/postscript/golden_pages.ps",
+      "bytes": 4631,
+      "sha256": "057782513ac27a97f202bc3dfc5a206f24a6268607aa5d3e139a8ed6c4a949f2"
     }
   ]
 }

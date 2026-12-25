@@ -73,10 +73,12 @@ the reason for each non-pass result, the black-box HTTP runner
 ## Regression artifacts
 
 [tests/regression/](regression/) publishes the golden PDF and PostScript
-artifacts with their manifest, which records each exact byte count and SHA-256
-digest (`RO-111`). The conformance suite verifies the committed bytes against
-the manifest and re-renders each document for a byte comparison. It renders
-each PostScript artifact with Ghostscript, so the suite needs `gs` on `PATH` or
+artifacts for the representative documents — base-14 text and stock placement, a
+registered face, raster pictures and a multi-page stock grid — with their
+manifest, which records each exact byte count and SHA-256 digest (`RO-111`). The
+conformance suite verifies the committed bytes against the manifest and
+re-renders each document for a byte comparison. It renders each PostScript
+artifact with Ghostscript, so the suite needs `gs` on `PATH` or
 `OPENLABEL_GS` pointing at the executable. Republish with
 `python3 tests/regression/publish.py` after an intentional change. See
 [regression/README.md](regression/README.md).

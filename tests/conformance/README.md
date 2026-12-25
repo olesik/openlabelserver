@@ -29,8 +29,9 @@ express, so a specification change that weakens a rule breaks the suite.
 
 `RO-111` compares the published goldens under
 [tests/regression/](../regression/) byte for byte: a base-14 stock label, a
-document that sets text in a registered face, and a raster document carrying a
-JPEG whole and a paletted PNG. The check verifies the committed files against
+document that sets text in a registered face, a raster document carrying a JPEG
+whole and a paletted PNG, and a multi-page stock grid whose records overflow the
+first page. The check verifies the committed files against
 their manifest, re-renders each document and reports the observed byte count and
 SHA-256 against the published one. It then renders every artifact with
 Ghostscript and requires the PostScript one to paint where the PDF of the same
@@ -45,6 +46,14 @@ rasterizes both published artifacts and reads the colour painted in each
 quadrant of the picture's 2 x 2 grid, requiring the palette entry the source
 declares, so neither the regression nor a republished golden with the wrong
 `Decode` can pass.
+
+A third `RO-111` case reads the multi-page golden page by page in both writers.
+`golden_pages.json` carries five records over a 2 x 2 grid, so record E starts a
+second page and the three frames after it stay empty. The PDF declares two
+pages, paints records A to D in the first page's content stream and E alone in
+the second; the PostScript declares two pages, puts A to D before the first
+`showpage` and E alone before the second. A writer that dropped the page break,
+kept the first page's labels on every page or painted an empty frame fails.
 
 `RO-108` renders a 25 mm `qrcode` at each error-correction level to both
 artifacts, rasterizes each at 600 dpi and decodes the symbol back from its
