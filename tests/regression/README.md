@@ -17,6 +17,8 @@ pictures and SVG artwork pixel for pixel.
 | `postscript/golden_label.ps` | PostScript Level 2 | `golden_label.json` |
 | `pdf/golden_font.pdf` | PDF 1.4 | `golden_font.json` |
 | `postscript/golden_font.ps` | PostScript Level 2 | `golden_font.json` |
+| `pdf/golden_image.pdf` | PDF 1.4 | `golden_image.json` |
+| `postscript/golden_image.ps` | PostScript Level 2 | `golden_image.json` |
 | `artifacts.json` | — | manifest: path, byte count and SHA-256 of each artifact |
 
 `golden_label.json` is stock-grid with two records, so both frame origins and
@@ -33,6 +35,12 @@ around a face: the subset program in `/FontFile2`, the `/W` widths from `hmtx`,
 the `/ToUnicode` CMap and the Type 42 prolog of the PostScript program. It
 draws text only, because shapes and placement are already pinned by the
 base-14 pair.
+
+[golden_image.json](../conformance/fixtures/renderspec/valid/golden_image.json)
+pins raster assets carried unchanged: the image XObject and `/DCTDecode` stream
+of a JPEG, the box `preserve_aspect_ratio` fits it into, and an indexed PNG's
+colour space, depth-wide `Decode` and unfiltered PostScript rows, whose painted
+quadrants the conformance suite also reads.
 
 ## Regenerating
 
