@@ -318,6 +318,30 @@ async function addAssetEntry(wrapper, id, type, source) {
   await flushPromises();
 }
 
+/** The row of one font family in the Fonts section, found by its family name. */
+function fontRow(wrapper, family) {
+  return wrapper
+    .findAll(".editor__font")
+    .find((row) => row.find("strong").text() === family);
+}
+
+/** Add one font variant to the document's registry through the form (§7.1). */
+async function addFontEntry(wrapper, family, style, weight, source) {
+  await wrapper.find("input[name='font_registry_family']").setValue(family);
+  await wrapper.find("select[name='font_registry_style']").setValue(style);
+  await wrapper.find("select[name='font_registry_weight']").setValue(weight);
+  await wrapper.find("input[name='font_registry_source']").setValue(source);
+  await wrapper.find(".editor__font-add").trigger("submit");
+  await flushPromises();
+}
+
+/** Remove one variant of a font family through its button in the Fonts section. */
+async function dropFontVariant(wrapper, family, index) {
+  const buttons = fontRow(wrapper, family).findAll(".editor__font-variant button");
+  await buttons[index].trigger("click");
+  await flushPromises();
+}
+
 /** Fill the upload form with a registry id and a file, then submit it. */
 async function uploadAsset(wrapper, id, file) {
   await wrapper.find("input[name='asset_upload_id']").setValue(id);
@@ -1645,6 +1669,132 @@ describe("the label editor", () => {
     expect(wrapper.findAll(".editor__asset")).toHaveLength(0);
     expect(wrapper.text()).not.toContain("Unsaved changes.");
     expect(wrapper.find(".editor__asset-upload button").text()).toBe("Upload and add");
+  });
+
+  it("adds a font variant to the registry and starts a new family", async () => {
+    const fetch = fetches(
+      answer({ body: template() }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(wrapper.text()).toContain("This document registers no font.");
+
+    await addFontEntry(wrapper, "Roboto", "normal", "normal", "fonts/Roboto-Regular.ttf");
+    const row = fontRow(wrapper, "Roboto");
+    expect(row.text()).toContain("normal");
+    expect(row.text()).toContain("fonts/Roboto-Regular.ttf");
+    expect(wrapper.find(".editor__font-note").text()).toContain(
+      "Added the normal normal variant of Roboto",
+    );
+    expect(wrapper.text()).toContain("Unsaved changes.");
+
+    // A variant with another weight joins the family the registry now names.
+    await addFontEntry(wrapper, "Roboto", "normal", "bold", "fonts/Roboto-Bold.ttf");
+    expect(fontRow(wrapper, "Roboto").findAll(".editor__font-variant")).toHaveLength(2);
+    expect(wrapper.findAll(".editor__font")).toHaveLength(1);
+
+    // A new family starts a second registry entry.
+    await addFontEntry(wrapper, "Inter", "italic", "400", "fonts/Inter-Italic.ttf");
+    expect(wrapper.findAll(".editor__font")).toHaveLength(2);
+    expect(wrapper.find("input[name='font_registry_family']").element.value).toBe("");
+    expect(wrapper.find("input[name='font_registry_source']").element.value).toBe("");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(sent.fonts).toEqual([
+      {
+        family: "Roboto",
+        variants: [
+          { style: "normal", weight: "normal", source: "fonts/Roboto-Regular.ttf" },
+          { style: "normal", weight: "bold", source: "fonts/Roboto-Bold.ttf" },
+        ],
+      },
+      {
+        family: "Inter",
+        variants: [{ style: "italic", weight: "400", source: "fonts/Inter-Italic.ttf" }],
+      },
+    ]);
+  });
+
+  it("refuses a font variant with no family, no source, or one the family holds", async () => {
+    const fetch = fetches(answer({ body: template() }));
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    await addFontEntry(wrapper, "", "normal", "normal", "fonts/Roboto-Regular.ttf");
+    expect(wrapper.find(".editor__font-note").text()).toContain(
+      "RenderSpec requires a family for every font",
+    );
+
+    await addFontEntry(wrapper, "Roboto", "normal", "normal", "");
+    expect(wrapper.find(".editor__font-note").text()).toContain(
+      "RenderSpec requires a source for every font variant",
+    );
+
+    await addFontEntry(wrapper, "Roboto", "", "normal", "fonts/Roboto-Regular.ttf");
+    expect(wrapper.find(".editor__font-note").text()).toContain(
+      "RenderSpec holds a font variant's style as normal, italic or oblique",
+    );
+
+    await addFontEntry(wrapper, "Roboto", "normal", "", "fonts/Roboto-Regular.ttf");
+    expect(wrapper.find(".editor__font-note").text()).toContain(
+      "RenderSpec holds a font variant's weight as normal, bold or a number from 100 to 900",
+    );
+
+    await addFontEntry(wrapper, "Roboto", "normal", "normal", "fonts/Roboto-Regular.ttf");
+    await addFontEntry(wrapper, "Roboto", "normal", "normal", "fonts/Roboto-Copy.ttf");
+    expect(wrapper.find(".editor__font-note").text()).toContain(
+      "The font family Roboto already holds a variant with style normal and weight normal.",
+    );
+    expect(fontRow(wrapper, "Roboto").findAll(".editor__font-variant")).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes a font variant, and drops the family and the empty list", async () => {
+    const document = {
+      ...renderSpec(),
+      fonts: [
+        {
+          family: "Roboto",
+          variants: [
+            { style: "normal", weight: "normal", source: "fonts/Roboto-Regular.ttf" },
+            { style: "normal", weight: "bold", source: "fonts/Roboto-Bold.ttf" },
+          ],
+        },
+        {
+          family: "Inter",
+          variants: [{ style: "italic", weight: "400", source: "fonts/Inter-Italic.ttf" }],
+        },
+      ],
+    };
+    const fetch = fetches(
+      answer({ body: template({ document }) }),
+      answer({ body: { valid: true } }),
+    );
+    const wrapper = await mounted();
+
+    await open(wrapper);
+    expect(fontRow(wrapper, "Roboto").findAll(".editor__font-variant")).toHaveLength(2);
+
+    await dropFontVariant(wrapper, "Roboto", 1);
+    expect(fontRow(wrapper, "Roboto").findAll(".editor__font-variant")).toHaveLength(1);
+    expect(wrapper.find(".editor__font-note").text()).toContain(
+      "Removed the normal bold variant of Roboto",
+    );
+
+    await dropFontVariant(wrapper, "Roboto", 0);
+    expect(fontRow(wrapper, "Roboto")).toBeUndefined();
+    expect(fontRow(wrapper, "Inter")).toBeDefined();
+
+    await dropFontVariant(wrapper, "Inter", 0);
+    expect(wrapper.findAll(".editor__font")).toHaveLength(0);
+    expect(wrapper.text()).toContain("This document registers no font.");
+
+    await press(wrapper, "Validate");
+    const sent = JSON.parse(fetch.mock.calls[1][1].body);
+    expect("fonts" in sent).toBe(false);
   });
 
   it("adds a polyline and a polygon from the points the form names", async () => {

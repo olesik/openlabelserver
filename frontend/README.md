@@ -739,6 +739,26 @@ shows the problem document's `detail` and its §5.3 `errors`, and the registry
 stays as it was. The section does not list the assets the server stores and does
 not delete a stored asset; the Asset Manager item is its own screen.
 
+The Fonts section edits the document's `fonts` registry (RenderSpec §7.1), which
+a `text` object names through its `font_family` (§8.2.1) and a barcode's caption
+through its `caption_font_family` (§8.2.8). The section lists each registered
+family and its variants with their style, weight and source, with a Remove this
+variant button for each variant. An add form takes a family, a style of
+`normal`, `italic` or `oblique`, a weight of `normal`, `bold` or `100` to `900`,
+and a source. A family the registry already names gets the new variant; a new
+family starts with it. `readFontVariant()` and `addFont()` in
+`src/editor/document.js` keep the registry one RenderSpec accepts: the form
+refuses an empty family, an empty source, a style or weight RenderSpec does not
+publish and a variant the family already holds with the same style and weight.
+`removeFontVariant()` removes the chosen variant; removing a family's last
+variant removes the family, because the schema requires at least one variant for
+every family, and removing the last family drops the `fonts` list, which
+RenderSpec holds as optional. A family can go even when a `text` or `barcode`
+object names it, because §11 rule 3 makes that resolution a `SHOULD` and the
+renderer falls back to a standard family. A font change joins the unsaved
+document and the undo history, clears every answer on screen and drops the
+preview page.
+
 The Data rows section edits the document's `data` list (RenderSpec §4, §10).
 Each row is a record of values, and a `text`, `barcode` or `qrcode` content names
 one as `{{name}}` (§10.1); in stock-grid mode record `i` fills label `i`
@@ -920,7 +940,8 @@ text that is not a number pair or gives fewer points than the schema's minimum
 — two for a `polyline` (§8.2.6) and three for a `polygon` (§8.2.7) — keeping the
 stored list in the document and saying why in the panel's note. The field keeps
 the text the writer typed until it is valid, so the list can be typed one
-character at a time. The document's `fonts` list is not edited on this screen. A
+character at a time. The document's `fonts` list is edited in the Fonts section
+(§7.1). A
 `transforms` list has its own editor,
 which the panel shows under those fields. Apart from the blank template, Add, Delete, the two order buttons and Move to, the screen
 does not author a layout from nothing: it opens a stored template or starts a
