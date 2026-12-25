@@ -214,8 +214,10 @@ tag. It checks that the tag has the `vMAJOR.MINOR.PATCH` form and that
 from `API_VERSION` in `backend/main.py` (API §8.1) and checks the OpenAPI
 contract against the previous release tag with
 [`scripts/check_openapi_compatibility.py`](scripts/check_openapi_compatibility.py).
-It builds the `app` target of the `backend`, `frontend`, `renderer` and
-`printing` Dockerfiles and pushes each image to GitHub Container Registry as
+It builds the `app` target of the `backend` and `frontend` Dockerfiles and the
+`stub` target of the `renderer` and `printing` Dockerfiles — the backend runs
+render and print jobs in its own process, so those two services stay
+placeholders — and pushes each image to GitHub Container Registry as
 `ghcr.io/<owner>/<repository>/<service>:<version>` and `:latest`, recording the
 OCI digest of each image. The publish job creates a source archive and copies
 the OpenAPI contract, writes `SHA256SUMS` and `release-manifest.json` with the

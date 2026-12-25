@@ -373,14 +373,22 @@ def test_the_metadata_job_reads_the_tag_changelog_api_version_and_gate() -> None
     assert "--base-ref" in run
 
 
-def test_the_images_job_builds_pushes_and_records_digests_for_every_app_image() -> None:
+def test_the_images_job_builds_pushes_and_records_digests_for_every_service_image() -> None:
     data = workflow()
     images = data["jobs"]["images"]
     matrix = images["strategy"]["matrix"]["service"]
 
     assert images["needs"] == "metadata"
     assert images["permissions"]["packages"] == "write"
-    assert matrix == list(SERVICES)
+    # The backend runs render and print jobs in its own process, so only the
+    # backend and frontend images are application targets; the renderer and
+    # printing services build the stub target their Dockerfiles and Compose use.
+    assert {entry["name"]: entry["target"] for entry in matrix} == {
+        "backend": "app",
+        "frontend": "app",
+        "renderer": "stub",
+        "printing": "stub",
+    }
     build = next(
         step
         for step in images["steps"]
@@ -389,8 +397,8 @@ def test_the_images_job_builds_pushes_and_records_digests_for_every_app_image() 
     assert build["id"] == "build"
     build_with = build["with"]
     assert build_with["context"] == "."
-    assert build_with["file"] == "docker/${{ matrix.service }}/Dockerfile"
-    assert "BUILD_TARGET=app" in build_with["build-args"]
+    assert build_with["file"] == "docker/${{ matrix.service.name }}/Dockerfile"
+    assert "BUILD_TARGET=${{ matrix.service.target }}" in build_with["build-args"]
     assert build_with["push"] is True
     tags = [line.strip() for line in build_with["tags"].splitlines() if line.strip()]
     assert any(
@@ -400,14 +408,14 @@ def test_the_images_job_builds_pushes_and_records_digests_for_every_app_image() 
     digest_step = next(
         step for step in images["steps"] if "steps.build.outputs.digest" in step.get("run", "")
     )
-    assert "image-${{ matrix.service }}.digest" in digest_step["run"]
+    assert "image-${{ matrix.service.name }}.digest" in digest_step["run"]
     digest_upload = next(
         step
         for step in images["steps"]
         if step.get("uses", "").startswith("actions/upload-artifact@")
         and "image-digest-" in str(step.get("with", {}).get("name", ""))
     )
-    assert digest_upload["with"]["path"] == "image-${{ matrix.service }}.digest"
+    assert digest_upload["with"]["path"] == "image-${{ matrix.service.name }}.digest"
     for service in SERVICES:
         assert (ROOT / "docker" / service / "Dockerfile").is_file()
 

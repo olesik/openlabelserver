@@ -112,9 +112,10 @@ changelog section and writes release notes that state the API version and carry
 the changelog section. It runs the OpenAPI compatibility gate against the
 previous release tag before it builds images.
 
-The workflow builds the `app` target of the `backend`, `frontend`, `renderer`
-and `printing` Dockerfiles and pushes each image to GitHub Container Registry
-with the release version and `latest` tags. Each image job records its OCI
+The workflow builds the `app` target of the `backend` and `frontend`
+Dockerfiles and the `stub` target of the `renderer` and `printing` Dockerfiles,
+which the backend runs in its own process, and pushes each image to GitHub
+Container Registry with the release version and `latest` tags. Each image job records its OCI
 digest. The publish job creates a source archive, copies the OpenAPI contract,
 writes `SHA256SUMS` and `release-manifest.json` with the file checksums and
 image digests, and attaches those files to the GitHub release. See

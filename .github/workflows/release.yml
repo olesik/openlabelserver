@@ -73,7 +73,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [backend, frontend, renderer, printing]
+        service:
+          - name: backend
+            target: app
+          - name: frontend
+            target: app
+          - name: renderer
+            target: stub
+          - name: printing
+            target: stub
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -88,20 +96,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push ${{ matrix.service }}
+      - name: Build and push ${{ matrix.service.name }}
         id: build
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: docker/${{ matrix.service }}/Dockerfile
+          file: docker/${{ matrix.service.name }}/Dockerfile
           build-args: |
-            BUILD_TARGET=app
+            BUILD_TARGET=${{ matrix.service.target }}
           push: true
           tags: |
-            ${{ env.IMAGE_NAMESPACE }}/${{ matrix.service }}:${{ needs.metadata.outputs.version }}
-            ${{ env.IMAGE_NAMESPACE }}/${{ matrix.service }}:latest
+            ${{ env.IMAGE_NAMESPACE }}/${{ matrix.service.name }}:${{ needs.metadata.outputs.version }}
+            ${{ env.IMAGE_NAMESPACE }}/${{ matrix.service.name }}:latest
           labels: |
-            org.opencontainers.image.title=OpenLabelServer ${{ matrix.service }}
+            org.opencontainers.image.title=OpenLabelServer ${{ matrix.service.name }}
             org.opencontainers.image.version=${{ needs.metadata.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -112,16 +120,16 @@ jobs:
           set -euo pipefail
           digest="${{ steps.build.outputs.digest }}"
           if [[ -z "${digest}" ]]; then
-            echo "The build did not report a digest for ${{ matrix.service }}" >&2
+            echo "The build did not report a digest for ${{ matrix.service.name }}" >&2
             exit 1
           fi
-          printf '%s %s\n' "${{ matrix.service }}" "${digest}" > "image-${{ matrix.service }}.digest"
+          printf '%s %s\n' "${{ matrix.service.name }}" "${digest}" > "image-${{ matrix.service.name }}.digest"
 
       - name: Upload the image digest
         uses: actions/upload-artifact@v4
         with:
-          name: image-digest-${{ matrix.service }}
-          path: image-${{ matrix.service }}.digest
+          name: image-digest-${{ matrix.service.name }}
+          path: image-${{ matrix.service.name }}.digest
           if-no-files-found: error
 
   publish:
