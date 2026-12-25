@@ -17,6 +17,8 @@ pictures and SVG artwork pixel for pixel.
 | `postscript/golden_label.ps` | PostScript Level 2 | `golden_label.json` |
 | `pdf/golden_font.pdf` | PDF 1.4 | `golden_font.json` |
 | `postscript/golden_font.ps` | PostScript Level 2 | `golden_font.json` |
+| `pdf/golden_pages.pdf` | PDF 1.4 | `golden_pages.json` |
+| `postscript/golden_pages.ps` | PostScript Level 2 | `golden_pages.json` |
 | `artifacts.json` | — | manifest: path, byte count and SHA-256 of each artifact |
 
 `golden_label.json` is stock-grid with two records, so both frame origins and
@@ -34,6 +36,14 @@ the `/ToUnicode` CMap and the Type 42 prolog of the PostScript program. It
 draws text only, because shapes and placement are already pinned by the
 base-14 pair.
 
+[golden_pages.json](../conformance/fixtures/renderspec/valid/golden_pages.json)
+is stock-grid with a 2 x 2 grid and five records, so the first page carries
+records A to D in row-major order and the second page carries record E in its
+first frame with the other three frames empty. Its bytes pin the page break, the
+repeated grid, the `/Count` of the PDF and the `%%Pages` of the PostScript, and
+the `RO-111` pagination case reads the two pages of both artifacts so a writer
+that dropped the break or repeated the first page fails.
+
 ## Regenerating
 
 After an intentional renderer change, republish and read the diff before
@@ -46,7 +56,7 @@ python3 tests/regression/publish.py
 The script renders both formats of every published document, writes the
 artifacts, and records their exact byte count and digest in `artifacts.json`.
 
-Both documents set `output.compress: false`: deflate output can differ
+Every document sets `output.compress: false`: deflate output can differ
 between zlib builds, and a golden that depended on one would not be reproducible
 across the environments `DT-102`/`DT-106` require. Stream compression is
 verified separately by `RO-106`.

@@ -212,6 +212,32 @@ def test_more_records_than_frames_adds_a_page() -> None:
     assert [len(page.bodies) for page in pages] == [4, 1]
 
 
+def test_multi_page_artifacts_carry_each_record_on_its_page() -> None:
+    spec = document(
+        [text("label", "Page {{slot}}")],
+        width=100.0,
+        height=60.0,
+        stock=stock(2, 2),
+        data=[{"slot": slot} for slot in "ABCDE"],
+        output={"compress": False},
+    )
+    expected = [[b"Page A", b"Page B", b"Page C", b"Page D"], [b"Page E"]]
+
+    pdf_bytes = output.artifact(spec, format="pdf")
+    assert re.search(rb"/Count 2\b", pdf_bytes)
+    assert len(re.findall(rb"/Type /Page /Parent", pdf_bytes)) == 2
+    streams = re.findall(rb"stream\n(.*?)\nendstream", pdf_bytes, re.S)
+    painted = [re.findall(rb"\(([^()\\]*)\) Tj", stream) for stream in streams]
+    assert painted == expected
+
+    ps_bytes = output.artifact(spec, format="postscript")
+    assert b"%%Pages: 2" in ps_bytes
+    parts = ps_bytes.split(b"showpage")
+    assert len(parts) == 3
+    painted_ps = [re.findall(rb"\(([^()\\]*)\) show", part) for part in parts[:2]]
+    assert painted_ps == expected
+
+
 def test_frames_without_a_record_paint_nothing() -> None:
     spec = document(
         [rect("probe", fill_color="#000000")],

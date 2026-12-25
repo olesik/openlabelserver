@@ -46,8 +46,9 @@ their profiles. See [tests/conformance/README.md](conformance/README.md).
 ## Regression artifacts
 
 [tests/regression/](regression/) publishes the golden PDF and PostScript
-artifacts for a representative document and for a document that sets text in a
-registered face, with their exact byte count and SHA-256 digest (`RO-111`). The
+artifacts for the representative documents — base-14 text and stock placement, a
+registered face, raster pictures and a multi-page stock grid — with their exact
+byte count and SHA-256 digest (`RO-111`). The
 conformance suite verifies the committed bytes against the manifest and
 re-renders each document for a byte comparison. It renders both PostScript
 artifacts with Ghostscript, so the suite needs `gs` on `PATH` or
