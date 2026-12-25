@@ -64,7 +64,7 @@ jobs:
           if-no-files-found: error
 
   images:
-    name: Image ${{ matrix.service }}
+    name: Image ${{ matrix.service.name }}
     needs: metadata
     runs-on: ubuntu-latest
     permissions:
