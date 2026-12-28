@@ -16,6 +16,35 @@ Open <http://localhost:8000>.
 - `CUPS_SERVER`: CUPS server address. With Compose, set it to your CUPS host: `host.docker.internal:631` for CUPS on the Docker host, or a host name such as `cups.lan:631`. The Compose file maps `host.docker.internal` to the host gateway.
 - For a local `uvicorn` run, leave `CUPS_SERVER` empty to use the local CUPS.
 
+## Windows with Docker Desktop
+
+The app container has `cups-client`, not a printer driver. `lp` sends the PDF to a CUPS server on your LAN. The Windows print spooler is not used, so you need a CUPS host (for example a Raspberry Pi, NAS, or Linux VM) on the same network.
+
+1. On the CUPS host, add the printer in `http://localhost:631` or with `lpadmin`, then share it:
+
+   ```bash
+   sudo lpadmin -p labels -o printer-is-shared=true -E
+   sudo cupsctl --share-printers
+   ```
+
+2. Open TCP port 631 on the CUPS host firewall.
+3. On Windows, set the CUPS host and the queue name, then start the app (PowerShell):
+
+   ```powershell
+   $env:CUPS_SERVER="192.168.1.50:631"
+   $env:PRINTER_NAME="labels"
+   docker compose up --build
+   ```
+
+- `CUPS_SERVER`: LAN address of the CUPS host, with port `631`. Do not leave it empty in Docker.
+- `PRINTER_NAME`: the shared CUPS queue name from step 1.
+
+If the host address or queue name is wrong, the Print button shows the `lp` error. To check the connection from the container:
+
+```powershell
+docker compose exec label-server lpstat -h $env:CUPS_SERVER -v
+```
+
 ## Run locally
 
 Install system packages (Debian/Ubuntu):
