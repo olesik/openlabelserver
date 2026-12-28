@@ -20,7 +20,7 @@ Open <http://localhost:8000>.
 
 The app container has `cups-client`, not a printer driver. `lp` sends the PDF to a CUPS server on your LAN. The Windows print spooler is not used, so you need a CUPS host (for example a Raspberry Pi, NAS, or Linux VM) on the same network.
 
-1. On the CUPS host, add the printer in `http://localhost:631` or with `lpadmin`, then share it:
+1. On the CUPS host, add the printer in `http://localhost:631` or with `lpadmin`. Then share the queue. In the commands below, `labels` is the queue name. Replace it with the name you used when you added the printer:
 
    ```bash
    sudo lpadmin -p labels -o printer-is-shared=true -E
