@@ -1,129 +1,42 @@
-# OpenLabelServer Agent Guide
+# OpenLabelServer Slim Household App: Agent Rules
 
-## Purpose
+This folder is a small, self-contained household label printer. Keep it small.
+These rules override general project conventions.
 
-This document defines how contributors and AI coding agents should work on
-OpenLabelServer.
+## Hard Rules
 
-The project is specification-first.
+1. Do NOT reintroduce `RenderSpec`, `StockSpec`, or any JSON/YAML label or stock specification.
+2. Do NOT add frontend build tools: no Vue, React, Node, npm, bundlers, or transpilers. The UI is one vanilla HTML/CSS/JS page: `app/templates/index.html`.
+3. Do NOT add a database, ORM, migrations, or persistent storage.
+4. Do NOT split this into multiple services, job queues, workers, or background tasks. It is one FastAPI process.
+5. Do NOT add authentication, users, sessions, or API keys.
+6. Do NOT add dependencies beyond `requirements.txt` (fastapi, uvicorn[standard], jinja2, weasyprint, python-multipart, qrcode[pil], python-barcode) without a clear need.
+7. Do NOT add `pyproject.toml`, packaging metadata, or extra config files.
+8. Keep all Python in this folder under 250 lines total.
+9. Keep presets in `PRESETS` in `app/main.py`. Keep print styles in `app/templates/label.html` with physical units (`in`/`mm`) and `@page { margin: 0; }`.
+10. Keep the routes small: `GET /`, `POST /preview`, `POST /print`. Print only with `lp -d "$PRINTER_NAME"` through `subprocess.run`.
 
-The specifications are authoritative.
+## Layout
 
-If implementation conflicts with a specification, the specification wins.
+```text
+openlabelserver/
+├── AGENTS.md
+├── README.md
+├── Dockerfile
+├── docker-compose.yml
+├── requirements.txt
+└── app/
+    ├── __init__.py
+    ├── main.py
+    ├── templates/
+    │   ├── index.html
+    │   └── label.html
+    └── static/
+        └── .gitkeep
+```
 
----
+## Check Before You Finish
 
-# Project Philosophy
-
-OpenLabelServer is not just an application.
-
-It is an open label rendering platform.
-
-The reference implementation demonstrates the published specifications.
-
----
-
-# Rules
-
-1. Never invent public interfaces.
-2. Never bypass RenderSpec.
-3. Never hardcode label layouts.
-4. Never add printer-specific logic to the UI.
-5. Never silently rasterize vector artwork.
-6. Preserve deterministic rendering.
-7. Write tests with every feature.
-8. Update documentation with every architectural change.
-
----
-
-# Before Writing Code
-
-Verify:
-
-- Which specification owns this feature?
-- Which subsystem owns this feature?
-- Does an RFC already exist?
-- Does the change require a schema update?
-
----
-
-# Ownership
-
-Governance
-- Specifications
-- RFCs
-- ADRs
-
-Platform
-- Docker
-- CI/CD
-
-Backend
-- REST API
-- Database
-- Jobs
-
-Renderer
-- Layout
-- PDF
-- PostScript
-
-Printing
-- CUPS
-- IPP
-- Calibration
-
-Frontend
-- UI
-- Preview
-- Editor
-
-QA
-- Tests
-- Conformance
-- Regression
-
----
-
-# Coding Standards
-
-- Small commits
-- One feature per PR
-- Keep public APIs versioned
-- Avoid breaking changes
-- Document assumptions
-
----
-
-# Pull Request Checklist
-
-- Tests pass
-- Documentation updated
-- Schema updated if required
-- No architectural violations
-- Conformance maintained
-
----
-
-# Out of Scope
-
-Do not introduce:
-
-- Vendor SDKs
-- Windows-only APIs
-- Proprietary file formats
-- Hidden configuration
-- Non-deterministic rendering
-
----
-
-# Success Criteria
-
-A contributor should be able to implement a feature using only:
-
-- README.md
-- CHECKLIST.md
-- MILESTONES.md
-- Published specifications
-
-without requiring tribal knowledge.
+- `python -m compileall openlabelserver/app`
+- `wc -l openlabelserver/app/*.py` stays under 250
+- Start `uvicorn app.main:app` inside `openlabelserver` and open `http://localhost:8000`
