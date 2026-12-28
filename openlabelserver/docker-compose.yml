@@ -1,0 +1,12 @@
+services:
+  label-server:
+    build: .
+    image: openlabelserver-slim
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      PRINTER_NAME: ${PRINTER_NAME:-}
+      CUPS_SERVER: ${CUPS_SERVER:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

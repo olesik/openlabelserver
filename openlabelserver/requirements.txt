@@ -1,0 +1,7 @@
+fastapi
+uvicorn[standard]
+jinja2
+weasyprint
+python-multipart
+qrcode[pil]
+python-barcode
